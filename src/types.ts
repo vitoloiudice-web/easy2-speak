@@ -115,6 +115,8 @@ export interface CaricaAssociativa {
   note?: string;
 }
 
+export type ModalitaLuogoRiunione = 'sede_sociale' | 'altra_sede' | 'videoconferenza';
+
 export interface ConvocazioneAssemblea {
   id: string;
   protocollo: string;
@@ -123,9 +125,13 @@ export interface ConvocazioneAssemblea {
   primaData: string;
   primaOra: string;
   primaLuogo: string;
+  primaModalitaLuogo?: ModalitaLuogoRiunione;
+  primaDettaglioLuogo?: string;
   secondaData: string;
   secondaOra: string;
   secondaLuogo: string;
+  secondaModalitaLuogo?: ModalitaLuogoRiunione;
+  secondaDettaglioLuogo?: string;
   ordineDelGiorno: string;
   note?: string;
 }
@@ -153,6 +159,8 @@ export interface ConvocazioneConsiglio {
   dataSeduta: string;
   oraSeduta: string;
   luogo: string;
+  modalitaLuogo?: ModalitaLuogoRiunione;
+  dettaglioLuogo?: string;
   tipoSeduta: 'Ordinaria' | 'Straordinaria';
   ordineDelGiorno: string;
   note?: string;
