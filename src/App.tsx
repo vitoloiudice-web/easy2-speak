@@ -2,8 +2,10 @@ import React, { useState, useEffect } from 'react';
 import { onAuthStateChanged, signInWithEmailAndPassword, signOut, type User } from 'firebase/auth';
 import { collection, onSnapshot } from 'firebase/firestore';
 import { auth, db } from './firebase';
-import { type Socio } from './types';
+import { type Socio, type MovimentoPrimaNota } from './types';
 import ModuloSoci from './components/ModuloSoci';
+import ModuloPrimaNota from './components/ModuloPrimaNota';
+import ModuloRunts from './components/ModuloRunts';
 import {
   Users, Wallet, HeartHandshake, FileSpreadsheet,
   LogOut, Wifi, WifiOff, ShieldCheck, LayoutDashboard
@@ -15,8 +17,9 @@ export default function App() {
   const [user, setUser] = useState<User | null>(null);
   const [loading, setLoading] = useState(true);
   const [isOnline, setIsOnline] = useState(navigator.onLine);
-  const [modulo, setModulo] = useState<ModuloAttivo>('soci');
+  const [modulo, setModulo] = useState<ModuloAttivo>('dashboard');
   const [soci, setSoci] = useState<Socio[]>([]);
+  const [movimenti, setMovimenti] = useState<MovimentoPrimaNota[]>([]);
 
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -40,20 +43,22 @@ export default function App() {
     };
   }, []);
 
-  // Sincronizzazione real-time & offline dei Soci
   useEffect(() => {
     if (!user) {
       setSoci([]);
+      setMovimenti([]);
       return;
     }
     const unsubSoci = onSnapshot(collection(db, 'soci'), (snapshot) => {
-      const lista: Socio[] = snapshot.docs.map((d) => ({
-        id: d.id,
-        ...(d.data() as Omit<Socio, 'id'>)
-      }));
-      setSoci(lista);
+      setSoci(snapshot.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<Socio, 'id'>) })));
     });
-    return () => unsubSoci();
+    const unsubMov = onSnapshot(collection(db, 'primanota'), (snapshot) => {
+      setMovimenti(snapshot.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<MovimentoPrimaNota, 'id'>) })));
+    });
+    return () => {
+      unsubSoci();
+      unsubMov();
+    };
   }, [user]);
 
   const handleLogin = async (e: React.FormEvent) => {
@@ -124,9 +129,14 @@ export default function App() {
     { id: 'runts', label: 'RUNTS & PDF', icon: <FileSpreadsheet className="w-5 h-5" /> },
   ];
 
+  const saldoTotale = movimenti.reduce(
+    (acc, m) => acc + (m.tipo === 'entrata' ? m.importo : -m.importo),
+    0
+  );
+
   return (
     <div className="min-h-screen bg-slate-50 text-slate-800 flex flex-col md:flex-row">
-      <aside className="hidden md:flex md:w-60 md:flex-col bg-slate-900 text-slate-200 p-4 justify-between">
+      <aside className="hidden md:flex md:w-60 md:flex-col bg-slate-900 text-slate-200 p-4 justify-between print:hidden">
         <div>
           <div className="flex items-center gap-2 text-white font-bold text-lg px-2 py-3 border-b border-slate-800">
             <ShieldCheck className="w-6 h-6 text-blue-400" />
@@ -156,7 +166,7 @@ export default function App() {
       </aside>
 
       <div className="flex-1 flex flex-col pb-16 md:pb-0">
-        <header className="bg-white border-b border-slate-200 px-4 py-3 flex items-center justify-between sticky top-0 z-10">
+        <header className="bg-white border-b border-slate-200 px-4 py-3 flex items-center justify-between sticky top-0 z-10 print:hidden">
           <h2 className="font-bold text-slate-800 uppercase text-sm tracking-wider">
             {navItems.find((n) => n.id === modulo)?.label}
           </h2>
@@ -178,16 +188,39 @@ export default function App() {
         </header>
 
         <main className="p-4 md:p-6 max-w-6xl w-full mx-auto">
+          {modulo === 'dashboard' && (
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+              <div onClick={() => setModulo('soci')} className="bg-white p-5 rounded-xl border border-slate-200 cursor-pointer hover:border-blue-400 transition">
+                <div className="text-xs font-bold uppercase text-slate-500">Soci a Libro</div>
+                <div className="text-3xl font-bold text-slate-800 mt-1">{soci.length}</div>
+                <div className="text-xs text-blue-700 mt-2 font-medium">Apri anagrafica e quote →</div>
+              </div>
+              <div onClick={() => setModulo('primanota')} className="bg-white p-5 rounded-xl border border-slate-200 cursor-pointer hover:border-blue-400 transition">
+                <div className="text-xs font-bold uppercase text-slate-500">Saldo Cassa + Banca</div>
+                <div className="text-3xl font-bold text-emerald-700 mt-1">
+                  {new Intl.NumberFormat('it-IT', { style: 'currency', currency: 'EUR' }).format(saldoTotale)}
+                </div>
+                <div className="text-xs text-blue-700 mt-2 font-medium">Registra movimenti →</div>
+              </div>
+              <div onClick={() => setModulo('runts')} className="bg-white p-5 rounded-xl border border-slate-200 cursor-pointer hover:border-blue-400 transition">
+                <div className="text-xs font-bold uppercase text-slate-500">Rendiconto Modello D</div>
+                <div className="text-3xl font-bold text-blue-900 mt-1">{movimenti.length}</div>
+                <div className="text-xs text-blue-700 mt-2 font-medium">Genera bilancio e ricevute →</div>
+              </div>
+            </div>
+          )}
           {modulo === 'soci' && <ModuloSoci soci={soci} />}
-          {modulo !== 'soci' && (
+          {modulo === 'primanota' && <ModuloPrimaNota movimenti={movimenti} soci={soci} />}
+          {modulo === 'runts' && <ModuloRunts movimenti={movimenti} soci={soci} />}
+          {modulo === 'volontari' && (
             <div className="bg-white border border-slate-200 rounded-xl p-6 shadow-xs text-sm text-slate-600">
-              Modulo <strong>{modulo.toUpperCase()}</strong> in fase di attivazione nello step successivo.
+              Modulo <strong>Registro Volontari & Tessere QR Code</strong> pronto per il prossimo step.
             </div>
           )}
         </main>
       </div>
 
-      <nav className="md:hidden fixed bottom-0 inset-x-0 bg-white border-t border-slate-200 flex justify-around py-2 z-20">
+      <nav className="md:hidden fixed bottom-0 inset-x-0 bg-white border-t border-slate-200 flex justify-around py-2 z-20 print:hidden">
         {navItems.map((item) => (
           <button
             key={item.id}
