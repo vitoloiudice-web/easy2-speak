@@ -1,6 +1,7 @@
 import { useState, useMemo } from 'react';
 import { QRCodeSVG } from 'qrcode.react';
 import { type Socio } from '../types';
+import { BRAND } from '../branding';
 import {
   HeartHandshake, ShieldAlert, ShieldCheck, Printer,
   QrCode, Search, CheckCircle2, XCircle
@@ -84,7 +85,8 @@ export default function ModuloVolontariTessere({ soci }: Props) {
           </style>
         </head>
         <body>
-          <h2>REGISTRO DEI VOLONTARI NON OCCASIONALI</h2>
+          <h2>${BRAND.nomeEnte} — REGISTRO DEI VOLONTARI NON OCCASIONALI</h2>
+          <p>${BRAND.codiceFiscaleEnte ? `C.F. ${BRAND.codiceFiscaleEnte} · ` : ''}
           <p>Tenuto ai sensi dell'art. 17, comma 1, D.Lgs. 117/2017 e D.M. 06/10/2021 · Data stampa: ${oggi}</p>
           <table>
             <thead>
@@ -199,18 +201,23 @@ export default function ModuloVolontariTessere({ soci }: Props) {
           </select>
 
           {tesseraSelezionata && (
-            <div className="bg-gradient-to-br from-blue-950 to-blue-800 text-white p-4 rounded-xl flex items-center justify-between shadow-md">
+            <div
+              style={{
+                background: `linear-gradient(135deg, ${BRAND.colorePrimarioHex} 0%, ${BRAND.coloreSecondarioHex} 100%)`
+              }}
+              className="text-white p-4 rounded-xl flex items-center justify-between shadow-md"
+            >
               <div className="space-y-1">
-                <div className="text-[10px] uppercase tracking-widest text-blue-200 font-bold">
-                  Tessera Associativa · APS
+                <div className="text-[10px] uppercase tracking-widest text-white/80 font-bold">
+                  {BRAND.nomeEnte}
                 </div>
                 <div className="text-lg font-bold">
                   {tesseraSelezionata.cognome} {tesseraSelezionata.nome}
                 </div>
-                <div className="text-xs font-mono text-blue-100">
-                  N. #{String(tesseraSelezionata.numeroTessera).padStart(3, '0')} · {tesseraSelezionata.qualifica.toUpperCase()}
+                <div className="text-xs font-mono text-white/90">
+                  Tessera #{String(tesseraSelezionata.numeroTessera).padStart(3, '0')} · {tesseraSelezionata.qualifica.toUpperCase()}
                 </div>
-                <div className="text-[11px] text-blue-200 pt-1">
+                <div className="text-[11px] text-white/85 pt-1">
                   Validità fino al: <strong>{tesseraSelezionata.scadenzaQuota}</strong>
                 </div>
               </div>

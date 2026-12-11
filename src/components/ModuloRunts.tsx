@@ -5,6 +5,7 @@ import {
   VOCI_RUNTS_ENTRATE,
   VOCI_RUNTS_USCITE
 } from '../types';
+import { BRAND } from '../branding';
 import { Printer, FileCheck2, Receipt } from 'lucide-react';
 
 interface Props {
@@ -15,8 +16,8 @@ interface Props {
 export default function ModuloRunts({ movimenti, soci }: Props) {
   const annoCorrente = String(new Date().getFullYear());
   const [annoBilancio, setAnnoBilancio] = useState(annoCorrente);
-  const [nomeAssociazione, setNomeAssociazione] = useState('APS - Associazione di Promozione Sociale');
-  const [cfAssociazione, setCfAssociazione] = useState('');
+  const [nomeAssociazione, setNomeAssociazione] = useState(BRAND.nomeEnte);
+  const [cfAssociazione, setCfAssociazione] = useState(BRAND.codiceFiscaleEnte);
 
   // Aggregazione deterministica Modello D RUNTS
   const bilancioRunts = useMemo(() => {
@@ -133,7 +134,8 @@ export default function ModuloRunts({ movimenti, soci }: Props) {
 
         <button
           onClick={() => window.print()}
-          className="inline-flex items-center gap-2 px-4 py-2 bg-blue-900 hover:bg-blue-800 text-white rounded-lg text-sm font-semibold"
+          style={{ backgroundColor: BRAND.colorePrimarioHex }}
+          className="inline-flex items-center gap-2 px-4 py-2 hover:opacity-95 text-white rounded-lg text-sm font-semibold transition"
         >
           <Printer className="w-4 h-4" /> Stampa / Salva PDF Modello D
         </button>

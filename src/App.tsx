@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { onAuthStateChanged, signInWithEmailAndPassword, signOut, type User } from 'firebase/auth';
 import { collection, onSnapshot } from 'firebase/firestore';
 import { auth, db } from './firebase';
+import { BRAND } from './branding';
 import {
   type Socio,
   type MovimentoPrimaNota,
@@ -19,6 +20,30 @@ import {
 } from 'lucide-react';
 
 type ModuloAttivo = 'dashboard' | 'soci' | 'primanota' | 'eventi' | 'volontari' | 'runts';
+
+function BrandLogo({ sizeClass = 'w-8 h-8' }: { sizeClass?: string }) {
+  const [logoOk, setLogoOk] = useState(true);
+
+  if (!logoOk) {
+    return (
+      <span
+        className={`${sizeClass} rounded-lg flex items-center justify-center text-white shrink-0`}
+        style={{ backgroundColor: BRAND.colorePrimarioHex }}
+      >
+        <ShieldCheck className="w-5 h-5" />
+      </span>
+    );
+  }
+
+  return (
+    <img
+      src={BRAND.logoUrl}
+      alt={BRAND.nomeEnte}
+      onError={() => setLogoOk(false)}
+      className={`${sizeClass} object-contain rounded-lg bg-white p-0.5 shrink-0`}
+    />
+  );
+}
 
 export default function App() {
   const [user, setUser] = useState<User | null>(null);
@@ -100,6 +125,7 @@ export default function App() {
     const backup = {
       dataEsportazione: new Date().toISOString(),
       versione: '1.1',
+      ente: BRAND.nomeEnte,
       soci,
       primanota: movimenti,
       eventi,
@@ -126,9 +152,12 @@ export default function App() {
     return (
       <div className="min-h-screen flex items-center justify-center bg-slate-100 p-4">
         <div className="w-full max-w-sm bg-white rounded-xl shadow-md border border-slate-200 p-6">
-          <div className="flex items-center gap-2 text-blue-900 mb-6">
-            <ShieldCheck className="w-7 h-7" />
-            <h1 className="text-xl font-bold tracking-tight">Gestionale APS</h1>
+          <div className="flex items-center gap-3 mb-6">
+            <BrandLogo sizeClass="w-11 h-11" />
+            <div>
+              <h1 className="text-lg font-bold tracking-tight text-slate-900">{BRAND.nomeApp}</h1>
+              <p className="text-xs text-slate-500">{BRAND.nomeEnte}</p>
+            </div>
           </div>
           <form onSubmit={handleLogin} className="space-y-4">
             <div>
@@ -138,7 +167,7 @@ export default function App() {
                 required
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
-                className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm focus:outline-none focus:border-blue-800"
+                className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm focus:outline-none"
               />
             </div>
             <div>
@@ -148,13 +177,14 @@ export default function App() {
                 required
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
-                className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm focus:outline-none focus:border-blue-800"
+                className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm focus:outline-none"
               />
             </div>
             {erroreLogin && <p className="text-xs text-red-600 font-medium">{erroreLogin}</p>}
             <button
               type="submit"
-              className="w-full bg-blue-900 hover:bg-blue-800 text-white font-semibold py-2.5 rounded-lg text-sm transition"
+              style={{ backgroundColor: BRAND.colorePrimarioHex }}
+              className="w-full hover:opacity-95 text-white font-semibold py-2.5 rounded-lg text-sm transition"
             >
               Accedi al Gestionale
             </button>
@@ -180,25 +210,32 @@ export default function App() {
 
   return (
     <div className="min-h-screen bg-slate-50 text-slate-800 flex flex-col md:flex-row">
-      <aside className="hidden md:flex md:w-60 md:flex-col bg-slate-900 text-slate-200 p-4 justify-between print:hidden">
+      <aside className="hidden md:flex md:w-64 md:flex-col bg-slate-900 text-slate-200 p-4 justify-between print:hidden">
         <div>
-          <div className="flex items-center gap-2 text-white font-bold text-lg px-2 py-3 border-b border-slate-800">
-            <ShieldCheck className="w-6 h-6 text-blue-400" />
-            <span>Gestionale APS</span>
+          <div className="flex items-center gap-3 text-white px-2 py-3 border-b border-slate-800">
+            <BrandLogo sizeClass="w-9 h-9" />
+            <div className="min-w-0">
+              <div className="font-bold text-sm leading-tight truncate">{BRAND.nomeApp}</div>
+              <div className="text-[11px] text-slate-400 truncate">{BRAND.nomeEnte}</div>
+            </div>
           </div>
           <nav className="mt-4 space-y-1">
-            {navItems.map((item) => (
-              <button
-                key={item.id}
-                onClick={() => setModulo(item.id)}
-                className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition ${
-                  modulo === item.id ? 'bg-blue-700 text-white' : 'text-slate-300 hover:bg-slate-800'
-                }`}
-              >
-                {item.icon}
-                {item.label}
-              </button>
-            ))}
+            {navItems.map((item) => {
+              const attivo = modulo === item.id;
+              return (
+                <button
+                  key={item.id}
+                  onClick={() => setModulo(item.id)}
+                  style={attivo ? { backgroundColor: BRAND.colorePrimarioHex } : undefined}
+                  className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition ${
+                    attivo ? 'text-white' : 'text-slate-300 hover:bg-slate-800'
+                  }`}
+                >
+                  {item.icon}
+                  {item.label}
+                </button>
+              );
+            })}
           </nav>
         </div>
         <button
@@ -211,9 +248,14 @@ export default function App() {
 
       <div className="flex-1 flex flex-col pb-16 md:pb-0">
         <header className="bg-white border-b border-slate-200 px-4 py-3 flex items-center justify-between sticky top-0 z-10 print:hidden">
-          <h2 className="font-bold text-slate-800 uppercase text-sm tracking-wider">
-            {navItems.find((n) => n.id === modulo)?.label}
-          </h2>
+          <div className="flex items-center gap-2.5">
+            <div className="md:hidden">
+              <BrandLogo sizeClass="w-7 h-7" />
+            </div>
+            <h2 className="font-bold text-slate-800 uppercase text-sm tracking-wider">
+              {navItems.find((n) => n.id === modulo)?.label}
+            </h2>
+          </div>
           <div className="flex items-center gap-3">
             <span
               className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold ${
@@ -235,29 +277,39 @@ export default function App() {
           {modulo === 'dashboard' && (
             <>
               <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
-                <div onClick={() => setModulo('soci')} className="bg-white p-5 rounded-xl border border-slate-200 cursor-pointer hover:border-blue-400 transition">
+                <div onClick={() => setModulo('soci')} className="bg-white p-5 rounded-xl border border-slate-200 cursor-pointer hover:border-slate-400 transition">
                   <div className="text-xs font-bold uppercase text-slate-500">Soci a Libro</div>
                   <div className="text-3xl font-bold text-slate-800 mt-1">{soci.length}</div>
-                  <div className="text-xs text-blue-700 mt-2 font-medium">Apri anagrafica e quote →</div>
+                  <div className="text-xs font-semibold mt-2" style={{ color: BRAND.colorePrimarioHex }}>
+                    Apri anagrafica e quote →
+                  </div>
                 </div>
-                <div onClick={() => setModulo('primanota')} className="bg-white p-5 rounded-xl border border-slate-200 cursor-pointer hover:border-blue-400 transition">
+                <div onClick={() => setModulo('primanota')} className="bg-white p-5 rounded-xl border border-slate-200 cursor-pointer hover:border-slate-400 transition">
                   <div className="text-xs font-bold uppercase text-slate-500">Saldo Cassa + Banca</div>
                   <div className="text-3xl font-bold text-emerald-700 mt-1">
                     {new Intl.NumberFormat('it-IT', { style: 'currency', currency: 'EUR' }).format(saldoTotale)}
                   </div>
-                  <div className="text-xs text-blue-700 mt-2 font-medium">Registra movimenti →</div>
+                  <div className="text-xs font-semibold mt-2" style={{ color: BRAND.colorePrimarioHex }}>
+                    Registra movimenti →
+                  </div>
                 </div>
-                <div onClick={() => setModulo('eventi')} className="bg-white p-5 rounded-xl border border-slate-200 cursor-pointer hover:border-blue-400 transition">
+                <div onClick={() => setModulo('eventi')} className="bg-white p-5 rounded-xl border border-slate-200 cursor-pointer hover:border-slate-400 transition">
                   <div className="text-xs font-bold uppercase text-slate-500">Eventi & Turni</div>
                   <div className="text-3xl font-bold text-slate-800 mt-1">
                     {eventi.length} / {turni.length}
                   </div>
-                  <div className="text-xs text-blue-700 mt-2 font-medium">Gestisci turni e presenze →</div>
+                  <div className="text-xs font-semibold mt-2" style={{ color: BRAND.colorePrimarioHex }}>
+                    Gestisci turni e presenze →
+                  </div>
                 </div>
-                <div onClick={() => setModulo('runts')} className="bg-white p-5 rounded-xl border border-slate-200 cursor-pointer hover:border-blue-400 transition">
+                <div onClick={() => setModulo('runts')} className="bg-white p-5 rounded-xl border border-slate-200 cursor-pointer hover:border-slate-400 transition">
                   <div className="text-xs font-bold uppercase text-slate-500">Rendiconto Modello D</div>
-                  <div className="text-3xl font-bold text-blue-900 mt-1">{movimenti.length}</div>
-                  <div className="text-xs text-blue-700 mt-2 font-medium">Genera bilancio e ricevute →</div>
+                  <div className="text-3xl font-bold mt-1" style={{ color: BRAND.colorePrimarioHex }}>
+                    {movimenti.length}
+                  </div>
+                  <div className="text-xs font-semibold mt-2" style={{ color: BRAND.colorePrimarioHex }}>
+                    Genera bilancio e ricevute →
+                  </div>
                 </div>
               </div>
 
@@ -286,18 +338,22 @@ export default function App() {
       </div>
 
       <nav className="md:hidden fixed bottom-0 inset-x-0 bg-white border-t border-slate-200 flex justify-around py-2 z-20 print:hidden">
-        {navItems.map((item) => (
-          <button
-            key={item.id}
-            onClick={() => setModulo(item.id)}
-            className={`flex flex-col items-center gap-1 text-[10px] font-medium ${
-              modulo === item.id ? 'text-blue-800' : 'text-slate-500'
-            }`}
-          >
-            {item.icon}
-            <span>{item.label}</span>
-          </button>
-        ))}
+        {navItems.map((item) => {
+          const attivo = modulo === item.id;
+          return (
+            <button
+              key={item.id}
+              onClick={() => setModulo(item.id)}
+              style={attivo ? { color: BRAND.colorePrimarioHex } : undefined}
+              className={`flex flex-col items-center gap-1 text-[10px] font-medium ${
+                attivo ? 'font-bold' : 'text-slate-500'
+              }`}
+            >
+              {item.icon}
+              <span>{item.label}</span>
+            </button>
+          );
+        })}
       </nav>
     </div>
   );
