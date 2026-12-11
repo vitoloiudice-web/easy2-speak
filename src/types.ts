@@ -69,3 +69,28 @@ export const VOCI_RUNTS_USCITE = [
   { codice: 'E.2', sezione: 'E) Supporto generale', label: 'E.2) Servizi (Supporto generale - banca, commercialista, software)' },
   { codice: 'E.5', sezione: 'E) Supporto generale', label: 'E.5) Altre uscite di supporto generale (imposte, tasse, bolli)' },
 ] as const;
+
+//gestione degli eventi/turni
+export interface EventoAssocia {
+  id: string;
+  titolo: string;
+  data: string; // YYYY-MM-DD
+  oraInizio: string; // HH:MM
+  oraFine: string; // HH:MM
+  luogo: string;
+  postiDisponibili: number;
+  stato: 'programmato' | 'in_corso' | 'concluso' | 'annullato';
+  note?: string;
+}
+
+export interface TurnoEvento {
+  id: string;
+  eventoId: string;
+  ruolo: string; // es. Accoglienza, Segreteria, Laboratorio, Presidio
+  oraInizio: string; // HH:MM
+  oraFine: string; // HH:MM
+  volontariRichiesti: number;
+  assegnatiIds: string[]; // ID soci/volontari assegnati
+  presentiIds: string[]; // ID presenti confermati (check-in / foglio presenze)
+  note?: string;
+}

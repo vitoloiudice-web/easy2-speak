@@ -2,17 +2,23 @@ import React, { useState, useEffect } from 'react';
 import { onAuthStateChanged, signInWithEmailAndPassword, signOut, type User } from 'firebase/auth';
 import { collection, onSnapshot } from 'firebase/firestore';
 import { auth, db } from './firebase';
-import { type Socio, type MovimentoPrimaNota } from './types';
+import {
+  type Socio,
+  type MovimentoPrimaNota,
+  type EventoAssocia,
+  type TurnoEvento
+} from './types';
 import ModuloSoci from './components/ModuloSoci';
 import ModuloPrimaNota from './components/ModuloPrimaNota';
 import ModuloRunts from './components/ModuloRunts';
 import ModuloVolontariTessere from './components/ModuloVolontariTessere';
+import ModuloEventiTurni from './components/ModuloEventiTurni';
 import {
-  Users, Wallet, HeartHandshake, FileSpreadsheet,
+  Users, Wallet, HeartHandshake, FileSpreadsheet, CalendarRange,
   LogOut, Wifi, WifiOff, ShieldCheck, LayoutDashboard, DatabaseBackup
 } from 'lucide-react';
 
-type ModuloAttivo = 'dashboard' | 'soci' | 'primanota' | 'volontari' | 'runts';
+type ModuloAttivo = 'dashboard' | 'soci' | 'primanota' | 'eventi' | 'volontari' | 'runts';
 
 export default function App() {
   const [user, setUser] = useState<User | null>(null);
@@ -21,6 +27,8 @@ export default function App() {
   const [modulo, setModulo] = useState<ModuloAttivo>('dashboard');
   const [soci, setSoci] = useState<Socio[]>([]);
   const [movimenti, setMovimenti] = useState<MovimentoPrimaNota[]>([]);
+  const [eventi, setEventi] = useState<EventoAssocia[]>([]);
+  const [turni, setTurni] = useState<TurnoEvento[]>([]);
 
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -48,17 +56,32 @@ export default function App() {
     if (!user) {
       setSoci([]);
       setMovimenti([]);
+      setEventi([]);
+      setTurni([]);
       return;
     }
+
     const unsubSoci = onSnapshot(collection(db, 'soci'), (snapshot) => {
       setSoci(snapshot.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<Socio, 'id'>) })));
     });
+
     const unsubMov = onSnapshot(collection(db, 'primanota'), (snapshot) => {
       setMovimenti(snapshot.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<MovimentoPrimaNota, 'id'>) })));
     });
+
+    const unsubEventi = onSnapshot(collection(db, 'eventi'), (snapshot) => {
+      setEventi(snapshot.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<EventoAssocia, 'id'>) })));
+    });
+
+    const unsubTurni = onSnapshot(collection(db, 'turni'), (snapshot) => {
+      setTurni(snapshot.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<TurnoEvento, 'id'>) })));
+    });
+
     return () => {
       unsubSoci();
       unsubMov();
+      unsubEventi();
+      unsubTurni();
     };
   }, [user]);
 
@@ -76,9 +99,11 @@ export default function App() {
     const oggi = new Date().toISOString().split('T')[0];
     const backup = {
       dataEsportazione: new Date().toISOString(),
-      versione: '1.0',
+      versione: '1.1',
       soci,
-      primanota: movimenti
+      primanota: movimenti,
+      eventi,
+      turni
     };
     const blob = new Blob([JSON.stringify(backup, null, 2)], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
@@ -143,6 +168,7 @@ export default function App() {
     { id: 'dashboard', label: 'Cruscotto', icon: <LayoutDashboard className="w-5 h-5" /> },
     { id: 'soci', label: 'Libro Soci', icon: <Users className="w-5 h-5" /> },
     { id: 'primanota', label: 'Prima Nota', icon: <Wallet className="w-5 h-5" /> },
+    { id: 'eventi', label: 'Eventi & Turni', icon: <CalendarRange className="w-5 h-5" /> },
     { id: 'volontari', label: 'Volontari & QR', icon: <HeartHandshake className="w-5 h-5" /> },
     { id: 'runts', label: 'RUNTS & PDF', icon: <FileSpreadsheet className="w-5 h-5" /> },
   ];
@@ -208,7 +234,7 @@ export default function App() {
         <main className="p-4 md:p-6 max-w-6xl w-full mx-auto space-y-6">
           {modulo === 'dashboard' && (
             <>
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+              <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
                 <div onClick={() => setModulo('soci')} className="bg-white p-5 rounded-xl border border-slate-200 cursor-pointer hover:border-blue-400 transition">
                   <div className="text-xs font-bold uppercase text-slate-500">Soci a Libro</div>
                   <div className="text-3xl font-bold text-slate-800 mt-1">{soci.length}</div>
@@ -221,6 +247,13 @@ export default function App() {
                   </div>
                   <div className="text-xs text-blue-700 mt-2 font-medium">Registra movimenti →</div>
                 </div>
+                <div onClick={() => setModulo('eventi')} className="bg-white p-5 rounded-xl border border-slate-200 cursor-pointer hover:border-blue-400 transition">
+                  <div className="text-xs font-bold uppercase text-slate-500">Eventi & Turni</div>
+                  <div className="text-3xl font-bold text-slate-800 mt-1">
+                    {eventi.length} / {turni.length}
+                  </div>
+                  <div className="text-xs text-blue-700 mt-2 font-medium">Gestisci turni e presenze →</div>
+                </div>
                 <div onClick={() => setModulo('runts')} className="bg-white p-5 rounded-xl border border-slate-200 cursor-pointer hover:border-blue-400 transition">
                   <div className="text-xs font-bold uppercase text-slate-500">Rendiconto Modello D</div>
                   <div className="text-3xl font-bold text-blue-900 mt-1">{movimenti.length}</div>
@@ -232,7 +265,7 @@ export default function App() {
                 <div>
                   <h3 className="font-bold text-sm text-slate-800">Sicurezza e Portabilità Dati</h3>
                   <p className="text-xs text-slate-500 mt-0.5">
-                    Scarica una copia integrale del database (Soci + Prima Nota) in formato JSON.
+                    Scarica una copia integrale del database (Soci + Prima Nota + Eventi + Turni) in formato JSON.
                   </p>
                 </div>
                 <button
@@ -246,6 +279,7 @@ export default function App() {
           )}
           {modulo === 'soci' && <ModuloSoci soci={soci} />}
           {modulo === 'primanota' && <ModuloPrimaNota movimenti={movimenti} soci={soci} />}
+          {modulo === 'eventi' && <ModuloEventiTurni eventi={eventi} turni={turni} soci={soci} />}
           {modulo === 'volontari' && <ModuloVolontariTessere soci={soci} />}
           {modulo === 'runts' && <ModuloRunts movimenti={movimenti} soci={soci} />}
         </main>
@@ -256,7 +290,7 @@ export default function App() {
           <button
             key={item.id}
             onClick={() => setModulo(item.id)}
-            className={`flex flex-col items-center gap-1 text-[11px] font-medium ${
+            className={`flex flex-col items-center gap-1 text-[10px] font-medium ${
               modulo === item.id ? 'text-blue-800' : 'text-slate-500'
             }`}
           >

@@ -1,0 +1,753 @@
+import React, { useState, useMemo } from 'react';
+import {
+  collection, addDoc, updateDoc, deleteDoc, doc
+} from 'firebase/firestore';
+import { db } from '../firebase';
+import { type Socio, type EventoAssocia, type TurnoEvento } from '../types';
+import {
+  Calendar, Clock, MapPin, Users, AlertTriangle, CheckCircle2,
+  Plus, Trash2, Printer, UserCheck, X
+} from 'lucide-react';
+
+interface Props {
+  eventi: EventoAssocia[];
+  turni: TurnoEvento[];
+  soci: Socio[];
+}
+
+const calcolaOreDaFascia = (inizio: string, fine: string): number => {
+  const [h1, m1] = inizio.split(':').map(Number);
+  const [h2, m2] = fine.split(':').map(Number);
+  if ([h1, m1, h2, m2].some((n) => Number.isNaN(n))) return 0;
+  const diffMin = (h2 * 60 + m2) - (h1 * 60 + m1);
+  return diffMin > 0 ? Number((diffMin / 60).toFixed(2)) : 0;
+};
+
+export default function ModuloEventiTurni({ eventi, turni, soci }: Props) {
+  const oggi = new Date().toISOString().split('T')[0];
+
+  const [eventoSelezionatoId, setEventoSelezionatoId] = useState<string>('');
+  const [filtroStatoEvento, setFiltroStatoEvento] = useState<'tutti' | EventoAssocia['stato']>('tutti');
+  const [modaleEventoAperto, setModaleEventoAperto] = useState(false);
+  const [modaleTurnoAperto, setModaleTurnoAperto] = useState(false);
+
+  // Form nuovo evento
+  const [titolo, setTitolo] = useState('');
+  const [dataEvento, setDataEvento] = useState(oggi);
+  const [oraInizioEv, setOraInizioEv] = useState('09:30');
+  const [oraFineEv, setOraFineEv] = useState('12:30');
+  const [luogo, setLuogo] = useState('');
+  const [postiDisponibili, setPostiDisponibili] = useState(30);
+  const [statoEvento, _setStatoEvento] = useState<EventoAssocia['stato']>('programmato');
+  const [noteEvento, setNoteEvento] = useState('');
+
+  // Form nuovo turno sull'evento selezionato
+  const [ruoloTurno, setRuoloTurno] = useState('Accoglienza e Presidio');
+  const [oraInizioTurno, setOraInizioTurno] = useState('09:30');
+  const [oraFineTurno, setOraFineTurno] = useState('12:30');
+  const [volontariRichiesti, setVolontariRichiesti] = useState(2);
+  const [assegnatiSelezionati, setAssegnatiSelezionati] = useState<string[]>([]);
+  const [noteTurno, setNoteTurno] = useState('');
+
+  const eventiOrdinati = useMemo(() => {
+    return [...eventi]
+      .filter((ev) => filtroStatoEvento === 'tutti' || ev.stato === filtroStatoEvento)
+      .sort((a, b) => b.data.localeCompare(a.data));
+  }, [eventi, filtroStatoEvento]);
+
+  const eventoAttivo = useMemo(() => {
+    if (eventoSelezionatoId) {
+      const trovato = eventi.find((e) => e.id === eventoSelezionatoId);
+      if (trovato) return trovato;
+    }
+    return eventiOrdinati[0] || null;
+  }, [eventoSelezionatoId, eventi, eventiOrdinati]);
+
+  const turniEventoAttivo = useMemo(() => {
+    if (!eventoAttivo) return [];
+    return turni.filter((t) => t.eventoId === eventoAttivo.id);
+  }, [turni, eventoAttivo]);
+
+  const turniScopertiTotali = useMemo(() => {
+    return turni.filter((t) => (t.assegnatiIds?.length || 0) < t.volontariRichiesti).length;
+  }, [turni]);
+
+  const salvaNuovoEvento = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!titolo.trim()) return;
+
+    const docRef = await addDoc(collection(db, 'eventi'), {
+      titolo: titolo.trim(),
+      data: dataEvento,
+      oraInizio: oraInizioEv,
+      oraFine: oraFineEv,
+      luogo: luogo.trim() || 'Sede Sociale',
+      postiDisponibili: Number(postiDisponibili) || 0,
+      stato: statoEvento,
+      note: noteEvento.trim()
+    });
+
+    setEventoSelezionatoId(docRef.id);
+    setTitolo('');
+    setLuogo('');
+    setNoteEvento('');
+    setModaleEventoAperto(false);
+  };
+
+  const aggiornaStatoEvento = async (eventoId: string, nuovoStato: EventoAssocia['stato']) => {
+    await updateDoc(doc(db, 'eventi', eventoId), { stato: nuovoStato });
+  };
+
+  const eliminaEvento = async (ev: EventoAssocia) => {
+    if (!window.confirm(`Eliminare l'evento "${ev.titolo}"?`)) return;
+    await deleteDoc(doc(db, 'eventi', ev.id));
+    if (eventoAttivo?.id === ev.id) setEventoSelezionatoId('');
+  };
+
+  const apriNuovoTurno = () => {
+    if (!eventoAttivo) return;
+    setRuoloTurno('Accoglienza e Presidio');
+    setOraInizioTurno(eventoAttivo.oraInizio || '09:00');
+    setOraFineTurno(eventoAttivo.oraFine || '12:00');
+    setVolontariRichiesti(2);
+    setAssegnatiSelezionati([]);
+    setNoteTurno('');
+    setModaleTurnoAperto(true);
+  };
+
+  const toggleAssegnatoForm = (socioId: string) => {
+    setAssegnatiSelezionati((prev) =>
+      prev.includes(socioId) ? prev.filter((id) => id !== socioId) : [...prev, socioId]
+    );
+  };
+
+  const salvaNuovoTurno = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!eventoAttivo) return;
+
+    await addDoc(collection(db, 'turni'), {
+      eventoId: eventoAttivo.id,
+      ruolo: ruoloTurno.trim(),
+      oraInizio: oraInizioTurno,
+      oraFine: oraFineTurno,
+      volontariRichiesti: Math.max(1, Number(volontariRichiesti) || 1),
+      assegnatiIds: assegnatiSelezionati,
+      presentiIds: assegnatiSelezionati, // Pre-popolato sugli assegnati, modificabile con 1 clic
+      note: noteTurno.trim()
+    });
+
+    setModaleTurnoAperto(false);
+  };
+
+  const togglePresenzaTurno = async (turno: TurnoEvento, socioId: string) => {
+    const attuali = turno.presentiIds || [];
+    const aggiornati = attuali.includes(socioId)
+      ? attuali.filter((id) => id !== socioId)
+      : [...attuali, socioId];
+
+    await updateDoc(doc(db, 'turni', turno.id), { presentiIds: aggiornati });
+  };
+
+  const aggiungiPresenteRapido = async (turno: TurnoEvento, socioId: string) => {
+    if (!socioId) return;
+    const assegnati = turno.assegnatiIds || [];
+    const presenti = turno.presentiIds || [];
+    await updateDoc(doc(db, 'turni', turno.id), {
+      assegnatiIds: assegnati.includes(socioId) ? assegnati : [...assegnati, socioId],
+      presentiIds: presenti.includes(socioId) ? presenti : [...presenti, socioId]
+    });
+  };
+
+  const eliminaTurno = async (turno: TurnoEvento) => {
+    if (!window.confirm(`Eliminare il turno "${turno.ruolo}"?`)) return;
+    await deleteDoc(doc(db, 'turni', turno.id));
+  };
+
+  const getSocioLabel = (id: string) => {
+    const s = soci.find((item) => item.id === id);
+    return s ? `${s.cognome} ${s.nome} (#${s.numeroTessera})` : `ID ${id.slice(0, 6)}`;
+  };
+
+  const stampaFoglioPresenzeA4 = () => {
+    if (!eventoAttivo) return;
+    const w = window.open('', '_blank', 'width=900,height=650');
+    if (!w) return;
+
+    const sezioniTurni = turniEventoAttivo
+      .map((t) => {
+        const ore = calcolaOreDaFascia(t.oraInizio, t.oraFine);
+        const partecipantiIds = Array.from(new Set([...(t.assegnatiIds || []), ...(t.presentiIds || [])]));
+        const righePersone =
+          partecipantiIds.length > 0
+            ? partecipantiIds
+                .map((pid) => {
+                  const s = soci.find((item) => item.id === pid);
+                  const presente = (t.presentiIds || []).includes(pid);
+                  return `
+                  <tr>
+                    <td>${s ? `#${s.numeroTessera}` : '-'}</td>
+                    <td><strong>${s ? `${s.cognome} ${s.nome}` : pid}</strong></td>
+                    <td>${s?.codiceFiscale || '-'}</td>
+                    <td>${presente ? 'PRESENTE' : 'ASSENTE'}</td>
+                    <td>${presente ? `${ore} h` : '0 h'}</td>
+                    <td>_______________________</td>
+                  </tr>
+                `;
+                })
+                .join('')
+            : `<tr><td colspan="6">Nessun partecipante registrato per questo turno</td></tr>`;
+
+        return `
+          <div class="turno-box">
+            <div class="turno-title">
+              Turno: <strong>${t.ruolo}</strong> (${t.oraInizio} - ${t.oraFine} · Durata: ${ore} h)
+              — Copertura: ${(t.assegnatiIds || []).length}/${t.volontariRichiesti}
+            </div>
+            <table>
+              <thead>
+                <tr>
+                  <th>Tessera</th>
+                  <th>Cognome e Nome</th>
+                  <th>Codice Fiscale</th>
+                  <th>Stato</th>
+                  <th>Ore</th>
+                  <th>Firma</th>
+                </tr>
+              </thead>
+              <tbody>${righePersone}</tbody>
+            </table>
+          </div>
+        `;
+      })
+      .join('');
+
+    w.document.write(`
+      <html>
+        <head>
+          <title>Foglio Presenze A4 - ${eventoAttivo.titolo}</title>
+          <style>
+            @page { size: A4 portrait; margin: 15mm; }
+            body { font-family: Arial, sans-serif; color: #0f172a; font-size: 11px; }
+            h1 { font-size: 16px; color: #1e3a8a; margin: 0 0 6px 0; }
+            .meta { margin-bottom: 14px; padding-bottom: 8px; border-bottom: 1px solid #cbd5e1; color: #334155; }
+            .turno-box { margin-bottom: 16px; }
+            .turno-title { background: #f1f5f9; padding: 6px 8px; border: 1px solid #cbd5e1; border-bottom: none; font-size: 11px; }
+            table { width: 100%; border-collapse: collapse; }
+            th, td { border: 1px solid #94a3b8; padding: 5px 7px; text-align: left; }
+            th { background: #f8fafc; font-size: 10px; text-transform: uppercase; }
+            .sign-area { margin-top: 24px; display: flex; justify-content: space-between; font-size: 11px; }
+          </style>
+        </head>
+        <body>
+          <h1>FOGLIO PRESENZE E TURNI ATTIVITÀ (FORMATO A4)</h1>
+          <div class="meta">
+            <strong>Evento:</strong> ${eventoAttivo.titolo} &nbsp;|&nbsp;
+            <strong>Data:</strong> ${eventoAttivo.data} &nbsp;|&nbsp;
+            <strong>Orario:</strong> ${eventoAttivo.oraInizio} - ${eventoAttivo.oraFine} &nbsp;|&nbsp;
+            <strong>Luogo:</strong> ${eventoAttivo.luogo}
+          </div>
+          ${sezioniTurni || '<p>Nessun turno configurato per questo evento.</p>'}
+          <div class="sign-area">
+            <div>Redatto il: ${oggi}</div>
+            <div>Il Responsabile / Presidente: ___________________________</div>
+          </div>
+          <script>window.print();</script>
+        </body>
+      </html>
+    `);
+    w.document.close();
+  };
+
+  return (
+    <div className="space-y-6">
+      {/* KPI RIEPILOGO EVENTI E TURNI */}
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+        <div className="bg-white p-4 rounded-xl border border-slate-200">
+          <div className="text-xs font-bold uppercase text-slate-500">Eventi Registrati</div>
+          <div className="text-2xl font-bold text-slate-800 mt-1">{eventi.length}</div>
+        </div>
+        <div className="bg-white p-4 rounded-xl border border-slate-200">
+          <div className="text-xs font-bold uppercase text-slate-500">Turni Totali Configurati</div>
+          <div className="text-2xl font-bold text-blue-900 mt-1">{turni.length}</div>
+        </div>
+        <div className="bg-white p-4 rounded-xl border border-slate-200">
+          <div className="text-xs font-bold uppercase text-slate-500">Turni Scoperti (Da Coprire)</div>
+          <div className={`text-2xl font-bold mt-1 ${turniScopertiTotali > 0 ? 'text-red-600' : 'text-emerald-700'}`}>
+            {turniScopertiTotali}
+          </div>
+        </div>
+      </div>
+
+      {/* BARRA CONTROLLI EVENTI */}
+      <div className="bg-white p-4 rounded-xl border border-slate-200 flex flex-col md:flex-row gap-3 justify-between items-start md:items-center">
+        <div className="flex flex-wrap items-center gap-2">
+          <select
+            value={filtroStatoEvento}
+            onChange={(e) => setFiltroStatoEvento(e.target.value as any)}
+            className="px-3 py-2 border border-slate-300 rounded-lg text-sm bg-white"
+          >
+            <option value="tutti">Tutti gli eventi</option>
+            <option value="programmato">Programmati</option>
+            <option value="in_corso">In corso</option>
+            <option value="concluso">Conclusi</option>
+            <option value="annullato">Annullati</option>
+          </select>
+        </div>
+
+        <button
+          onClick={() => setModaleEventoAperto(true)}
+          className="inline-flex items-center gap-1.5 px-4 py-2 bg-blue-900 hover:bg-blue-800 text-white rounded-lg text-sm font-semibold"
+        >
+          <Plus className="w-4 h-4" /> Nuovo Evento
+        </button>
+      </div>
+
+      {/* GRIGLIA A DUE COLONNE: ELENCO EVENTI + DETTAGLIO TURNI E PRESENZE */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+        {/* COLONNA SINISTRA: EVENTI */}
+        <div className="lg:col-span-5 space-y-3">
+          {eventiOrdinati.length === 0 ? (
+            <div className="bg-white p-6 rounded-xl border border-slate-200 text-center text-sm text-slate-400">
+              Nessun evento presente. Crea il primo evento con il pulsante in alto.
+            </div>
+          ) : (
+            eventiOrdinati.map((ev) => {
+              const isSelected = eventoAttivo?.id === ev.id;
+              const turniEv = turni.filter((t) => t.eventoId === ev.id);
+              const scopertiEv = turniEv.filter(
+                (t) => (t.assegnatiIds?.length || 0) < t.volontariRichiesti
+              ).length;
+
+              return (
+                <div
+                  key={ev.id}
+                  onClick={() => setEventoSelezionatoId(ev.id)}
+                  className={`p-4 rounded-xl border cursor-pointer transition ${
+                    isSelected
+                      ? 'bg-blue-50/60 border-blue-700 shadow-xs'
+                      : 'bg-white border-slate-200 hover:border-slate-300'
+                  }`}
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <h4 className="font-bold text-slate-900">{ev.titolo}</h4>
+                    <span className="text-[11px] font-bold uppercase px-2 py-0.5 rounded bg-slate-100 text-slate-700">
+                      {ev.stato.replace('_', ' ')}
+                    </span>
+                  </div>
+
+                  <div className="mt-2 space-y-1 text-xs text-slate-600">
+                    <div className="flex items-center gap-1.5">
+                      <Calendar className="w-3.5 h-3.5 text-slate-400" />
+                      <span className="font-mono">{ev.data}</span>
+                      <Clock className="w-3.5 h-3.5 text-slate-400 ml-2" />
+                      <span className="font-mono">{ev.oraInizio} - {ev.oraFine}</span>
+                    </div>
+                    <div className="flex items-center gap-1.5">
+                      <MapPin className="w-3.5 h-3.5 text-slate-400" />
+                      <span>{ev.luogo}</span>
+                      <Users className="w-3.5 h-3.5 text-slate-400 ml-2" />
+                      <span>Capienza: {ev.postiDisponibili}</span>
+                    </div>
+                  </div>
+
+                  <div className="mt-3 pt-2 border-t border-slate-200/70 flex items-center justify-between text-xs">
+                    <span className="font-medium text-slate-600">Turni: {turniEv.length}</span>
+                    {scopertiEv > 0 ? (
+                      <span className="inline-flex items-center gap-1 text-red-600 font-bold">
+                        <AlertTriangle className="w-3.5 h-3.5" /> {scopertiEv} scoperti
+                      </span>
+                    ) : (
+                      <span className="inline-flex items-center gap-1 text-emerald-700 font-semibold">
+                        <CheckCircle2 className="w-3.5 h-3.5" /> Turni coperti
+                      </span>
+                    )}
+                  </div>
+                </div>
+              );
+            })
+          )}
+        </div>
+
+        {/* COLONNA DESTRA: TURNI, CHECK-IN PRESENZE E FOGLIO A4 */}
+        <div className="lg:col-span-7">
+          {!eventoAttivo ? (
+            <div className="bg-white p-8 rounded-xl border border-slate-200 text-center text-sm text-slate-400">
+              Seleziona o crea un evento per gestire i turni e le presenze.
+            </div>
+          ) : (
+            <div className="bg-white p-5 rounded-xl border border-slate-200 space-y-5 shadow-xs">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-200 pb-4">
+                <div>
+                  <h3 className="font-bold text-lg text-slate-900">{eventoAttivo.titolo}</h3>
+                  <p className="text-xs text-slate-500">
+                    {eventoAttivo.data} · {eventoAttivo.oraInizio}-{eventoAttivo.oraFine} · {eventoAttivo.luogo}
+                  </p>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  <select
+                    value={eventoAttivo.stato}
+                    onChange={(e) =>
+                      aggiornaStatoEvento(eventoAttivo.id, e.target.value as EventoAssocia['stato'])
+                    }
+                    className="px-2.5 py-1.5 border border-slate-300 rounded-lg text-xs font-semibold bg-white"
+                  >
+                    <option value="programmato">Programmato</option>
+                    <option value="in_corso">In corso</option>
+                    <option value="concluso">Concluso</option>
+                    <option value="annullato">Annullato</option>
+                  </select>
+
+                  <button
+                    onClick={stampaFoglioPresenzeA4}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 border border-slate-300 hover:bg-slate-50 text-slate-700 rounded-lg text-xs font-semibold"
+                  >
+                    <Printer className="w-3.5 h-3.5" /> Foglio A4
+                  </button>
+
+                  <button
+                    onClick={apriNuovoTurno}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-blue-900 hover:bg-blue-800 text-white rounded-lg text-xs font-semibold"
+                  >
+                    <Plus className="w-3.5 h-3.5" /> Aggiungi Turno
+                  </button>
+
+                  <button
+                    onClick={() => eliminaEvento(eventoAttivo)}
+                    className="p-1.5 text-red-600 hover:bg-red-50 rounded-lg"
+                    title="Elimina evento"
+                  >
+                    <Trash2 className="w-4 h-4" />
+                  </button>
+                </div>
+              </div>
+
+              {eventoAttivo.note && (
+                <div className="text-xs bg-slate-50 p-3 rounded-lg border border-slate-200 text-slate-600">
+                  <strong>Note evento:</strong> {eventoAttivo.note}
+                </div>
+              )}
+
+              {/* LISTA TURNI DELLEVENTO */}
+              <div className="space-y-4">
+                {turniEventoAttivo.length === 0 ? (
+                  <p className="text-sm text-slate-400 text-center py-6">
+                    Nessun turno assegnato a questo evento. Clicca su "Aggiungi Turno" per pianificare presidi e volontari.
+                  </p>
+                ) : (
+                  turniEventoAttivo.map((turno) => {
+                    const assegnati = turno.assegnatiIds || [];
+                    const presenti = turno.presentiIds || [];
+                    const scoperti = Math.max(0, turno.volontariRichiesti - assegnati.length);
+                    const oreTurno = calcolaOreDaFascia(turno.oraInizio, turno.oraFine);
+                    const elencoPersone = Array.from(new Set([...assegnati, ...presenti]));
+
+                    return (
+                      <div key={turno.id} className="border border-slate-200 rounded-xl p-4 space-y-3">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div>
+                            <div className="font-bold text-sm text-slate-900">{turno.ruolo}</div>
+                            <div className="text-xs text-slate-500 font-mono">
+                              {turno.oraInizio} - {turno.oraFine} ({oreTurno} h)
+                            </div>
+                          </div>
+
+                          <div className="flex items-center gap-2">
+                            {scoperti > 0 ? (
+                              <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-red-50 text-red-700 border border-red-200">
+                                {scoperti} posti scoperti ({assegnati.length}/{turno.volontariRichiesti})
+                              </span>
+                            ) : (
+                              <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                                Coperto ({assegnati.length}/{turno.volontariRichiesti})
+                              </span>
+                            )}
+                            <button
+                              onClick={() => eliminaTurno(turno)}
+                              className="p-1 text-red-600 hover:bg-red-50 rounded"
+                              title="Elimina turno"
+                            >
+                              <Trash2 className="w-4 h-4" />
+                            </button>
+                          </div>
+                        </div>
+
+                        {/* CHECK-IN PRESENZE */}
+                        <div className="space-y-1.5">
+                          <div className="text-[11px] font-bold uppercase text-slate-500 flex items-center gap-1">
+                            <UserCheck className="w-3.5 h-3.5" /> Check-in Presenze ({presenti.length} presenti)
+                          </div>
+
+                          {elencoPersone.length === 0 ? (
+                            <p className="text-xs text-slate-400">Nessun socio/volontario assegnato.</p>
+                          ) : (
+                            <div className="flex flex-wrap gap-2">
+                              {elencoPersone.map((pid) => {
+                                const isPresente = presenti.includes(pid);
+                                return (
+                                  <button
+                                    key={pid}
+                                    type="button"
+                                    onClick={() => togglePresenzaTurno(turno, pid)}
+                                    className={`px-2.5 py-1 rounded-lg text-xs font-medium border transition ${
+                                      isPresente
+                                        ? 'bg-emerald-600 text-white border-emerald-700'
+                                        : 'bg-slate-50 text-slate-700 border-slate-300'
+                                    }`}
+                                  >
+                                    {isPresente ? '✓ ' : ''}
+                                    {getSocioLabel(pid)}
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          )}
+                        </div>
+
+                        {/* AGGIUNTA RAPIDA PARTECIPANTE / PRESENTE */}
+                        <div className="pt-2 border-t border-slate-100">
+                          <select
+                            value=""
+                            onChange={(e) => aggiungiPresenteRapido(turno, e.target.value)}
+                            className="w-full sm:w-auto px-3 py-1.5 border border-slate-300 rounded-lg text-xs bg-white"
+                          >
+                            <option value="">+ Aggiungi e segna presente...</option>
+                            {[...soci]
+                              .sort((a, b) => a.cognome.localeCompare(b.cognome))
+                              .map((s) => (
+                                <option key={s.id} value={s.id}>
+                                  {s.cognome} {s.nome} (#{s.numeroTessera}) {s.isVolontario ? '[Volontario]' : ''}
+                                </option>
+                              ))}
+                          </select>
+                        </div>
+                      </div>
+                    );
+                  })
+                )}
+              </div>
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* MODALE NUOVO EVENTO */}
+      {modaleEventoAperto && (
+        <div className="fixed inset-0 bg-black/50 flex items-center justify-center p-4 z-50">
+          <div className="bg-white rounded-xl max-w-lg w-full p-6 shadow-xl space-y-4">
+            <div className="flex items-center justify-between border-b border-slate-200 pb-2">
+              <h3 className="font-bold text-base text-slate-900">Nuovo Evento / Attività</h3>
+              <button onClick={() => setModaleEventoAperto(false)} className="text-slate-400 hover:text-slate-700">
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <form onSubmit={salvaNuovoEvento} className="space-y-3 text-sm">
+              <div>
+                <label className="block text-xs font-bold text-slate-600 mb-1">Titolo Evento *</label>
+                <input
+                  type="text"
+                  required
+                  value={titolo}
+                  onChange={(e) => setTitolo(e.target.value)}
+                  placeholder="es. Assemblea Soci / Open Day / Presidio Sociale"
+                  className="w-full px-3 py-2 border border-slate-300 rounded-lg"
+                />
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div>
+                  <label className="block text-xs font-bold text-slate-600 mb-1">Data *</label>
+                  <input
+                    type="date"
+                    required
+                    value={dataEvento}
+                    onChange={(e) => setDataEvento(e.target.value)}
+                    className="w-full px-3 py-2 border border-slate-300 rounded-lg"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-slate-600 mb-1">Ora Inizio</label>
+                  <input
+                    type="time"
+                    value={oraInizioEv}
+                    onChange={(e) => setOraInizioEv(e.target.value)}
+                    className="w-full px-3 py-2 border border-slate-300 rounded-lg"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-slate-600 mb-1">Ora Fine</label>
+                  <input
+                    type="time"
+                    value={oraFineEv}
+                    onChange={(e) => setOraFineEv(e.target.value)}
+                    className="w-full px-3 py-2 border border-slate-300 rounded-lg"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-bold text-slate-600 mb-1">Luogo / Sede</label>
+                  <input
+                    type="text"
+                    value={luogo}
+                    onChange={(e) => setLuogo(e.target.value)}
+                    placeholder="es. Sala Civica / Sede"
+                    className="w-full px-3 py-2 border border-slate-300 rounded-lg"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-slate-600 mb-1">Capienza / Posti</label>
+                  <input
+                    type="number"
+                    min={1}
+                    value={postiDisponibili}
+                    onChange={(e) => setPostiDisponibili(Number(e.target.value))}
+                    className="w-full px-3 py-2 border border-slate-300 rounded-lg"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-slate-600 mb-1">Note</label>
+                <textarea
+                  rows={2}
+                  value={noteEvento}
+                  onChange={(e) => setNoteEvento(e.target.value)}
+                  className="w-full px-3 py-2 border border-slate-300 rounded-lg"
+                />
+              </div>
+
+              <div className="flex justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setModaleEventoAperto(false)}
+                  className="px-4 py-2 border border-slate-300 rounded-lg text-slate-700"
+                >
+                  Annulla
+                </button>
+                <button
+                  type="submit"
+                  className="px-5 py-2 bg-blue-900 hover:bg-blue-800 text-white rounded-lg font-semibold"
+                >
+                  Salva Evento
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* MODALE NUOVO TURNO */}
+      {modaleTurnoAperto && eventoAttivo && (
+        <div className="fixed inset-0 bg-black/50 flex items-center justify-center p-4 z-50">
+          <div className="bg-white rounded-xl max-w-lg w-full max-h-[90vh] overflow-y-auto p-6 shadow-xl space-y-4">
+            <div className="flex items-center justify-between border-b border-slate-200 pb-2">
+              <h3 className="font-bold text-base text-slate-900">Nuovo Turno — {eventoAttivo.titolo}</h3>
+              <button onClick={() => setModaleTurnoAperto(false)} className="text-slate-400 hover:text-slate-700">
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <form onSubmit={salvaNuovoTurno} className="space-y-3 text-sm">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div className="sm:col-span-2">
+                  <label className="block text-xs font-bold text-slate-600 mb-1">Ruolo / Postazione *</label>
+                  <input
+                    type="text"
+                    required
+                    value={ruoloTurno}
+                    onChange={(e) => setRuoloTurno(e.target.value)}
+                    className="w-full px-3 py-2 border border-slate-300 rounded-lg"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-slate-600 mb-1">Persone Richieste *</label>
+                  <input
+                    type="number"
+                    min={1}
+                    required
+                    value={volontariRichiesti}
+                    onChange={(e) => setVolontariRichiesti(Number(e.target.value))}
+                    className="w-full px-3 py-2 border border-slate-300 rounded-lg font-mono"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-bold text-slate-600 mb-1">Inizio Turno</label>
+                  <input
+                    type="time"
+                    value={oraInizioTurno}
+                    onChange={(e) => setOraInizioTurno(e.target.value)}
+                    className="w-full px-3 py-2 border border-slate-300 rounded-lg"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-slate-600 mb-1">Fine Turno</label>
+                  <input
+                    type="time"
+                    value={oraFineTurno}
+                    onChange={(e) => setOraFineTurno(e.target.value)}
+                    className="w-full px-3 py-2 border border-slate-300 rounded-lg"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-slate-600 mb-1">
+                  Assegna Soci / Volontari ({assegnatiSelezionati.length} selezionati)
+                </label>
+                <div className="max-h-44 overflow-y-auto border border-slate-200 rounded-lg divide-y divide-slate-100">
+                  {[...soci]
+                    .sort((a, b) => a.cognome.localeCompare(b.cognome))
+                    .map((s) => (
+                      <label
+                        key={s.id}
+                        className="flex items-center justify-between px-3 py-2 text-xs hover:bg-slate-50 cursor-pointer"
+                      >
+                        <span className="flex items-center gap-2">
+                          <input
+                            type="checkbox"
+                            checked={assegnatiSelezionati.includes(s.id)}
+                            onChange={() => toggleAssegnatoForm(s.id)}
+                          />
+                          <span className="font-semibold text-slate-800">
+                            {s.cognome} {s.nome}
+                          </span>
+                          <span className="font-mono text-slate-400">#{s.numeroTessera}</span>
+                        </span>
+                        {s.isVolontario && (
+                          <span className="bg-purple-100 text-purple-800 px-1.5 py-0.5 rounded text-[10px] font-bold">
+                            VOLONTARIO
+                          </span>
+                        )}
+                      </label>
+                    ))}
+                </div>
+              </div>
+
+              <div className="flex justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setModaleTurnoAperto(false)}
+                  className="px-4 py-2 border border-slate-300 rounded-lg text-slate-700"
+                >
+                  Annulla
+                </button>
+                <button
+                  type="submit"
+                  className="px-5 py-2 bg-blue-900 hover:bg-blue-800 text-white rounded-lg font-semibold"
+                >
+                  Salva Turno
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
