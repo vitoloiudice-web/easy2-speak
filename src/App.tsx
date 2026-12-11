@@ -15,10 +15,12 @@ import {
   type ConvocazioneConsiglio,
   type VerbaleConsiglio,
   type AttoPresidente,
-  type FatturaTesoriere
+  type FatturaTesoriere,
+  type RichiestaRimborsoSpese
 } from './types';
 import ModuloSoci from './components/ModuloSoci';
 import ModuloPrimaNota from './components/ModuloPrimaNota';
+import ModuloRimborsiSpese from './components/ModuloRimborsiSpese';
 import ModuloRunts from './components/ModuloRunts';
 import ModuloVolontariTessere from './components/ModuloVolontariTessere';
 import ModuloEventiTurni from './components/ModuloEventiTurni';
@@ -31,19 +33,21 @@ import ModuloAlboProtocollo from './components/ModuloAlboProtocollo';
 import {
   Users, Wallet, HeartHandshake, FileSpreadsheet, CalendarRange,
   Award, Landmark, FileText, Briefcase, Receipt, BookMarked,
-  LogOut, Wifi, WifiOff, ShieldCheck, LayoutDashboard, DatabaseBackup
+  LogOut, Wifi, WifiOff, ShieldCheck, LayoutDashboard, DatabaseBackup,
+  ReceiptText
 } from 'lucide-react';
 
 type ModuloAttivo =
   | 'dashboard'
   | 'soci'
   | 'primanota'
+  | 'rimborsi'
+  | 'tesoreria'
   | 'eventi'
   | 'cariche'
   | 'assemblea'
   | 'consiglio'
   | 'presidenza'
-  | 'tesoreria'
   | 'albo'
   | 'volontari'
   | 'runts';
@@ -80,6 +84,7 @@ export default function App() {
 
   const [soci, setSoci] = useState<Socio[]>([]);
   const [movimenti, setMovimenti] = useState<MovimentoPrimaNota[]>([]);
+  const [rimborsi, setRimborsi] = useState<RichiestaRimborsoSpese[]>([]);
   const [eventi, setEventi] = useState<EventoAssocia[]>([]);
   const [turni, setTurni] = useState<TurnoEvento[]>([]);
   const [cariche, setCariche] = useState<CaricaAssociativa[]>([]);
@@ -116,6 +121,7 @@ export default function App() {
     if (!user) {
       setSoci([]);
       setMovimenti([]);
+      setRimborsi([]);
       setEventi([]);
       setTurni([]);
       setCariche([]);
@@ -134,6 +140,9 @@ export default function App() {
       ),
       onSnapshot(collection(db, 'primanota'), (snap) =>
         setMovimenti(snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<MovimentoPrimaNota, 'id'>) })))
+      ),
+      onSnapshot(collection(db, 'rimborsi_spese'), (snap) =>
+        setRimborsi(snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<RichiestaRimborsoSpese, 'id'>) })))
       ),
       onSnapshot(collection(db, 'eventi'), (snap) =>
         setEventi(snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<EventoAssocia, 'id'>) })))
@@ -182,8 +191,11 @@ export default function App() {
   );
 
   const protocolliEsistenti = useMemo(
-    () => vociAlbo.map((v) => v.protocollo).filter(Boolean),
-    [vociAlbo]
+    () => [
+      ...vociAlbo.map((v) => v.protocollo),
+      ...rimborsi.map((r) => r.protocollo),
+    ].filter(Boolean),
+    [vociAlbo, rimborsi]
   );
 
   const handleLogin = async (e: React.FormEvent) => {
@@ -200,10 +212,11 @@ export default function App() {
     const oggi = new Date().toISOString().split('T')[0];
     const backup = {
       dataEsportazione: new Date().toISOString(),
-      versione: '2.0',
+      versione: '2.1',
       ente: BRAND.nomeEnte,
       soci,
       primanota: movimenti,
+      rimborsiSpese: rimborsi,
       eventi,
       turni,
       cariche,
@@ -281,6 +294,7 @@ export default function App() {
     { id: 'dashboard', label: 'Cruscotto', icon: <LayoutDashboard className="w-4 h-4" /> },
     { id: 'soci', label: 'Libro Soci', icon: <Users className="w-4 h-4" /> },
     { id: 'primanota', label: 'Prima Nota', icon: <Wallet className="w-4 h-4" /> },
+    { id: 'rimborsi', label: 'Rimborsi Spese', icon: <ReceiptText className="w-4 h-4" /> },
     { id: 'tesoreria', label: 'Tesoreria & Fatture', icon: <Receipt className="w-4 h-4" /> },
     { id: 'eventi', label: 'Eventi & Turni', icon: <CalendarRange className="w-4 h-4" /> },
     { id: 'cariche', label: 'Cariche', icon: <Award className="w-4 h-4" /> },
@@ -382,11 +396,11 @@ export default function App() {
                     Registra movimenti →
                   </div>
                 </div>
-                <div onClick={() => setModulo('presidenza')} className="bg-white p-5 rounded-xl border border-slate-200 cursor-pointer hover:border-slate-400 transition">
-                  <div className="text-xs font-bold uppercase text-slate-500">Atti Presidenza</div>
-                  <div className="text-3xl font-bold text-slate-800 mt-1">{attiPresidente.length}</div>
+                <div onClick={() => setModulo('rimborsi')} className="bg-white p-5 rounded-xl border border-slate-200 cursor-pointer hover:border-slate-400 transition">
+                  <div className="text-xs font-bold uppercase text-slate-500">Rimborsi Spese</div>
+                  <div className="text-3xl font-bold text-slate-800 mt-1">{rimborsi.length}</div>
                   <div className="text-xs font-semibold mt-2" style={{ color: BRAND.colorePrimarioHex }}>
-                    Incarichi, convenzioni, progetti →
+                    Richieste e giustificativi →
                   </div>
                 </div>
                 <div onClick={() => setModulo('albo')} className="bg-white p-5 rounded-xl border border-slate-200 cursor-pointer hover:border-slate-400 transition">
@@ -404,7 +418,7 @@ export default function App() {
                 <div>
                   <h3 className="font-bold text-sm text-slate-800">Sicurezza e Portabilità Dati</h3>
                   <p className="text-xs text-slate-500 mt-0.5">
-                    Scarica una copia integrale del database (Soci, Prima Nota, Fatture, Eventi, Turni, Cariche, Assemblea, Consiglio, Atti Presidenza) in formato JSON.
+                    Scarica una copia integrale del database (Soci, Prima Nota, Rimborsi Spese, Fatture, Eventi, Turni, Cariche, Assemblea, Consiglio, Atti Presidenza) in formato JSON.
                   </p>
                 </div>
                 <button
@@ -419,6 +433,14 @@ export default function App() {
 
           {modulo === 'soci' && <ModuloSoci soci={soci} />}
           {modulo === 'primanota' && <ModuloPrimaNota movimenti={movimenti} soci={soci} />}
+          {modulo === 'rimborsi' && (
+            <ModuloRimborsiSpese
+              rimborsi={rimborsi}
+              soci={soci}
+              eventi={eventi}
+              protocolliEsistenti={protocolliEsistenti}
+            />
+          )}
           {modulo === 'tesoreria' && <ModuloTesoreriaFatture fatture={fatture} />}
           {modulo === 'eventi' && <ModuloEventiTurni eventi={eventi} turni={turni} soci={soci} />}
           {modulo === 'cariche' && (

@@ -21,6 +21,16 @@ export interface Socio {
   note?: string;
 }
 
+export interface AllegatoDocumento {
+  id: string;
+  allegatoDocId: string;
+  nomeFile: string;
+  estensione: string;
+  mimeType: string;
+  dimensioneByte: number;
+  caricatoIl: string; // ISO string
+}
+
 export type CanaleContabile = 'cassa' | 'banca';
 export type TipoMovimento = 'entrata' | 'uscita';
 
@@ -34,7 +44,10 @@ export interface MovimentoPrimaNota {
   categoriaRunts: string; // Mappatura su Modello D RUNTS
   socioId?: string; // Collegamento opzionale al socio (es. quota o erogazione)
   numeroRicevuta?: string;
+  allegati?: AllegatoDocumento[];
+  richiestaRimborsoId?: string;
 }
+
 // Voci ufficiali Rendiconto per Cassa (Modello D - D.M. 05/03/2020)
 export const VOCI_RUNTS_ENTRATE = [
   { codice: 'A.1', sezione: 'A) Attività di interesse generale', label: 'A.1) Entrate da quote associative e apporti dei fondatori' },
@@ -70,7 +83,7 @@ export const VOCI_RUNTS_USCITE = [
   { codice: 'E.5', sezione: 'E) Supporto generale', label: 'E.5) Altre uscite di supporto generale (imposte, tasse, bolli)' },
 ] as const;
 
-//gestione degli eventi/turni
+// gestione degli eventi/turni
 export interface EventoAssocia {
   id: string;
   titolo: string;
@@ -253,4 +266,53 @@ export interface VoceAlboProtocollo {
   tipologia: string;
   oggetto: string;
   soggettoRiferimento?: string;
+}
+
+export type TipologiaSpesaRimborso =
+  | 'viaggio_trasporto'
+  | 'chilometrico_mezzo_proprio'
+  | 'vitto_alloggio'
+  | 'materiale_didattico_consumo'
+  | 'postale_cancelleria'
+  | 'altro_autorizzato';
+
+export interface VoceSpesaRimborso {
+  id: string;
+  dataSpesa: string; // YYYY-MM-DD
+  tipologia: TipologiaSpesaRimborso;
+  descrizione: string;
+  numeroDocumento?: string; // scontrino, ricevuta, fattura, tratta km/targa
+  importo: number;
+  modalitaGiustificazione: 'documentata' | 'autocertificata_art17_c4';
+}
+
+export type StatoRichiestaRimborso =
+  | 'bozza'
+  | 'presentata'
+  | 'approvata'
+  | 'liquidata'
+  | 'respinta';
+
+export interface RichiestaRimborsoSpese {
+  id: string;
+  protocollo: string;
+  socioId: string;
+  qualificaRichiedente: 'volontario' | 'socio' | 'componente_organo_sociale';
+  dataRichiesta: string; // YYYY-MM-DD
+  attivitaOEventoRiferimento: string;
+  eventoId?: string;
+  deliberaAutorizzazioneRif?: string;
+  vociSpesa: VoceSpesaRimborso[];
+  totaleDocumentato: number;
+  totaleAutocertificato: number;
+  totaleRimborso: number;
+  modalitaErogazionePreferita: 'bonifico' | 'cassa';
+  ibanAccredito?: string;
+  intestatarioConto?: string;
+  stato: StatoRichiestaRimborso;
+  dataApprovazione?: string;
+  dataLiquidazione?: string;
+  movimentoPrimaNotaId?: string;
+  allegati: AllegatoDocumento[];
+  note?: string;
 }
