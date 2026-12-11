@@ -1,6 +1,9 @@
 import React, { useState, useEffect } from 'react';
 import { onAuthStateChanged, signInWithEmailAndPassword, signOut, type User } from 'firebase/auth';
-import { auth } from './firebase';
+import { collection, onSnapshot } from 'firebase/firestore';
+import { auth, db } from './firebase';
+import { type Socio } from './types';
+import ModuloSoci from './components/ModuloSoci';
 import {
   Users, Wallet, HeartHandshake, FileSpreadsheet,
   LogOut, Wifi, WifiOff, ShieldCheck, LayoutDashboard
@@ -12,15 +15,15 @@ export default function App() {
   const [user, setUser] = useState<User | null>(null);
   const [loading, setLoading] = useState(true);
   const [isOnline, setIsOnline] = useState(navigator.onLine);
-  const [modulo, setModulo] = useState<ModuloAttivo>('dashboard');
+  const [modulo, setModulo] = useState<ModuloAttivo>('soci');
+  const [soci, setSoci] = useState<Socio[]>([]);
 
-  // Stati form login
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [erroreLogin, setErroreLogin] = useState('');
 
   useEffect(() => {
-    const unsub = onAuthStateChanged(auth, (currentUser) => {
+    const unsubAuth = onAuthStateChanged(auth, (currentUser) => {
       setUser(currentUser);
       setLoading(false);
     });
@@ -31,11 +34,27 @@ export default function App() {
     window.addEventListener('offline', handleOffline);
 
     return () => {
-      unsub();
+      unsubAuth();
       window.removeEventListener('online', handleOnline);
       window.removeEventListener('offline', handleOffline);
     };
   }, []);
+
+  // Sincronizzazione real-time & offline dei Soci
+  useEffect(() => {
+    if (!user) {
+      setSoci([]);
+      return;
+    }
+    const unsubSoci = onSnapshot(collection(db, 'soci'), (snapshot) => {
+      const lista: Socio[] = snapshot.docs.map((d) => ({
+        id: d.id,
+        ...(d.data() as Omit<Socio, 'id'>)
+      }));
+      setSoci(lista);
+    });
+    return () => unsubSoci();
+  }, [user]);
 
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -55,7 +74,6 @@ export default function App() {
     );
   }
 
-  // SCHERMATA DI LOGIN
   if (!user) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-slate-100 p-4">
@@ -73,7 +91,6 @@ export default function App() {
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm focus:outline-none focus:border-blue-800"
-                placeholder="direttivo@associazione.it"
               />
             </div>
             <div>
@@ -84,12 +101,9 @@ export default function App() {
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm focus:outline-none focus:border-blue-800"
-                placeholder="••••••••"
               />
             </div>
-            {erroreLogin && (
-              <p className="text-xs text-red-600 font-medium">{erroreLogin}</p>
-            )}
+            {erroreLogin && <p className="text-xs text-red-600 font-medium">{erroreLogin}</p>}
             <button
               type="submit"
               className="w-full bg-blue-900 hover:bg-blue-800 text-white font-semibold py-2.5 rounded-lg text-sm transition"
@@ -102,7 +116,6 @@ export default function App() {
     );
   }
 
-  // INTERFACCIA PRINCIPALE (PC + SMARTPHONE)
   const navItems: { id: ModuloAttivo; label: string; icon: React.ReactNode }[] = [
     { id: 'dashboard', label: 'Cruscotto', icon: <LayoutDashboard className="w-5 h-5" /> },
     { id: 'soci', label: 'Libro Soci', icon: <Users className="w-5 h-5" /> },
@@ -113,7 +126,6 @@ export default function App() {
 
   return (
     <div className="min-h-screen bg-slate-50 text-slate-800 flex flex-col md:flex-row">
-      {/* SIDEBAR DESKTOP */}
       <aside className="hidden md:flex md:w-60 md:flex-col bg-slate-900 text-slate-200 p-4 justify-between">
         <div>
           <div className="flex items-center gap-2 text-white font-bold text-lg px-2 py-3 border-b border-slate-800">
@@ -126,9 +138,7 @@ export default function App() {
                 key={item.id}
                 onClick={() => setModulo(item.id)}
                 className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition ${
-                  modulo === item.id
-                    ? 'bg-blue-700 text-white'
-                    : 'text-slate-300 hover:bg-slate-800'
+                  modulo === item.id ? 'bg-blue-700 text-white' : 'text-slate-300 hover:bg-slate-800'
                 }`}
               >
                 {item.icon}
@@ -145,9 +155,7 @@ export default function App() {
         </button>
       </aside>
 
-      {/* AREA CONTENUTI */}
       <div className="flex-1 flex flex-col pb-16 md:pb-0">
-        {/* TOPBAR */}
         <header className="bg-white border-b border-slate-200 px-4 py-3 flex items-center justify-between sticky top-0 z-10">
           <h2 className="font-bold text-slate-800 uppercase text-sm tracking-wider">
             {navItems.find((n) => n.id === modulo)?.label}
@@ -163,30 +171,22 @@ export default function App() {
               {isOnline ? <Wifi className="w-3.5 h-3.5" /> : <WifiOff className="w-3.5 h-3.5" />}
               {isOnline ? 'Online · Sincronizzato' : 'Offline · Salvataggio Locale'}
             </span>
-            <button
-              onClick={() => signOut(auth)}
-              className="md:hidden text-slate-500 hover:text-slate-800"
-              title="Esci"
-            >
+            <button onClick={() => signOut(auth)} className="md:hidden text-slate-500">
               <LogOut className="w-5 h-5" />
             </button>
           </div>
         </header>
 
-        {/* WORKSPACE DINAMICO */}
         <main className="p-4 md:p-6 max-w-6xl w-full mx-auto">
-          <div className="bg-white border border-slate-200 rounded-xl p-6 shadow-xs">
-            <p className="text-sm text-slate-600">
-              Sistema autenticato con <strong>{user.email}</strong>. Database offline-first attivo.
-            </p>
-            <p className="text-xs text-slate-400 mt-1">
-              Modulo selezionato: <span className="font-mono uppercase">{modulo}</span> — Pronto per l'innesto dei componenti operativi.
-            </p>
-          </div>
+          {modulo === 'soci' && <ModuloSoci soci={soci} />}
+          {modulo !== 'soci' && (
+            <div className="bg-white border border-slate-200 rounded-xl p-6 shadow-xs text-sm text-slate-600">
+              Modulo <strong>{modulo.toUpperCase()}</strong> in fase di attivazione nello step successivo.
+            </div>
+          )}
         </main>
       </div>
 
-      {/* BARRA INFERIORE SMARTPHONE */}
       <nav className="md:hidden fixed bottom-0 inset-x-0 bg-white border-t border-slate-200 flex justify-around py-2 z-20">
         {navItems.map((item) => (
           <button
