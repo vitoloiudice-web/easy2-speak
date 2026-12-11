@@ -6,9 +6,10 @@ import { type Socio, type MovimentoPrimaNota } from './types';
 import ModuloSoci from './components/ModuloSoci';
 import ModuloPrimaNota from './components/ModuloPrimaNota';
 import ModuloRunts from './components/ModuloRunts';
+import ModuloVolontariTessere from './components/ModuloVolontariTessere';
 import {
   Users, Wallet, HeartHandshake, FileSpreadsheet,
-  LogOut, Wifi, WifiOff, ShieldCheck, LayoutDashboard
+  LogOut, Wifi, WifiOff, ShieldCheck, LayoutDashboard, DatabaseBackup
 } from 'lucide-react';
 
 type ModuloAttivo = 'dashboard' | 'soci' | 'primanota' | 'volontari' | 'runts';
@@ -71,6 +72,23 @@ export default function App() {
     }
   };
 
+  const scaricaBackupIntegrale = () => {
+    const oggi = new Date().toISOString().split('T')[0];
+    const backup = {
+      dataEsportazione: new Date().toISOString(),
+      versione: '1.0',
+      soci,
+      primanota: movimenti
+    };
+    const blob = new Blob([JSON.stringify(backup, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `backup_gestionale_aps_${oggi}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
   if (loading) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-slate-100 text-slate-600 font-medium">
@@ -125,7 +143,7 @@ export default function App() {
     { id: 'dashboard', label: 'Cruscotto', icon: <LayoutDashboard className="w-5 h-5" /> },
     { id: 'soci', label: 'Libro Soci', icon: <Users className="w-5 h-5" /> },
     { id: 'primanota', label: 'Prima Nota', icon: <Wallet className="w-5 h-5" /> },
-    { id: 'volontari', label: 'Volontari', icon: <HeartHandshake className="w-5 h-5" /> },
+    { id: 'volontari', label: 'Volontari & QR', icon: <HeartHandshake className="w-5 h-5" /> },
     { id: 'runts', label: 'RUNTS & PDF', icon: <FileSpreadsheet className="w-5 h-5" /> },
   ];
 
@@ -187,36 +205,49 @@ export default function App() {
           </div>
         </header>
 
-        <main className="p-4 md:p-6 max-w-6xl w-full mx-auto">
+        <main className="p-4 md:p-6 max-w-6xl w-full mx-auto space-y-6">
           {modulo === 'dashboard' && (
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-              <div onClick={() => setModulo('soci')} className="bg-white p-5 rounded-xl border border-slate-200 cursor-pointer hover:border-blue-400 transition">
-                <div className="text-xs font-bold uppercase text-slate-500">Soci a Libro</div>
-                <div className="text-3xl font-bold text-slate-800 mt-1">{soci.length}</div>
-                <div className="text-xs text-blue-700 mt-2 font-medium">Apri anagrafica e quote →</div>
-              </div>
-              <div onClick={() => setModulo('primanota')} className="bg-white p-5 rounded-xl border border-slate-200 cursor-pointer hover:border-blue-400 transition">
-                <div className="text-xs font-bold uppercase text-slate-500">Saldo Cassa + Banca</div>
-                <div className="text-3xl font-bold text-emerald-700 mt-1">
-                  {new Intl.NumberFormat('it-IT', { style: 'currency', currency: 'EUR' }).format(saldoTotale)}
+            <>
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                <div onClick={() => setModulo('soci')} className="bg-white p-5 rounded-xl border border-slate-200 cursor-pointer hover:border-blue-400 transition">
+                  <div className="text-xs font-bold uppercase text-slate-500">Soci a Libro</div>
+                  <div className="text-3xl font-bold text-slate-800 mt-1">{soci.length}</div>
+                  <div className="text-xs text-blue-700 mt-2 font-medium">Apri anagrafica e quote →</div>
                 </div>
-                <div className="text-xs text-blue-700 mt-2 font-medium">Registra movimenti →</div>
+                <div onClick={() => setModulo('primanota')} className="bg-white p-5 rounded-xl border border-slate-200 cursor-pointer hover:border-blue-400 transition">
+                  <div className="text-xs font-bold uppercase text-slate-500">Saldo Cassa + Banca</div>
+                  <div className="text-3xl font-bold text-emerald-700 mt-1">
+                    {new Intl.NumberFormat('it-IT', { style: 'currency', currency: 'EUR' }).format(saldoTotale)}
+                  </div>
+                  <div className="text-xs text-blue-700 mt-2 font-medium">Registra movimenti →</div>
+                </div>
+                <div onClick={() => setModulo('runts')} className="bg-white p-5 rounded-xl border border-slate-200 cursor-pointer hover:border-blue-400 transition">
+                  <div className="text-xs font-bold uppercase text-slate-500">Rendiconto Modello D</div>
+                  <div className="text-3xl font-bold text-blue-900 mt-1">{movimenti.length}</div>
+                  <div className="text-xs text-blue-700 mt-2 font-medium">Genera bilancio e ricevute →</div>
+                </div>
               </div>
-              <div onClick={() => setModulo('runts')} className="bg-white p-5 rounded-xl border border-slate-200 cursor-pointer hover:border-blue-400 transition">
-                <div className="text-xs font-bold uppercase text-slate-500">Rendiconto Modello D</div>
-                <div className="text-3xl font-bold text-blue-900 mt-1">{movimenti.length}</div>
-                <div className="text-xs text-blue-700 mt-2 font-medium">Genera bilancio e ricevute →</div>
+
+              <div className="bg-white p-5 rounded-xl border border-slate-200 flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
+                <div>
+                  <h3 className="font-bold text-sm text-slate-800">Sicurezza e Portabilità Dati</h3>
+                  <p className="text-xs text-slate-500 mt-0.5">
+                    Scarica una copia integrale del database (Soci + Prima Nota) in formato JSON.
+                  </p>
+                </div>
+                <button
+                  onClick={scaricaBackupIntegrale}
+                  className="inline-flex items-center gap-2 px-4 py-2 bg-slate-800 hover:bg-slate-700 text-white rounded-lg text-xs font-semibold"
+                >
+                  <DatabaseBackup className="w-4 h-4" /> Scarica Backup JSON
+                </button>
               </div>
-            </div>
+            </>
           )}
           {modulo === 'soci' && <ModuloSoci soci={soci} />}
           {modulo === 'primanota' && <ModuloPrimaNota movimenti={movimenti} soci={soci} />}
+          {modulo === 'volontari' && <ModuloVolontariTessere soci={soci} />}
           {modulo === 'runts' && <ModuloRunts movimenti={movimenti} soci={soci} />}
-          {modulo === 'volontari' && (
-            <div className="bg-white border border-slate-200 rounded-xl p-6 shadow-xs text-sm text-slate-600">
-              Modulo <strong>Registro Volontari & Tessere QR Code</strong> pronto per il prossimo step.
-            </div>
-          )}
         </main>
       </div>
 
