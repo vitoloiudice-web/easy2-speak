@@ -1,25 +1,52 @@
-import React, { useState, useEffect } from 'react';
+import { useState, useEffect, useMemo } from 'react';
 import { onAuthStateChanged, signInWithEmailAndPassword, signOut, type User } from 'firebase/auth';
 import { collection, onSnapshot } from 'firebase/firestore';
 import { auth, db } from './firebase';
 import { BRAND } from './branding';
+import { costruisciAlboProtocollo, formatEuro } from './utils/protocollo';
 import {
   type Socio,
   type MovimentoPrimaNota,
   type EventoAssocia,
-  type TurnoEvento
+  type TurnoEvento,
+  type CaricaAssociativa,
+  type ConvocazioneAssemblea,
+  type VerbaleAssemblea,
+  type ConvocazioneConsiglio,
+  type VerbaleConsiglio,
+  type AttoPresidente,
+  type FatturaTesoriere
 } from './types';
 import ModuloSoci from './components/ModuloSoci';
 import ModuloPrimaNota from './components/ModuloPrimaNota';
 import ModuloRunts from './components/ModuloRunts';
 import ModuloVolontariTessere from './components/ModuloVolontariTessere';
 import ModuloEventiTurni from './components/ModuloEventiTurni';
+import ModuloCariche from './components/ModuloCariche';
+import ModuloAssembleaSoci from './components/ModuloAssembleaSoci';
+import ModuloConsiglioDirettivo from './components/ModuloConsiglioDirettivo';
+import ModuloAttiPresidente from './components/ModuloAttiPresidente';
+import ModuloTesoreriaFatture from './components/ModuloTesoreriaFatture';
+import ModuloAlboProtocollo from './components/ModuloAlboProtocollo';
 import {
   Users, Wallet, HeartHandshake, FileSpreadsheet, CalendarRange,
+  Award, Landmark, FileText, Briefcase, Receipt, BookMarked,
   LogOut, Wifi, WifiOff, ShieldCheck, LayoutDashboard, DatabaseBackup
 } from 'lucide-react';
 
-type ModuloAttivo = 'dashboard' | 'soci' | 'primanota' | 'eventi' | 'volontari' | 'runts';
+type ModuloAttivo =
+  | 'dashboard'
+  | 'soci'
+  | 'primanota'
+  | 'eventi'
+  | 'cariche'
+  | 'assemblea'
+  | 'consiglio'
+  | 'presidenza'
+  | 'tesoreria'
+  | 'albo'
+  | 'volontari'
+  | 'runts';
 
 function BrandLogo({ sizeClass = 'w-8 h-8' }: { sizeClass?: string }) {
   const [logoOk, setLogoOk] = useState(true);
@@ -50,10 +77,18 @@ export default function App() {
   const [loading, setLoading] = useState(true);
   const [isOnline, setIsOnline] = useState(navigator.onLine);
   const [modulo, setModulo] = useState<ModuloAttivo>('dashboard');
+
   const [soci, setSoci] = useState<Socio[]>([]);
   const [movimenti, setMovimenti] = useState<MovimentoPrimaNota[]>([]);
   const [eventi, setEventi] = useState<EventoAssocia[]>([]);
   const [turni, setTurni] = useState<TurnoEvento[]>([]);
+  const [cariche, setCariche] = useState<CaricaAssociativa[]>([]);
+  const [convAssemblee, setConvAssemblee] = useState<ConvocazioneAssemblea[]>([]);
+  const [verbAssemblee, setVerbAssemblee] = useState<VerbaleAssemblea[]>([]);
+  const [convConsigli, setConvConsigli] = useState<ConvocazioneConsiglio[]>([]);
+  const [verbConsigli, setVerbConsigli] = useState<VerbaleConsiglio[]>([]);
+  const [attiPresidente, setAttiPresidente] = useState<AttoPresidente[]>([]);
+  const [fatture, setFatture] = useState<FatturaTesoriere[]>([]);
 
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -83,32 +118,73 @@ export default function App() {
       setMovimenti([]);
       setEventi([]);
       setTurni([]);
+      setCariche([]);
+      setConvAssemblee([]);
+      setVerbAssemblee([]);
+      setConvConsigli([]);
+      setVerbConsigli([]);
+      setAttiPresidente([]);
+      setFatture([]);
       return;
     }
 
-    const unsubSoci = onSnapshot(collection(db, 'soci'), (snapshot) => {
-      setSoci(snapshot.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<Socio, 'id'>) })));
-    });
+    const unsubs = [
+      onSnapshot(collection(db, 'soci'), (snap) =>
+        setSoci(snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<Socio, 'id'>) })))
+      ),
+      onSnapshot(collection(db, 'primanota'), (snap) =>
+        setMovimenti(snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<MovimentoPrimaNota, 'id'>) })))
+      ),
+      onSnapshot(collection(db, 'eventi'), (snap) =>
+        setEventi(snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<EventoAssocia, 'id'>) })))
+      ),
+      onSnapshot(collection(db, 'turni'), (snap) =>
+        setTurni(snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<TurnoEvento, 'id'>) })))
+      ),
+      onSnapshot(collection(db, 'cariche'), (snap) =>
+        setCariche(snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<CaricaAssociativa, 'id'>) })))
+      ),
+      onSnapshot(collection(db, 'conv_assemblee'), (snap) =>
+        setConvAssemblee(snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<ConvocazioneAssemblea, 'id'>) })))
+      ),
+      onSnapshot(collection(db, 'verb_assemblee'), (snap) =>
+        setVerbAssemblee(snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<VerbaleAssemblea, 'id'>) })))
+      ),
+      onSnapshot(collection(db, 'conv_consigli'), (snap) =>
+        setConvConsigli(snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<ConvocazioneConsiglio, 'id'>) })))
+      ),
+      onSnapshot(collection(db, 'verb_consigli'), (snap) =>
+        setVerbConsigli(snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<VerbaleConsiglio, 'id'>) })))
+      ),
+      onSnapshot(collection(db, 'atti_presidente'), (snap) =>
+        setAttiPresidente(snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<AttoPresidente, 'id'>) })))
+      ),
+      onSnapshot(collection(db, 'fatture'), (snap) =>
+        setFatture(snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<FatturaTesoriere, 'id'>) })))
+      ),
+    ];
 
-    const unsubMov = onSnapshot(collection(db, 'primanota'), (snapshot) => {
-      setMovimenti(snapshot.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<MovimentoPrimaNota, 'id'>) })));
-    });
-
-    const unsubEventi = onSnapshot(collection(db, 'eventi'), (snapshot) => {
-      setEventi(snapshot.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<EventoAssocia, 'id'>) })));
-    });
-
-    const unsubTurni = onSnapshot(collection(db, 'turni'), (snapshot) => {
-      setTurni(snapshot.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<TurnoEvento, 'id'>) })));
-    });
-
-    return () => {
-      unsubSoci();
-      unsubMov();
-      unsubEventi();
-      unsubTurni();
-    };
+    return () => unsubs.forEach((u) => u());
   }, [user]);
+
+  const vociAlbo = useMemo(
+    () =>
+      costruisciAlboProtocollo({
+        convAssemblee,
+        verbAssemblee,
+        convConsigli,
+        verbConsigli,
+        attiPresidente,
+        cariche,
+        soci,
+      }),
+    [convAssemblee, verbAssemblee, convConsigli, verbConsigli, attiPresidente, cariche, soci]
+  );
+
+  const protocolliEsistenti = useMemo(
+    () => vociAlbo.map((v) => v.protocollo).filter(Boolean),
+    [vociAlbo]
+  );
 
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -124,12 +200,19 @@ export default function App() {
     const oggi = new Date().toISOString().split('T')[0];
     const backup = {
       dataEsportazione: new Date().toISOString(),
-      versione: '1.1',
+      versione: '2.0',
       ente: BRAND.nomeEnte,
       soci,
       primanota: movimenti,
       eventi,
-      turni
+      turni,
+      cariche,
+      convAssemblee,
+      verbAssemblee,
+      convConsigli,
+      verbConsigli,
+      attiPresidente,
+      fatture,
     };
     const blob = new Blob([JSON.stringify(backup, null, 2)], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
@@ -195,12 +278,18 @@ export default function App() {
   }
 
   const navItems: { id: ModuloAttivo; label: string; icon: React.ReactNode }[] = [
-    { id: 'dashboard', label: 'Cruscotto', icon: <LayoutDashboard className="w-5 h-5" /> },
-    { id: 'soci', label: 'Libro Soci', icon: <Users className="w-5 h-5" /> },
-    { id: 'primanota', label: 'Prima Nota', icon: <Wallet className="w-5 h-5" /> },
-    { id: 'eventi', label: 'Eventi & Turni', icon: <CalendarRange className="w-5 h-5" /> },
-    { id: 'volontari', label: 'Volontari & QR', icon: <HeartHandshake className="w-5 h-5" /> },
-    { id: 'runts', label: 'RUNTS & PDF', icon: <FileSpreadsheet className="w-5 h-5" /> },
+    { id: 'dashboard', label: 'Cruscotto', icon: <LayoutDashboard className="w-4 h-4" /> },
+    { id: 'soci', label: 'Libro Soci', icon: <Users className="w-4 h-4" /> },
+    { id: 'primanota', label: 'Prima Nota', icon: <Wallet className="w-4 h-4" /> },
+    { id: 'tesoreria', label: 'Tesoreria & Fatture', icon: <Receipt className="w-4 h-4" /> },
+    { id: 'eventi', label: 'Eventi & Turni', icon: <CalendarRange className="w-4 h-4" /> },
+    { id: 'cariche', label: 'Cariche', icon: <Award className="w-4 h-4" /> },
+    { id: 'assemblea', label: 'Assemblea Soci', icon: <Landmark className="w-4 h-4" /> },
+    { id: 'consiglio', label: 'Consiglio & Verbali', icon: <FileText className="w-4 h-4" /> },
+    { id: 'presidenza', label: 'Atti Presidente', icon: <Briefcase className="w-4 h-4" /> },
+    { id: 'albo', label: 'Albo & Protocollo', icon: <BookMarked className="w-4 h-4" /> },
+    { id: 'volontari', label: 'Volontari & QR', icon: <HeartHandshake className="w-4 h-4" /> },
+    { id: 'runts', label: 'RUNTS & PDF', icon: <FileSpreadsheet className="w-4 h-4" /> },
   ];
 
   const saldoTotale = movimenti.reduce(
@@ -219,7 +308,7 @@ export default function App() {
               <div className="text-[11px] text-slate-400 truncate">{BRAND.nomeEnte}</div>
             </div>
           </div>
-          <nav className="mt-4 space-y-1">
+          <nav className="mt-3 space-y-0.5 max-h-[75vh] overflow-y-auto pr-1">
             {navItems.map((item) => {
               const attivo = modulo === item.id;
               return (
@@ -227,12 +316,12 @@ export default function App() {
                   key={item.id}
                   onClick={() => setModulo(item.id)}
                   style={attivo ? { backgroundColor: BRAND.colorePrimarioHex } : undefined}
-                  className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition ${
+                  className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs font-semibold transition ${
                     attivo ? 'text-white' : 'text-slate-300 hover:bg-slate-800'
                   }`}
                 >
                   {item.icon}
-                  {item.label}
+                  <span className="truncate">{item.label}</span>
                 </button>
               );
             })}
@@ -240,13 +329,13 @@ export default function App() {
         </div>
         <button
           onClick={() => signOut(auth)}
-          className="flex items-center gap-2 px-3 py-2 text-sm text-slate-400 hover:text-white transition"
+          className="flex items-center gap-2 px-3 py-2 text-xs text-slate-400 hover:text-white transition pt-3 border-t border-slate-800"
         >
           <LogOut className="w-4 h-4" /> Esci
         </button>
       </aside>
 
-      <div className="flex-1 flex flex-col pb-16 md:pb-0">
+      <div className="flex-1 flex flex-col pb-16 md:pb-0 min-w-0">
         <header className="bg-white border-b border-slate-200 px-4 py-3 flex items-center justify-between sticky top-0 z-10 print:hidden">
           <div className="flex items-center gap-2.5">
             <div className="md:hidden">
@@ -276,7 +365,7 @@ export default function App() {
         <main className="p-4 md:p-6 max-w-6xl w-full mx-auto space-y-6">
           {modulo === 'dashboard' && (
             <>
-              <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
                 <div onClick={() => setModulo('soci')} className="bg-white p-5 rounded-xl border border-slate-200 cursor-pointer hover:border-slate-400 transition">
                   <div className="text-xs font-bold uppercase text-slate-500">Soci a Libro</div>
                   <div className="text-3xl font-bold text-slate-800 mt-1">{soci.length}</div>
@@ -287,28 +376,26 @@ export default function App() {
                 <div onClick={() => setModulo('primanota')} className="bg-white p-5 rounded-xl border border-slate-200 cursor-pointer hover:border-slate-400 transition">
                   <div className="text-xs font-bold uppercase text-slate-500">Saldo Cassa + Banca</div>
                   <div className="text-3xl font-bold text-emerald-700 mt-1">
-                    {new Intl.NumberFormat('it-IT', { style: 'currency', currency: 'EUR' }).format(saldoTotale)}
+                    {formatEuro(saldoTotale)}
                   </div>
                   <div className="text-xs font-semibold mt-2" style={{ color: BRAND.colorePrimarioHex }}>
                     Registra movimenti →
                   </div>
                 </div>
-                <div onClick={() => setModulo('eventi')} className="bg-white p-5 rounded-xl border border-slate-200 cursor-pointer hover:border-slate-400 transition">
-                  <div className="text-xs font-bold uppercase text-slate-500">Eventi & Turni</div>
-                  <div className="text-3xl font-bold text-slate-800 mt-1">
-                    {eventi.length} / {turni.length}
-                  </div>
+                <div onClick={() => setModulo('presidenza')} className="bg-white p-5 rounded-xl border border-slate-200 cursor-pointer hover:border-slate-400 transition">
+                  <div className="text-xs font-bold uppercase text-slate-500">Atti Presidenza</div>
+                  <div className="text-3xl font-bold text-slate-800 mt-1">{attiPresidente.length}</div>
                   <div className="text-xs font-semibold mt-2" style={{ color: BRAND.colorePrimarioHex }}>
-                    Gestisci turni e presenze →
+                    Incarichi, convenzioni, progetti →
                   </div>
                 </div>
-                <div onClick={() => setModulo('runts')} className="bg-white p-5 rounded-xl border border-slate-200 cursor-pointer hover:border-slate-400 transition">
-                  <div className="text-xs font-bold uppercase text-slate-500">Rendiconto Modello D</div>
+                <div onClick={() => setModulo('albo')} className="bg-white p-5 rounded-xl border border-slate-200 cursor-pointer hover:border-slate-400 transition">
+                  <div className="text-xs font-bold uppercase text-slate-500">Albo & Protocollo</div>
                   <div className="text-3xl font-bold mt-1" style={{ color: BRAND.colorePrimarioHex }}>
-                    {movimenti.length}
+                    {vociAlbo.length}
                   </div>
                   <div className="text-xs font-semibold mt-2" style={{ color: BRAND.colorePrimarioHex }}>
-                    Genera bilancio e ricevute →
+                    Consulta registro atti →
                   </div>
                 </div>
               </div>
@@ -317,7 +404,7 @@ export default function App() {
                 <div>
                   <h3 className="font-bold text-sm text-slate-800">Sicurezza e Portabilità Dati</h3>
                   <p className="text-xs text-slate-500 mt-0.5">
-                    Scarica una copia integrale del database (Soci + Prima Nota + Eventi + Turni) in formato JSON.
+                    Scarica una copia integrale del database (Soci, Prima Nota, Fatture, Eventi, Turni, Cariche, Assemblea, Consiglio, Atti Presidenza) in formato JSON.
                   </p>
                 </div>
                 <button
@@ -329,15 +416,40 @@ export default function App() {
               </div>
             </>
           )}
+
           {modulo === 'soci' && <ModuloSoci soci={soci} />}
           {modulo === 'primanota' && <ModuloPrimaNota movimenti={movimenti} soci={soci} />}
+          {modulo === 'tesoreria' && <ModuloTesoreriaFatture fatture={fatture} />}
           {modulo === 'eventi' && <ModuloEventiTurni eventi={eventi} turni={turni} soci={soci} />}
+          {modulo === 'cariche' && (
+            <ModuloCariche cariche={cariche} soci={soci} protocolliEsistenti={protocolliEsistenti} />
+          )}
+          {modulo === 'assemblea' && (
+            <ModuloAssembleaSoci
+              convAssemblee={convAssemblee}
+              verbAssemblee={verbAssemblee}
+              soci={soci}
+              protocolliEsistenti={protocolliEsistenti}
+            />
+          )}
+          {modulo === 'consiglio' && (
+            <ModuloConsiglioDirettivo
+              convConsigli={convConsigli}
+              verbConsigli={verbConsigli}
+              soci={soci}
+              protocolliEsistenti={protocolliEsistenti}
+            />
+          )}
+          {modulo === 'presidenza' && (
+            <ModuloAttiPresidente atti={attiPresidente} protocolliEsistenti={protocolliEsistenti} />
+          )}
+          {modulo === 'albo' && <ModuloAlboProtocollo voci={vociAlbo} />}
           {modulo === 'volontari' && <ModuloVolontariTessere soci={soci} />}
           {modulo === 'runts' && <ModuloRunts movimenti={movimenti} soci={soci} />}
         </main>
       </div>
 
-      <nav className="md:hidden fixed bottom-0 inset-x-0 bg-white border-t border-slate-200 flex justify-around py-2 z-20 print:hidden">
+      <nav className="md:hidden fixed bottom-0 inset-x-0 bg-white border-t border-slate-200 flex overflow-x-auto py-2 px-1 z-20 print:hidden">
         {navItems.map((item) => {
           const attivo = modulo === item.id;
           return (
@@ -345,7 +457,7 @@ export default function App() {
               key={item.id}
               onClick={() => setModulo(item.id)}
               style={attivo ? { color: BRAND.colorePrimarioHex } : undefined}
-              className={`flex flex-col items-center gap-1 text-[10px] font-medium ${
+              className={`flex flex-col items-center gap-1 text-[10px] font-medium px-2.5 shrink-0 ${
                 attivo ? 'font-bold' : 'text-slate-500'
               }`}
             >

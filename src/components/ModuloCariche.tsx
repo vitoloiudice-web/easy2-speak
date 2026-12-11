@@ -1,0 +1,337 @@
+import React, { useState, useMemo } from 'react';
+import { collection, addDoc, updateDoc, deleteDoc, doc } from 'firebase/firestore';
+import { db } from '../firebase';
+import { BRAND } from '../branding';
+import { generaNumeroProtocollo } from '../utils/protocollo';
+import { type Socio, type CaricaAssociativa, type RuoloCarica } from '../types';
+import { Award, Plus, Trash2, CheckCircle2, Clock, AlertCircle, Hash } from 'lucide-react';
+
+interface Props {
+  cariche: CaricaAssociativa[];
+  soci: Socio[];
+  protocolliEsistenti: string[];
+}
+
+const RUOLI_STANDARD: RuoloCarica[] = [
+  'Presidente',
+  'Vice-Presidente',
+  'Segretario',
+  'Tesoriere',
+  'Consigliere Direttivo',
+  'Altro',
+];
+
+export default function ModuloCariche({ cariche, soci, protocolliEsistenti }: Props) {
+  const oggi = new Date().toISOString().split('T')[0];
+
+  const [socioId, setSocioId] = useState('');
+  const [ruolo, setRuolo] = useState<RuoloCarica>('Presidente');
+  const [ruoloPersonalizzato, setRuoloPersonalizzato] = useState('');
+  const [dataInizio, setDataInizio] = useState(oggi);
+  const [dataScadenza, setDataScadenza] = useState('');
+  const [protocolloNomina, setProtocolloNomina] = useState('');
+  const [note, setNote] = useState('');
+  const [mostraSoloAttive, setMostraSoloAttive] = useState(true);
+
+  const assegnaProtocolloAutomatico = () => {
+    setProtocolloNomina(generaNumeroProtocollo(dataInizio, protocolliEsistenti));
+  };
+
+  const salvaCarica = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!socioId) {
+      alert('Seleziona un socio a cui assegnare la carica.');
+      return;
+    }
+    const ruoloFinale = ruolo === 'Altro' && ruoloPersonalizzato.trim()
+      ? ruoloPersonalizzato.trim()
+      : undefined;
+
+    await addDoc(collection(db, 'cariche'), {
+      socioId,
+      ruolo,
+      ruoloPersonalizzato: ruoloFinale || null,
+      dataInizio,
+      dataScadenza: dataScadenza || null,
+      attiva: true,
+      protocolloNomina: protocolloNomina.trim() || null,
+      note: note.trim() || null,
+    });
+
+    setSocioId('');
+    setRuoloPersonalizzato('');
+    setDataScadenza('');
+    setProtocolloNomina('');
+    setNote('');
+  };
+
+  const toggleStatoCarica = async (c: CaricaAssociativa) => {
+    await updateDoc(doc(db, 'cariche', c.id), { attiva: !c.attiva });
+  };
+
+  const eliminaCarica = async (c: CaricaAssociativa) => {
+    if (!window.confirm('Eliminare questa assegnazione di carica?')) return;
+    await deleteDoc(doc(db, 'cariche', c.id));
+  };
+
+  const getSocio = (id: string) => soci.find((s) => s.id === id);
+
+  const caricheFiltrate = useMemo(() => {
+    return [...cariche]
+      .filter((c) => (!mostraSoloAttive ? true : c.attiva))
+      .sort((a, b) => b.dataInizio.localeCompare(a.dataInizio));
+  }, [cariche, mostraSoloAttive]);
+
+  const caricheAttiveCount = cariche.filter((c) => c.attiva).length;
+  const mandatiInScadenza = cariche.filter(
+    (c) => c.attiva && c.dataScadenza && c.dataScadenza < oggi
+  ).length;
+
+  return (
+    <div className="space-y-6">
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+        <div className="bg-white p-4 rounded-xl border border-slate-200">
+          <div className="text-xs font-bold uppercase text-slate-500">Cariche Attive (Consiglio)</div>
+          <div className="text-2xl font-bold text-slate-900 mt-1">{caricheAttiveCount}</div>
+        </div>
+        <div className="bg-white p-4 rounded-xl border border-slate-200">
+          <div className="text-xs font-bold uppercase text-slate-500">Storico Totale Incarichi</div>
+          <div className="text-2xl font-bold text-slate-700 mt-1">{cariche.length}</div>
+        </div>
+        <div className="bg-white p-4 rounded-xl border border-slate-200">
+          <div className="text-xs font-bold uppercase text-slate-500">Mandati Scaduti Ancora Attivi</div>
+          <div className={`text-2xl font-bold mt-1 ${mandatiInScadenza > 0 ? 'text-amber-600' : 'text-emerald-700'}`}>
+            {mandatiInScadenza}
+          </div>
+        </div>
+      </div>
+
+      <form onSubmit={salvaCarica} className="bg-white p-4 md:p-5 rounded-xl border border-slate-200 space-y-4">
+        <h3 className="font-bold text-sm uppercase text-slate-800 flex items-center gap-2 border-b border-slate-100 pb-2">
+          <Award className="w-4 h-4" style={{ color: BRAND.colorePrimarioHex }} />
+          Nomina / Assegna Carica Associativa
+        </h3>
+
+        <div className="grid grid-cols-1 md:grid-cols-5 gap-3 text-sm">
+          <div>
+            <label className="block text-xs font-bold text-slate-600 mb-1">Socio *</label>
+            <select
+              required
+              value={socioId}
+              onChange={(e) => setSocioId(e.target.value)}
+              className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white"
+            >
+              <option value="">-- Seleziona socio --</option>
+              {[...soci]
+                .sort((a, b) => a.cognome.localeCompare(b.cognome))
+                .map((s) => (
+                  <option key={s.id} value={s.id}>
+                    {s.cognome} {s.nome} (#{s.numeroTessera})
+                  </option>
+                ))}
+            </select>
+          </div>
+
+          <div>
+            <label className="block text-xs font-bold text-slate-600 mb-1">Carica / Ruolo *</label>
+            <select
+              value={ruolo}
+              onChange={(e) => setRuolo(e.target.value as RuoloCarica)}
+              className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white"
+            >
+              {RUOLI_STANDARD.map((r) => (
+                <option key={r} value={r}>
+                  {r}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div>
+            <label className="block text-xs font-bold text-slate-600 mb-1">Data Nomina *</label>
+            <input
+              type="date"
+              required
+              value={dataInizio}
+              onChange={(e) => setDataInizio(e.target.value)}
+              className="w-full px-3 py-2 border border-slate-300 rounded-lg"
+            />
+          </div>
+
+          <div>
+            <label className="block text-xs font-bold text-slate-600 mb-1">Scadenza Mandato</label>
+            <input
+              type="date"
+              value={dataScadenza}
+              onChange={(e) => setDataScadenza(e.target.value)}
+              className="w-full px-3 py-2 border border-slate-300 rounded-lg"
+            />
+          </div>
+
+          <div>
+            <label className="block text-xs font-bold text-slate-600 mb-1">Protocollo Nomina</label>
+            <div className="flex gap-1">
+              <input
+                type="text"
+                placeholder="PROT-2026-001"
+                value={protocolloNomina}
+                onChange={(e) => setProtocolloNomina(e.target.value)}
+                className="w-full px-2.5 py-2 border border-slate-300 rounded-lg font-mono text-xs"
+              />
+              <button
+                type="button"
+                onClick={assegnaProtocolloAutomatico}
+                className="px-2.5 py-2 bg-slate-100 hover:bg-slate-200 border border-slate-300 rounded-lg text-slate-700"
+                title="Genera prossimo protocollo"
+              >
+                <Hash className="w-4 h-4" />
+              </button>
+            </div>
+          </div>
+        </div>
+
+        {ruolo === 'Altro' && (
+          <div className="text-sm">
+            <label className="block text-xs font-bold text-slate-600 mb-1">Specifica Ruolo Personalizzato *</label>
+            <input
+              type="text"
+              required
+              placeholder="es. Revisore dei Conti / Probiviro / Coordinatore Progetti"
+              value={ruoloPersonalizzato}
+              onChange={(e) => setRuoloPersonalizzato(e.target.value)}
+              className="w-full px-3 py-2 border border-slate-300 rounded-lg"
+            />
+          </div>
+        )}
+
+        <div className="flex flex-col md:flex-row gap-3 items-end">
+          <div className="flex-1 w-full">
+            <label className="block text-xs font-bold text-slate-600 mb-1">Note / Riferimento Assemblea</label>
+            <input
+              type="text"
+              placeholder="es. Eletto all'unanimità in Assemblea Ordinaria"
+              value={note}
+              onChange={(e) => setNote(e.target.value)}
+              className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm"
+            />
+          </div>
+
+          <button
+            type="submit"
+            style={{ backgroundColor: BRAND.colorePrimarioHex }}
+            className="w-full md:w-auto inline-flex items-center justify-center gap-1.5 px-5 py-2 hover:opacity-95 text-white font-semibold rounded-lg text-sm transition"
+          >
+            <Plus className="w-4 h-4" /> Assegna Carica
+          </button>
+        </div>
+      </form>
+
+      <div className="bg-white rounded-xl border border-slate-200 overflow-hidden shadow-xs">
+        <div className="p-3.5 border-b border-slate-200 flex items-center justify-between text-sm">
+          <span className="font-bold text-slate-700">Organigramma & Storico Cariche</span>
+          <label className="inline-flex items-center gap-2 text-xs font-semibold text-slate-600 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={mostraSoloAttive}
+              onChange={(e) => setMostraSoloAttive(e.target.checked)}
+            />
+            Mostra solo cariche attive
+          </label>
+        </div>
+
+        <div className="overflow-x-auto">
+          <table className="w-full text-left border-collapse text-sm">
+            <thead>
+              <tr className="bg-slate-100 border-b border-slate-200 text-slate-600 text-xs uppercase">
+                <th className="py-2.5 px-4 font-bold">Carica</th>
+                <th className="py-2.5 px-4 font-bold">Socio</th>
+                <th className="py-2.5 px-4 font-bold">Decorrenza / Scadenza</th>
+                <th className="py-2.5 px-4 font-bold">Stato</th>
+                <th className="py-2.5 px-4 font-bold text-right">Azioni</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-200">
+              {caricheFiltrate.length === 0 ? (
+                <tr>
+                  <td colSpan={5} className="py-6 text-center text-slate-400">
+                    Nessuna carica registrata per il filtro selezionato.
+                  </td>
+                </tr>
+              ) : (
+                caricheFiltrate.map((c) => {
+                  const socio = getSocio(c.socioId);
+                  const nomeCarica = c.ruolo === 'Altro' && c.ruoloPersonalizzato
+                    ? c.ruoloPersonalizzato
+                    : c.ruolo;
+                  const scaduto = Boolean(c.attiva && c.dataScadenza && c.dataScadenza < oggi);
+
+                  return (
+                    <tr key={c.id} className="hover:bg-slate-50">
+                      <td className="py-3 px-4">
+                        <div className="font-bold text-slate-900">{nomeCarica}</div>
+                        {c.protocolloNomina && (
+                          <div className="text-[11px] font-mono text-slate-500">{c.protocolloNomina}</div>
+                        )}
+                      </td>
+                      <td className="py-3 px-4">
+                        {socio ? (
+                          <span className="font-semibold text-slate-800">
+                            {socio.cognome} {socio.nome}{' '}
+                            <span className="font-mono text-xs text-slate-400">#{socio.numeroTessera}</span>
+                          </span>
+                        ) : (
+                          <span className="text-xs text-slate-400">Socio non trovato</span>
+                        )}
+                        {c.note && <div className="text-xs text-slate-500 mt-0.5">{c.note}</div>}
+                      </td>
+                      <td className="py-3 px-4 font-mono text-xs text-slate-600">
+                        <div>Dal: {c.dataInizio}</div>
+                        <div>Scad: {c.dataScadenza || 'Non indicata'}</div>
+                      </td>
+                      <td className="py-3 px-4">
+                        <button
+                          type="button"
+                          onClick={() => toggleStatoCarica(c)}
+                          className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold border ${
+                            !c.attiva
+                              ? 'bg-slate-100 text-slate-600 border-slate-200'
+                              : scaduto
+                              ? 'bg-amber-50 text-amber-800 border-amber-200'
+                              : 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                          }`}
+                        >
+                          {!c.attiva ? (
+                            <>
+                              <Clock className="w-3.5 h-3.5" /> Cessata
+                            </>
+                          ) : scaduto ? (
+                            <>
+                              <AlertCircle className="w-3.5 h-3.5" /> Scaduta
+                            </>
+                          ) : (
+                            <>
+                              <CheckCircle2 className="w-3.5 h-3.5" /> Attiva
+                            </>
+                          )}
+                        </button>
+                      </td>
+                      <td className="py-3 px-4 text-right">
+                        <button
+                          onClick={() => eliminaCarica(c)}
+                          className="p-1.5 text-red-600 hover:bg-red-50 rounded-lg"
+                          title="Elimina carica"
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      </td>
+                    </tr>
+                  );
+                })
+              )}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  );
+}

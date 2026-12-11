@@ -1,0 +1,656 @@
+import { useState, useMemo } from 'react';
+import { collection, addDoc, deleteDoc, doc } from 'firebase/firestore';
+import { db } from '../firebase';
+import { BRAND } from '../branding';
+import { generaNumeroProtocollo } from '../utils/protocollo';
+import {
+  type Socio,
+  type ConvocazioneAssemblea,
+  type VerbaleAssemblea
+} from '../types';
+import {
+  Users, Calendar, Printer, Trash2, FileText, Megaphone, X
+} from 'lucide-react';
+
+interface Props {
+  convAssemblee: ConvocazioneAssemblea[];
+  verbAssemblee: VerbaleAssemblea[];
+  soci: Socio[];
+  protocolliEsistenti: string[];
+}
+
+export default function ModuloAssembleaSoci({
+  convAssemblee,
+  verbAssemblee,
+  soci,
+  protocolliEsistenti,
+}: Props) {
+  const oggi = new Date().toISOString().split('T')[0];
+
+  const [scheda, setScheda] = useState<'convocazioni' | 'verbali'>('convocazioni');
+  const [modaleConvAperto, setModaleConvAperto] = useState(false);
+  const [modaleVerbAperto, setModaleVerbAperto] = useState(false);
+  const [verbaleSelezionatoId, setVerbaleSelezionatoId] = useState('');
+
+  // Stato form Convocazione Assemblea (1ª e 2ª)
+  const [protocolloConv, setProtocolloConv] = useState('');
+  const [tipoAssemblea, setTipoAssemblea] = useState<'Ordinaria' | 'Straordinaria'>('Ordinaria');
+  const [dataConvocazione, setDataConvocazione] = useState(oggi);
+  const [primaData, setPrimaData] = useState(oggi);
+  const [primaOra, setPrimaOra] = useState('08:00');
+  const [primaLuogo, setPrimaLuogo] = useState('Sede Sociale');
+  const [secondaData, setSecondaData] = useState(oggi);
+  const [secondaOra, setSecondaOra] = useState('18:00');
+  const [secondaLuogo, setSecondaLuogo] = useState('Sede Sociale');
+  const [odgConv, setOdgConv] = useState('');
+  const [noteConv, setNoteConv] = useState('');
+
+  // Stato form Verbale Assemblea
+  const [protocolloVerb, setProtocolloVerb] = useState('');
+  const [convocazioneRifId, setConvocazioneRifId] = useState('');
+  const [numeroVerbale, setNumeroVerbale] = useState('');
+  const [dataSeduta, setDataSeduta] = useState(oggi);
+  const [oraInizio, setOraInizio] = useState('18:00');
+  const [oraFine, setOraFine] = useState('19:30');
+  const [luogoSeduta, setLuogoSeduta] = useState('Sede Sociale');
+  const [convRiferimento, setConvRiferimento] = useState<'1ª Convocazione' | '2ª Convocazione'>('2ª Convocazione');
+  const [presentiIds, setPresentiIds] = useState<string[]>([]);
+  const [odgVerb, setOdgVerb] = useState('');
+  const [svolgimento, setSvolgimento] = useState('');
+  const [delibereSintesi, setDelibereSintesi] = useState('');
+
+  const convocazioniOrdinate = useMemo(() => {
+    return [...convAssemblee].sort((a, b) => b.secondaData.localeCompare(a.secondaData));
+  }, [convAssemblee]);
+
+  const verbaliOrdinati = useMemo(() => {
+    return [...verbAssemblee].sort((a, b) => b.dataSeduta.localeCompare(a.dataSeduta));
+  }, [verbAssemblee]);
+
+  const verbaleAttivo = useMemo(() => {
+    if (verbaleSelezionatoId) {
+      const trovato = verbAssemblee.find((v) => v.id === verbaleSelezionatoId);
+      if (trovato) return trovato;
+    }
+    return verbaliOrdinati[0] || null;
+  }, [verbaleSelezionatoId, verbAssemblee, verbaliOrdinati]);
+
+  const apriNuovaConvocazione = () => {
+    setProtocolloConv(generaNumeroProtocollo(dataConvocazione, protocolliEsistenti));
+    setTipoAssemblea('Ordinaria');
+    setDataConvocazione(oggi);
+    setPrimaData(oggi);
+    setPrimaOra('08:00');
+    setPrimaLuogo('Sede Sociale');
+    setSecondaData(oggi);
+    setSecondaOra('18:00');
+    setSecondaLuogo('Sede Sociale');
+    setOdgConv('');
+    setNoteConv('');
+    setModaleConvAperto(true);
+  };
+
+  const salvaConvocazione = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!odgConv.trim()) return;
+
+    const prot = protocolloConv.trim() || generaNumeroProtocollo(dataConvocazione, protocolliEsistenti);
+    await addDoc(collection(db, 'conv_assemblee'), {
+      protocollo: prot,
+      tipoAssemblea,
+      dataConvocazione,
+      primaData,
+      primaOra,
+      primaLuogo: primaLuogo.trim() || 'Sede Sociale',
+      secondaData,
+      secondaOra,
+      secondaLuogo: secondaLuogo.trim() || 'Sede Sociale',
+      ordineDelGiorno: odgConv.trim(),
+      note: noteConv.trim() || null,
+    });
+
+    setModaleConvAperto(false);
+  };
+
+  const eliminaConvocazione = async (c: ConvocazioneAssemblea) => {
+    if (!window.confirm(`Eliminare la convocazione ${c.protocollo}?`)) return;
+    await deleteDoc(doc(db, 'conv_assemblee', c.id));
+  };
+
+  const stampaConvocazione = (c: ConvocazioneAssemblea) => {
+    const w = window.open('', '_blank', 'width=900,height=650');
+    if (!w) return;
+
+    w.document.write(`
+      <html>
+        <head>
+          <title>Avviso Convocazione Assemblea - ${c.protocollo}</title>
+          <style>
+            @page { size: A4 portrait; margin: 18mm; }
+            body { font-family: Arial, sans-serif; color: #0f172a; font-size: 12px; line-height: 1.5; }
+            h1 { font-size: 16px; margin: 0 0 4px 0; color: ${BRAND.colorePrimarioHex}; }
+            .sub { font-size: 11px; color: #475569; border-bottom: 1px solid #cbd5e1; padding-bottom: 8px; margin-bottom: 14px; }
+            .box { border: 1px solid #cbd5e1; border-radius: 6px; padding: 10px 12px; margin: 10px 0; background: #f8fafc; }
+            .sec-title { font-weight: bold; text-transform: uppercase; font-size: 11px; color: #334155; margin-top: 14px; margin-bottom: 4px; }
+            .sign { margin-top: 32px; font-size: 11px; }
+          </style>
+        </head>
+        <body>
+          <h1>${BRAND.nomeEnte} — AVVISO DI CONVOCAZIONE ASSEMBLEA ${c.tipoAssemblea.toUpperCase()}</h1>
+          <div class="sub">Protocollo: <strong>${c.protocollo}</strong> · Data avviso: ${c.dataConvocazione}</div>
+          <p>I Signori Soci sono convocati in Assemblea ${c.tipoAssemblea} secondo il seguente calendario:</p>
+          <div class="box">
+            <strong>1ª Convocazione:</strong> giorno <strong>${c.primaData}</strong> alle ore <strong>${c.primaOra}</strong> presso <strong>${c.primaLuogo}</strong>.<br/>
+            <strong>2ª Convocazione:</strong> giorno <strong>${c.secondaData}</strong> alle ore <strong>${c.secondaOra}</strong> presso <strong>${c.secondaLuogo}</strong>.
+          </div>
+          <div class="sec-title">Ordine del Giorno</div>
+          <div style="white-space: pre-line;">${c.ordineDelGiorno}</div>
+          ${c.note ? `<div class="sec-title">Note</div><div>${c.note}</div>` : ''}
+          <div class="sign">Il Presidente / Legale Rappresentante: ___________________________</div>
+          <script>window.print();</script>
+        </body>
+      </html>
+    `);
+    w.document.close();
+  };
+
+  const apriNuovoVerbale = (conv?: ConvocazioneAssemblea) => {
+    const anno = dataSeduta.slice(0, 4) || new Date().getFullYear();
+    const prog = String(verbAssemblee.length + 1).padStart(2, '0');
+    setProtocolloVerb(generaNumeroProtocollo(dataSeduta, protocolliEsistenti));
+    setConvocazioneRifId(conv?.id || '');
+    setNumeroVerbale(`Verbale Assemblea n. ${prog}/${anno}`);
+    setDataSeduta(conv?.secondaData || oggi);
+    setOraInizio(conv?.secondaOra || '18:00');
+    setOraFine('19:30');
+    setLuogoSeduta(conv?.secondaLuogo || 'Sede Sociale');
+    setConvRiferimento('2ª Convocazione');
+    setPresentiIds([]);
+    setOdgVerb(conv?.ordineDelGiorno || '');
+    setSvolgimento('');
+    setDelibereSintesi('');
+    setModaleVerbAperto(true);
+  };
+
+  const togglePresente = (id: string) => {
+    setPresentiIds((prev) =>
+      prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]
+    );
+  };
+
+  const salvaVerbale = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!odgVerb.trim()) return;
+
+    const prot = protocolloVerb.trim() || generaNumeroProtocollo(dataSeduta, protocolliEsistenti);
+    const docRef = await addDoc(collection(db, 'verb_assemblee'), {
+      protocollo: prot,
+      convocazioneId: convocazioneRifId || null,
+      numeroVerbale: numeroVerbale.trim(),
+      dataSeduta,
+      oraInizio,
+      oraFine,
+      luogo: luogoSeduta.trim() || 'Sede Sociale',
+      convocazioneRiferimento: convRiferimento,
+      presentiIds,
+      ordineDelGiorno: odgVerb.trim(),
+      svolgimento: svolgimento.trim(),
+      delibereSintesi: delibereSintesi.trim(),
+    });
+
+    setVerbaleSelezionatoId(docRef.id);
+    setModaleVerbAperto(false);
+  };
+
+  const eliminaVerbale = async (v: VerbaleAssemblea) => {
+    if (!window.confirm(`Eliminare "${v.numeroVerbale}"?`)) return;
+    await deleteDoc(doc(db, 'verb_assemblee', v.id));
+    if (verbaleAttivo?.id === v.id) setVerbaleSelezionatoId('');
+  };
+
+  const getNomiPresenti = (ids: string[]) => {
+    if (!ids || ids.length === 0) return 'Nessun socio indicato';
+    return ids
+      .map((id) => {
+        const s = soci.find((item) => item.id === id);
+        return s ? `${s.cognome} ${s.nome} (#${s.numeroTessera})` : id.slice(0, 6);
+      })
+      .join(', ');
+  };
+
+  const stampaVerbale = (v: VerbaleAssemblea) => {
+    const w = window.open('', '_blank', 'width=900,height=650');
+    if (!w) return;
+
+    w.document.write(`
+      <html>
+        <head>
+          <title>${v.numeroVerbale} - ${v.protocollo}</title>
+          <style>
+            @page { size: A4 portrait; margin: 18mm; }
+            body { font-family: Arial, sans-serif; color: #0f172a; font-size: 12px; line-height: 1.5; }
+            h1 { font-size: 16px; margin: 0 0 4px 0; color: ${BRAND.colorePrimarioHex}; }
+            .sub { font-size: 11px; color: #475569; border-bottom: 1px solid #cbd5e1; padding-bottom: 8px; margin-bottom: 14px; }
+            .sec-title { font-weight: bold; text-transform: uppercase; font-size: 11px; color: #334155; margin-top: 12px; margin-bottom: 4px; }
+            .sign { margin-top: 32px; display: flex; justify-content: space-between; font-size: 11px; }
+          </style>
+        </head>
+        <body>
+          <h1>${BRAND.nomeEnte} — ${v.numeroVerbale}</h1>
+          <div class="sub">
+            Protocollo: <strong>${v.protocollo}</strong> · Data: ${v.dataSeduta} (${v.oraInizio}-${v.oraFine}) · ${v.convocazioneRiferimento} · Luogo: ${v.luogo}
+          </div>
+          <div class="sec-title">Soci Presenti (${(v.presentiIds || []).length})</div>
+          <div>${getNomiPresenti(v.presentiIds || [])}</div>
+          <div class="sec-title">Ordine del Giorno</div>
+          <div style="white-space: pre-line;">${v.ordineDelGiorno}</div>
+          <div class="sec-title">Svolgimento della Seduta</div>
+          <div style="white-space: pre-line;">${v.svolgimento || 'Seduta regolarmente aperta e discussi i punti all’ordine del giorno.'}</div>
+          <div class="sec-title">Delibere Assembleari</div>
+          <div style="white-space: pre-line;">${v.delibereSintesi || 'Nessuna delibera annotata.'}</div>
+          <div class="sign">
+            <div>Il Segretario Verbalizzante<br/><br/>___________________________</div>
+            <div>Il Presidente dell'Assemblea<br/><br/>___________________________</div>
+          </div>
+          <script>window.print();</script>
+        </body>
+      </html>
+    `);
+    w.document.close();
+  };
+
+  return (
+    <div className="space-y-6">
+      {/* BARRA SUPERIORE CON SELETTORE CONVOCAZIONI / VERBALI */}
+      <div className="bg-white p-4 rounded-xl border border-slate-200 flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setScheda('convocazioni')}
+            style={scheda === 'convocazioni' ? { backgroundColor: BRAND.colorePrimarioHex } : undefined}
+            className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-bold transition ${
+              scheda === 'convocazioni' ? 'text-white' : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+            }`}
+          >
+            <Megaphone className="w-4 h-4" /> Convocazioni (1ª e 2ª) ({convAssemblee.length})
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setScheda('verbali')}
+            style={scheda === 'verbali' ? { backgroundColor: BRAND.colorePrimarioHex } : undefined}
+            className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-bold transition ${
+              scheda === 'verbali' ? 'text-white' : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+            }`}
+          >
+            <FileText className="w-4 h-4" /> Verbali Assemblea ({verbAssemblee.length})
+          </button>
+        </div>
+
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={apriNuovaConvocazione}
+            style={{ backgroundColor: BRAND.colorePrimarioHex }}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 hover:opacity-95 text-white rounded-lg text-xs font-semibold"
+          >
+            <Calendar className="w-4 h-4" /> Nuova Convocazione
+          </button>
+          <button
+            type="button"
+            onClick={() => apriNuovoVerbale()}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-slate-800 hover:bg-slate-700 text-white rounded-lg text-xs font-semibold"
+          >
+            <FileText className="w-4 h-4" /> Nuovo Verbale
+          </button>
+        </div>
+      </div>
+
+      {/* SCHEDA 1: CONVOCAZIONI 1ª E 2ª */}
+      {scheda === 'convocazioni' && (
+        <div className="space-y-3">
+          {convocazioniOrdinate.length === 0 ? (
+            <div className="bg-white p-8 rounded-xl border border-slate-200 text-center text-sm text-slate-400">
+              Nessuna convocazione di Assemblea registrata. Clicca su "Nuova Convocazione" per indicare 1ª e 2ª convocazione.
+            </div>
+          ) : (
+            convocazioniOrdinate.map((c) => (
+              <div key={c.id} className="bg-white p-5 rounded-xl border border-slate-200 space-y-3 shadow-xs">
+                <div className="flex flex-wrap items-start justify-between gap-2 border-b border-slate-100 pb-2.5">
+                  <div>
+                    <div className="flex items-center gap-2">
+                      <span className="font-mono text-xs font-bold px-2 py-0.5 rounded bg-slate-100 text-slate-700">
+                        {c.protocollo}
+                      </span>
+                      <h4 className="font-bold text-base text-slate-900">
+                        Assemblea {c.tipoAssemblea} dei Soci
+                      </h4>
+                    </div>
+                    <div className="text-xs text-slate-500 mt-1">Data avviso: {c.dataConvocazione}</div>
+                  </div>
+
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => apriNuovoVerbale(c)}
+                      className="px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-800 rounded-lg text-xs font-semibold"
+                    >
+                      Redigi Verbale
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => stampaConvocazione(c)}
+                      className="inline-flex items-center gap-1 px-3 py-1.5 border border-slate-300 hover:bg-slate-50 text-slate-700 rounded-lg text-xs font-semibold"
+                    >
+                      <Printer className="w-3.5 h-3.5" /> Stampa Avviso
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => eliminaConvocazione(c)}
+                      className="p-1.5 text-red-600 hover:bg-red-50 rounded-lg"
+                      title="Elimina convocazione"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
+                  <div className="p-3 rounded-lg bg-slate-50 border border-slate-200">
+                    <div className="font-bold uppercase text-slate-700 mb-1">1ª Convocazione</div>
+                    <div>Data: <strong className="font-mono">{c.primaData}</strong> · Ore: <strong className="font-mono">{c.primaOra}</strong></div>
+                    <div>Luogo: <strong>{c.primaLuogo}</strong></div>
+                  </div>
+                  <div className="p-3 rounded-lg bg-blue-50/50 border border-blue-200">
+                    <div className="font-bold uppercase text-blue-900 mb-1">2ª Convocazione</div>
+                    <div>Data: <strong className="font-mono">{c.secondaData}</strong> · Ore: <strong className="font-mono">{c.secondaOra}</strong></div>
+                    <div>Luogo: <strong>{c.secondaLuogo}</strong></div>
+                  </div>
+                </div>
+
+                <div className="text-xs text-slate-700">
+                  <span className="font-bold uppercase text-slate-500">Ordine del Giorno:</span>
+                  <p className="mt-1 whitespace-pre-line">{c.ordineDelGiorno}</p>
+                </div>
+              </div>
+            ))
+          )}
+        </div>
+      )}
+
+      {/* SCHEDA 2: VERBALI ASSEMBLEA */}
+      {scheda === 'verbali' && (
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+          <div className="lg:col-span-4 space-y-2.5">
+            {verbaliOrdinati.length === 0 ? (
+              <div className="bg-white p-6 rounded-xl border border-slate-200 text-center text-sm text-slate-400">
+                Nessun verbale di Assemblea registrato.
+              </div>
+            ) : (
+              verbaliOrdinati.map((v) => {
+                const attivo = verbaleAttivo?.id === v.id;
+                return (
+                  <div
+                    key={v.id}
+                    onClick={() => setVerbaleSelezionatoId(v.id)}
+                    className={`p-3.5 rounded-xl border cursor-pointer transition ${
+                      attivo ? 'bg-blue-50/60 border-blue-700' : 'bg-white border-slate-200 hover:border-slate-300'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between">
+                      <span className="font-bold text-sm text-slate-900">{v.numeroVerbale}</span>
+                      <span className="text-xs font-mono text-slate-500">{v.dataSeduta}</span>
+                    </div>
+                    <div className="text-[11px] font-mono text-slate-500 mt-0.5">{v.protocollo} · {v.convocazioneRiferimento}</div>
+                    <div className="text-xs text-slate-600 mt-1 line-clamp-2">{v.ordineDelGiorno}</div>
+                  </div>
+                );
+              })
+            )}
+          </div>
+
+          <div className="lg:col-span-8">
+            {!verbaleAttivo ? (
+              <div className="bg-white p-8 rounded-xl border border-slate-200 text-center text-sm text-slate-400">
+                Seleziona o crea un verbale assembleare.
+              </div>
+            ) : (
+              <div className="bg-white p-5 rounded-xl border border-slate-200 space-y-4 shadow-xs">
+                <div className="flex flex-wrap items-start justify-between gap-2 border-b border-slate-200 pb-3">
+                  <div>
+                    <div className="text-xs font-mono text-slate-500">{verbaleAttivo.protocollo} · {verbaleAttivo.convocazioneRiferimento}</div>
+                    <h4 className="font-bold text-lg text-slate-900">{verbaleAttivo.numeroVerbale}</h4>
+                    <p className="text-xs text-slate-500">
+                      {verbaleAttivo.dataSeduta} ({verbaleAttivo.oraInizio}-{verbaleAttivo.oraFine}) · {verbaleAttivo.luogo}
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => stampaVerbale(verbaleAttivo)}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 border border-slate-300 hover:bg-slate-50 text-slate-700 rounded-lg text-xs font-semibold"
+                    >
+                      <Printer className="w-3.5 h-3.5" /> Stampa Verbale
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => eliminaVerbale(verbaleAttivo)}
+                      className="p-1.5 text-red-600 hover:bg-red-50 rounded-lg"
+                      title="Elimina verbale"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  </div>
+                </div>
+
+                <div className="space-y-3 text-xs text-slate-700">
+                  <div>
+                    <span className="font-bold uppercase text-slate-500">Presenti ({(verbaleAttivo.presentiIds || []).length}):</span>
+                    <div className="mt-1">{getNomiPresenti(verbaleAttivo.presentiIds || [])}</div>
+                  </div>
+                  <div>
+                    <span className="font-bold uppercase text-slate-500">Ordine del Giorno:</span>
+                    <p className="mt-1 whitespace-pre-line">{verbaleAttivo.ordineDelGiorno}</p>
+                  </div>
+                  {verbaleAttivo.svolgimento && (
+                    <div>
+                      <span className="font-bold uppercase text-slate-500">Svolgimento:</span>
+                      <p className="mt-1 whitespace-pre-line">{verbaleAttivo.svolgimento}</p>
+                    </div>
+                  )}
+                  {verbaleAttivo.delibereSintesi && (
+                    <div className="p-3 rounded-lg bg-slate-50 border border-slate-200">
+                      <span className="font-bold uppercase text-slate-600">Delibere Assembleari:</span>
+                      <p className="mt-1 whitespace-pre-line">{verbaleAttivo.delibereSintesi}</p>
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* MODALE CONVOCAZIONE ASSEMBLEA (1ª E 2ª) */}
+      {modaleConvAperto && (
+        <div className="fixed inset-0 bg-black/50 flex items-center justify-center p-4 z-50">
+          <div className="bg-white rounded-xl max-w-2xl w-full max-h-[90vh] overflow-y-auto p-6 shadow-xl space-y-4">
+            <div className="flex items-center justify-between border-b border-slate-200 pb-2">
+              <h3 className="font-bold text-base text-slate-900">Convocazione Assemblea Soci (1ª e 2ª)</h3>
+              <button onClick={() => setModaleConvAperto(false)} className="text-slate-400 hover:text-slate-700">
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <form onSubmit={salvaConvocazione} className="space-y-4 text-sm">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div>
+                  <label className="block text-xs font-bold text-slate-600 mb-1">Protocollo *</label>
+                  <input
+                    type="text"
+                    required
+                    value={protocolloConv}
+                    onChange={(e) => setProtocolloConv(e.target.value)}
+                    className="w-full px-3 py-2 border border-slate-300 rounded-lg font-mono text-xs"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-slate-600 mb-1">Tipo Assemblea</label>
+                  <select
+                    value={tipoAssemblea}
+                    onChange={(e) => setTipoAssemblea(e.target.value as 'Ordinaria' | 'Straordinaria')}
+                    className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white"
+                  >
+                    <option value="Ordinaria">Ordinaria</option>
+                    <option value="Straordinaria">Straordinaria</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-slate-600 mb-1">Data Avviso</label>
+                  <input
+                    type="date"
+                    value={dataConvocazione}
+                    onChange={(e) => setDataConvocazione(e.target.value)}
+                    className="w-full px-3 py-2 border border-slate-300 rounded-lg"
+                  />
+                </div>
+              </div>
+
+              <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 space-y-2.5">
+                <div className="text-xs font-bold uppercase text-slate-700">1ª Convocazione</div>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                  <input type="date" required value={primaData} onChange={(e) => setPrimaData(e.target.value)} className="px-3 py-1.5 border border-slate-300 rounded-lg bg-white" />
+                  <input type="time" required value={primaOra} onChange={(e) => setPrimaOra(e.target.value)} className="px-3 py-1.5 border border-slate-300 rounded-lg bg-white" />
+                  <input type="text" required placeholder="Luogo 1ª conv." value={primaLuogo} onChange={(e) => setPrimaLuogo(e.target.value)} className="px-3 py-1.5 border border-slate-300 rounded-lg bg-white" />
+                </div>
+              </div>
+
+              <div className="p-3.5 rounded-xl bg-blue-50/50 border border-blue-200 space-y-2.5">
+                <div className="text-xs font-bold uppercase text-blue-900">2ª Convocazione</div>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                  <input type="date" required value={secondaData} onChange={(e) => setSecondaData(e.target.value)} className="px-3 py-1.5 border border-slate-300 rounded-lg bg-white" />
+                  <input type="time" required value={secondaOra} onChange={(e) => setSecondaOra(e.target.value)} className="px-3 py-1.5 border border-slate-300 rounded-lg bg-white" />
+                  <input type="text" required placeholder="Luogo 2ª conv." value={secondaLuogo} onChange={(e) => setSecondaLuogo(e.target.value)} className="px-3 py-1.5 border border-slate-300 rounded-lg bg-white" />
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-slate-600 mb-1">Ordine del Giorno *</label>
+                <textarea
+                  rows={3}
+                  required
+                  value={odgConv}
+                  onChange={(e) => setOdgConv(e.target.value)}
+                  placeholder="1. Approvazione rendiconto...&#10;2. Rinnovo cariche..."
+                  className="w-full px-3 py-2 border border-slate-300 rounded-lg"
+                />
+              </div>
+
+              <div className="flex justify-end gap-2 pt-2">
+                <button type="button" onClick={() => setModaleConvAperto(false)} className="px-4 py-2 border border-slate-300 rounded-lg text-slate-700">
+                  Annulla
+                </button>
+                <button type="submit" style={{ backgroundColor: BRAND.colorePrimarioHex }} className="px-5 py-2 text-white rounded-lg font-semibold">
+                  Salva Convocazione
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* MODALE NUOVO VERBALE ASSEMBLEA */}
+      {modaleVerbAperto && (
+        <div className="fixed inset-0 bg-black/50 flex items-center justify-center p-4 z-50">
+          <div className="bg-white rounded-xl max-w-2xl w-full max-h-[90vh] overflow-y-auto p-6 shadow-xl space-y-4">
+            <div className="flex items-center justify-between border-b border-slate-200 pb-2">
+              <h3 className="font-bold text-base text-slate-900">Nuovo Verbale di Assemblea Soci</h3>
+              <button onClick={() => setModaleVerbAperto(false)} className="text-slate-400 hover:text-slate-700">
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <form onSubmit={salvaVerbale} className="space-y-3 text-sm">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div>
+                  <label className="block text-xs font-bold text-slate-600 mb-1">Protocollo *</label>
+                  <input type="text" required value={protocolloVerb} onChange={(e) => setProtocolloVerb(e.target.value)} className="w-full px-3 py-2 border border-slate-300 rounded-lg font-mono text-xs" />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-slate-600 mb-1">N. Verbale *</label>
+                  <input type="text" required value={numeroVerbale} onChange={(e) => setNumeroVerbale(e.target.value)} className="w-full px-3 py-2 border border-slate-300 rounded-lg" />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-slate-600 mb-1">Convocazione</label>
+                  <select value={convRiferimento} onChange={(e) => setConvRiferimento(e.target.value as any)} className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white">
+                    <option value="1ª Convocazione">1ª Convocazione</option>
+                    <option value="2ª Convocazione">2ª Convocazione</option>
+                  </select>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
+                <div>
+                  <label className="block text-xs font-bold text-slate-600 mb-1">Data *</label>
+                  <input type="date" required value={dataSeduta} onChange={(e) => setDataSeduta(e.target.value)} className="w-full px-3 py-2 border border-slate-300 rounded-lg" />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-slate-600 mb-1">Ora Inizio</label>
+                  <input type="time" value={oraInizio} onChange={(e) => setOraInizio(e.target.value)} className="w-full px-3 py-2 border border-slate-300 rounded-lg" />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-slate-600 mb-1">Ora Fine</label>
+                  <input type="time" value={oraFine} onChange={(e) => setOraFine(e.target.value)} className="w-full px-3 py-2 border border-slate-300 rounded-lg" />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-slate-600 mb-1">Luogo</label>
+                  <input type="text" value={luogoSeduta} onChange={(e) => setLuogoSeduta(e.target.value)} className="w-full px-3 py-2 border border-slate-300 rounded-lg" />
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-slate-600 mb-1 flex items-center gap-1">
+                  <Users className="w-3.5 h-3.5" /> Soci Presenti ({presentiIds.length})
+                </label>
+                <div className="max-h-32 overflow-y-auto border border-slate-200 rounded-lg divide-y divide-slate-100">
+                  {[...soci]
+                    .sort((a, b) => a.cognome.localeCompare(b.cognome))
+                    .map((s) => (
+                      <label key={s.id} className="flex items-center gap-2 px-3 py-1.5 text-xs cursor-pointer hover:bg-slate-50">
+                        <input type="checkbox" checked={presentiIds.includes(s.id)} onChange={() => togglePresente(s.id)} />
+                        <span>{s.cognome} {s.nome} (#{s.numeroTessera})</span>
+                      </label>
+                    ))}
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-slate-600 mb-1">Ordine del Giorno *</label>
+                <textarea rows={2} required value={odgVerb} onChange={(e) => setOdgVerb(e.target.value)} className="w-full px-3 py-2 border border-slate-300 rounded-lg" />
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-slate-600 mb-1">Svolgimento Seduta</label>
+                <textarea rows={3} value={svolgimento} onChange={(e) => setSvolgimento(e.target.value)} className="w-full px-3 py-2 border border-slate-300 rounded-lg" />
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-slate-600 mb-1">Sintesi Delibere Assembleari</label>
+                <textarea rows={2} value={delibereSintesi} onChange={(e) => setDelibereSintesi(e.target.value)} className="w-full px-3 py-2 border border-slate-300 rounded-lg" />
+              </div>
+
+              <div className="flex justify-end gap-2 pt-2">
+                <button type="button" onClick={() => setModaleVerbAperto(false)} className="px-4 py-2 border border-slate-300 rounded-lg text-slate-700">
+                  Annulla
+                </button>
+                <button type="submit" style={{ backgroundColor: BRAND.colorePrimarioHex }} className="px-5 py-2 text-white rounded-lg font-semibold">
+                  Salva Verbale
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

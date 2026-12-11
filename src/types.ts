@@ -94,3 +94,155 @@ export interface TurnoEvento {
   presentiIds: string[]; // ID presenti confermati (check-in / foglio presenze)
   note?: string;
 }
+
+export type RuoloCarica =
+  | 'Presidente'
+  | 'Vice-Presidente'
+  | 'Segretario'
+  | 'Tesoriere'
+  | 'Consigliere Direttivo'
+  | 'Altro';
+
+export interface CaricaAssociativa {
+  id: string;
+  socioId: string;
+  ruolo: RuoloCarica;
+  ruoloPersonalizzato?: string;
+  dataInizio: string; // YYYY-MM-DD
+  dataScadenza?: string; // YYYY-MM-DD
+  attiva: boolean;
+  protocolloNomina?: string;
+  note?: string;
+}
+
+export interface ConvocazioneAssemblea {
+  id: string;
+  protocollo: string;
+  tipoAssemblea: 'Ordinaria' | 'Straordinaria';
+  dataConvocazione: string; // YYYY-MM-DD
+  primaData: string;
+  primaOra: string;
+  primaLuogo: string;
+  secondaData: string;
+  secondaOra: string;
+  secondaLuogo: string;
+  ordineDelGiorno: string;
+  note?: string;
+}
+
+export interface VerbaleAssemblea {
+  id: string;
+  protocollo: string;
+  convocazioneId?: string;
+  numeroVerbale: string;
+  dataSeduta: string;
+  oraInizio: string;
+  oraFine: string;
+  luogo: string;
+  convocazioneRiferimento: '1ª Convocazione' | '2ª Convocazione';
+  presentiIds: string[];
+  ordineDelGiorno: string;
+  svolgimento: string;
+  delibereSintesi: string;
+}
+
+export interface ConvocazioneConsiglio {
+  id: string;
+  protocollo: string;
+  dataInvio: string;
+  dataSeduta: string;
+  oraSeduta: string;
+  luogo: string;
+  tipoSeduta: 'Ordinaria' | 'Straordinaria';
+  ordineDelGiorno: string;
+  note?: string;
+}
+
+export interface DeliberaVerbale {
+  id: string;
+  numero: string;
+  oggetto: string;
+  testoDelibera: string;
+  esito: 'approvata' | 'respinta' | 'rinviata';
+  votiFavorevoli: number;
+  votiContrari: number;
+  astenuti: number;
+}
+
+export interface VerbaleConsiglio {
+  id: string;
+  protocollo: string;
+  convocazioneId?: string;
+  numeroVerbale: string;
+  dataSeduta: string;
+  oraInizio: string;
+  oraFine: string;
+  luogo: string;
+  tipoSeduta: 'Ordinaria' | 'Straordinaria';
+  presentiIds: string[];
+  assentiIds: string[];
+  ordineDelGiorno: string;
+  discussione: string;
+  delibere: DeliberaVerbale[];
+}
+
+export type CategoriaAttoPresidente =
+  | 'lettera_intenti_proposta'
+  | 'affidamento_incarico'
+  | 'atto_nomina'
+  | 'mandato_pagamento'
+  | 'convenzione_terzi'
+  | 'progetto_formativo';
+
+export type DirezioneProgettoFormativo = 'da_terzi' | 'con_terzi' | 'vs_terzi';
+
+export interface AttoPresidente {
+  id: string;
+  protocollo: string;
+  categoria: CategoriaAttoPresidente;
+  dataAtto: string;
+  titolo: string;
+  controparte: string; // Professionista, consulente, ente o soggetto terzo
+  cfPivaControparte?: string;
+  importoEur?: number;
+  scadenzaOrTermini?: string;
+  direzioneProgetto?: DirezioneProgettoFormativo;
+  dettagli: string;
+  stato: 'bozza' | 'emesso' | 'in_corso' | 'chiuso';
+}
+
+export interface RigaFattura {
+  descrizione: string;
+  quantita: number;
+  prezzoUnitario: number;
+  aliquotaIvaPct: number; // es. 0 per esente/fuori campo, 22 per ordinario
+}
+
+export interface FatturaTesoriere {
+  id: string;
+  direzione: 'emessa_vs_terzi' | 'ricevuta_da_terzi';
+  numeroFattura: string;
+  dataEmissione: string;
+  dataScadenza?: string;
+  soggettoTerzo: string;
+  cfPivaTerzo?: string;
+  codiceDestinatarioSdi?: string;
+  pecTerzo?: string;
+  righe: RigaFattura[];
+  imponibile: number;
+  ivaTotale: number;
+  totaleDocumento: number;
+  statoPagamento: 'da_pagare' | 'pagata' | 'incassata';
+  registrataInPrimaNota?: boolean;
+  note?: string;
+}
+
+export interface VoceAlboProtocollo {
+  id: string;
+  protocollo: string;
+  data: string;
+  area: 'Assemblea' | 'Consiglio Direttivo' | 'Presidenza' | 'Cariche';
+  tipologia: string;
+  oggetto: string;
+  soggettoRiferimento?: string;
+}

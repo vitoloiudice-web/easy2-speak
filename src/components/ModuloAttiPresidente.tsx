@@ -1,0 +1,472 @@
+import React, { useState, useMemo } from 'react';
+import { collection, addDoc, updateDoc, deleteDoc, doc } from 'firebase/firestore';
+import { db } from '../firebase';
+import { BRAND } from '../branding';
+import { generaNumeroProtocollo, formatEuro } from '../utils/protocollo';
+import {
+  type AttoPresidente,
+  type CategoriaAttoPresidente,
+  type DirezioneProgettoFormativo
+} from '../types';
+import {
+  Briefcase, Plus, Printer, Trash2, Search, Wallet, X
+} from 'lucide-react';
+
+interface Props {
+  atti: AttoPresidente[];
+  protocolliEsistenti: string[];
+}
+
+const CATEGORIE_ATTI: { id: CategoriaAttoPresidente; label: string }[] = [
+  { id: 'lettera_intenti_proposta', label: 'Lettera Intenti / Proposta Incarico' },
+  { id: 'affidamento_incarico', label: 'Affidamento Incarico Professionale' },
+  { id: 'atto_nomina', label: 'Atto di Nomina' },
+  { id: 'mandato_pagamento', label: 'Mandato di Pagamento' },
+  { id: 'convenzione_terzi', label: 'Convenzione vs Terzi' },
+  { id: 'progetto_formativo', label: 'Progetto Formativo (Da / Con / Vs Terzi)' },
+];
+
+const DIREZIONI_PROGETTO: { id: DirezioneProgettoFormativo; label: string }[] = [
+  { id: 'da_terzi', label: 'Da terzi (ricevuto / committenza o erogazione da terzi)' },
+  { id: 'con_terzi', label: 'Con terzi (co-progettazione / partenariato)' },
+  { id: 'vs_terzi', label: 'Vs terzi (erogato / proposto verso soggetti terzi)' },
+];
+
+export default function ModuloAttiPresidente({ atti, protocolliEsistenti }: Props) {
+  const oggi = new Date().toISOString().split('T')[0];
+
+  const [filtroCategoria, setFiltroCategoria] = useState<'tutte' | CategoriaAttoPresidente>('tutte');
+  const [ricerca, setRicerca] = useState('');
+  const [modaleAperto, setModaleAperto] = useState(false);
+
+  // Form nuovo atto
+  const [protocollo, setProtocollo] = useState('');
+  const [categoria, setCategoria] = useState<CategoriaAttoPresidente>('lettera_intenti_proposta');
+  const [dataAtto, setDataAtto] = useState(oggi);
+  const [titolo, setTitolo] = useState('');
+  const [controparte, setControparte] = useState('');
+  const [cfPivaControparte, setCfPivaControparte] = useState('');
+  const [importoEur, setImportoEur] = useState<string>('');
+  const [scadenzaOrTermini, setScadenzaOrTermini] = useState('');
+  const [direzioneProgetto, setDirezioneProgetto] = useState<DirezioneProgettoFormativo>('con_terzi');
+  const [dettagli, setDettagli] = useState('');
+  const [stato, setStato] = useState<AttoPresidente['stato']>('emesso');
+  const [registraInPrimaNota, setRegistraInPrimaNota] = useState(false);
+
+  const attiFiltrati = useMemo(() => {
+    const q = ricerca.trim().toLowerCase();
+    return [...atti]
+      .filter((a) => {
+        if (filtroCategoria !== 'tutte' && a.categoria !== filtroCategoria) return false;
+        if (!q) return true;
+        return (
+          a.protocollo.toLowerCase().includes(q) ||
+          a.titolo.toLowerCase().includes(q) ||
+          a.controparte.toLowerCase().includes(q) ||
+          (a.cfPivaControparte && a.cfPivaControparte.toLowerCase().includes(q))
+        );
+      })
+      .sort((a, b) => b.dataAtto.localeCompare(a.dataAtto));
+  }, [atti, filtroCategoria, ricerca]);
+
+  const apriNuovoAtto = (catPredefinita?: CategoriaAttoPresidente) => {
+    const cat = catPredefinita || (filtroCategoria !== 'tutte' ? filtroCategoria : 'lettera_intenti_proposta');
+    setProtocollo(generaNumeroProtocollo(dataAtto, protocolliEsistenti));
+    setCategoria(cat);
+    setDataAtto(oggi);
+    setTitolo('');
+    setControparte('');
+    setCfPivaControparte('');
+    setImportoEur('');
+    setScadenzaOrTermini('');
+    setDirezioneProgetto('con_terzi');
+    setDettagli('');
+    setStato('emesso');
+    setRegistraInPrimaNota(false);
+    setModaleAperto(true);
+  };
+
+  const salvaAtto = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!titolo.trim() || !controparte.trim()) return;
+
+    const prot = protocollo.trim() || generaNumeroProtocollo(dataAtto, protocolliEsistenti);
+    const importoNum = importoEur !== '' ? Number(importoEur) : undefined;
+
+    await addDoc(collection(db, 'atti_presidente'), {
+      protocollo: prot,
+      categoria,
+      dataAtto,
+      titolo: titolo.trim(),
+      controparte: controparte.trim(),
+      cfPivaControparte: cfPivaControparte.trim() || null,
+      importoEur: importoNum !== undefined && !Number.isNaN(importoNum) ? importoNum : null,
+      scadenzaOrTermini: scadenzaOrTermini.trim() || null,
+      direzioneProgetto: categoria === 'progetto_formativo' ? direzioneProgetto : null,
+      dettagli: dettagli.trim(),
+      stato,
+    });
+
+    // Se è un mandato di pagamento con importo > 0 e l'utente ha spuntato la registrazione in Prima Nota
+    if (
+      categoria === 'mandato_pagamento' &&
+      registraInPrimaNota &&
+      importoNum !== undefined &&
+      importoNum > 0
+    ) {
+      await addDoc(collection(db, 'primanota'), {
+        data: dataAtto,
+        tipo: 'uscita',
+        importo: importoNum,
+        conto: 'banca',
+        categoriaRunts: 'Uscite da attività di interesse generale (Art. 5 CTS)',
+        descrizione: `Mandato ${prot} — ${titolo.trim()} (${controparte.trim()})`,
+        socioId: null,
+        ricevutaEmessa: false,
+      });
+    }
+
+    setModaleAperto(false);
+  };
+
+  const aggiornaStato = async (attoId: string, nuovoStato: AttoPresidente['stato']) => {
+    await updateDoc(doc(db, 'atti_presidente', attoId), { stato: nuovoStato });
+  };
+
+  const eliminaAtto = async (atto: AttoPresidente) => {
+    if (!window.confirm(`Eliminare l'atto ${atto.protocollo} ("${atto.titolo}")?`)) return;
+    await deleteDoc(doc(db, 'atti_presidente', atto.id));
+  };
+
+  const stampaAtto = (atto: AttoPresidente) => {
+    const w = window.open('', '_blank', 'width=900,height=650');
+    if (!w) return;
+
+    const labelCat = CATEGORIE_ATTI.find((c) => c.id === atto.categoria)?.label || atto.categoria;
+    const labelDir = atto.direzioneProgetto
+      ? DIREZIONI_PROGETTO.find((d) => d.id === atto.direzioneProgetto)?.label
+      : undefined;
+
+    w.document.write(`
+      <html>
+        <head>
+          <title>${atto.protocollo} - ${atto.titolo}</title>
+          <style>
+            @page { size: A4 portrait; margin: 18mm; }
+            body { font-family: Arial, sans-serif; color: #0f172a; font-size: 12px; line-height: 1.55; }
+            h1 { font-size: 16px; margin: 0 0 4px 0; color: ${BRAND.colorePrimarioHex}; }
+            .sub { font-size: 11px; color: #475569; border-bottom: 1px solid #cbd5e1; padding-bottom: 8px; margin-bottom: 14px; }
+            .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; background: #f8fafc; border: 1px solid #cbd5e1; border-radius: 6px; padding: 10px; margin-bottom: 14px; font-size: 11px; }
+            .sec-title { font-weight: bold; text-transform: uppercase; font-size: 11px; color: #334155; margin-bottom: 4px; }
+            .sign { margin-top: 36px; font-size: 11px; }
+          </style>
+        </head>
+        <body>
+          <h1>${BRAND.nomeEnte} — ${labelCat.toUpperCase()}</h1>
+          <div class="sub">Protocollo: <strong>${atto.protocollo}</strong> · Data: ${atto.dataAtto} · Stato: ${atto.stato}</div>
+          <div class="grid">
+            <div><strong>Oggetto / Titolo:</strong> ${atto.titolo}</div>
+            <div><strong>Controparte / Soggetto:</strong> ${atto.controparte}</div>
+            ${atto.cfPivaControparte ? `<div><strong>C.F. / P.IVA:</strong> ${atto.cfPivaControparte}</div>` : ''}
+            ${atto.importoEur !== undefined && atto.importoEur !== null ? `<div><strong>Importo:</strong> ${formatEuro(atto.importoEur)}</div>` : ''}
+            ${atto.scadenzaOrTermini ? `<div><strong>Termini / Scadenza:</strong> ${atto.scadenzaOrTermini}</div>` : ''}
+            ${labelDir ? `<div><strong>Direzione Progetto:</strong> ${labelDir}</div>` : ''}
+          </div>
+          <div class="sec-title">Contenuto / Clausole / Disposizioni</div>
+          <div style="white-space: pre-line;">${atto.dettagli || 'Nessun dettaglio aggiuntivo.'}</div>
+          <div class="sign">Il Presidente / Legale Rappresentante<br/><br/>___________________________</div>
+          <script>window.print();</script>
+        </body>
+      </html>
+    `);
+    w.document.close();
+  };
+
+  const getLabelCategoria = (cat: CategoriaAttoPresidente) =>
+    CATEGORIE_ATTI.find((c) => c.id === cat)?.label || cat;
+
+  return (
+    <div className="space-y-6">
+      {/* BARRA CONTROLLI E CREAZIONE */}
+      <div className="bg-white p-4 rounded-xl border border-slate-200 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h3 className="font-bold text-sm uppercase text-slate-800 flex items-center gap-2">
+              <Briefcase className="w-4 h-4" style={{ color: BRAND.colorePrimarioHex }} />
+              Atti della Presidenza
+            </h3>
+            <p className="text-xs text-slate-500">
+              Lettere d'intenti/proposte, affidamenti incarichi, atti di nomina, mandati di pagamento, convenzioni e progetti formativi (da/con/vs terzi).
+            </p>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => apriNuovoAtto()}
+            style={{ backgroundColor: BRAND.colorePrimarioHex }}
+            className="inline-flex items-center gap-1.5 px-4 py-2 hover:opacity-95 text-white rounded-lg text-sm font-semibold transition"
+          >
+            <Plus className="w-4 h-4" /> Nuovo Atto Presidenza
+          </button>
+        </div>
+
+        <div className="flex flex-col md:flex-row gap-3 pt-1">
+          <div className="relative flex-1">
+            <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
+            <input
+              type="text"
+              placeholder="Cerca per protocollo, titolo, controparte o C.F./P.IVA..."
+              value={ricerca}
+              onChange={(e) => setRicerca(e.target.value)}
+              className="w-full pl-9 pr-3 py-2 border border-slate-300 rounded-lg text-sm"
+            />
+          </div>
+
+          <select
+            value={filtroCategoria}
+            onChange={(e) => setFiltroCategoria(e.target.value as any)}
+            className="px-3 py-2 border border-slate-300 rounded-lg text-sm bg-white"
+          >
+            <option value="tutte">Tutte le tipologie ({atti.length})</option>
+            {CATEGORIE_ATTI.map((c) => (
+              <option key={c.id} value={c.id}>
+                {c.label}
+              </option>
+            ))}
+          </select>
+        </div>
+      </div>
+
+      {/* ELENCO ATTI */}
+      <div className="space-y-3">
+        {attiFiltrati.length === 0 ? (
+          <div className="bg-white p-8 rounded-xl border border-slate-200 text-center text-sm text-slate-400">
+            Nessun atto della Presidenza trovato con i filtri attuali.
+          </div>
+        ) : (
+          attiFiltrati.map((a) => (
+            <div key={a.id} className="bg-white p-4 md:p-5 rounded-xl border border-slate-200 space-y-2.5 shadow-xs">
+              <div className="flex flex-wrap items-start justify-between gap-2">
+                <div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="font-mono text-xs font-bold px-2 py-0.5 rounded bg-slate-100 text-slate-800">
+                      {a.protocollo}
+                    </span>
+                    <span className="text-xs font-bold px-2.5 py-0.5 rounded-full bg-blue-50 text-blue-900 border border-blue-200">
+                      {getLabelCategoria(a.categoria)}
+                    </span>
+                    {a.direzioneProgetto && (
+                      <span className="text-[11px] font-mono px-2 py-0.5 rounded bg-amber-50 text-amber-900 border border-amber-200">
+                        {a.direzioneProgetto.replace('_', ' ')}
+                      </span>
+                    )}
+                  </div>
+                  <h4 className="font-bold text-base text-slate-900 mt-1.5">{a.titolo}</h4>
+                  <div className="text-xs text-slate-600 mt-0.5">
+                    Data: <strong className="font-mono">{a.dataAtto}</strong> · Controparte: <strong>{a.controparte}</strong>
+                    {a.cfPivaControparte && <span> ({a.cfPivaControparte})</span>}
+                    {a.importoEur !== undefined && a.importoEur !== null && (
+                      <span> · Importo: <strong className="font-mono">{formatEuro(a.importoEur)}</strong></span>
+                    )}
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-2">
+                  <select
+                    value={a.stato}
+                    onChange={(e) => aggiornaStato(a.id, e.target.value as AttoPresidente['stato'])}
+                    className="px-2.5 py-1 border border-slate-300 rounded-lg text-xs font-semibold bg-white"
+                  >
+                    <option value="bozza">Bozza</option>
+                    <option value="emesso">Emesso</option>
+                    <option value="in_corso">In corso</option>
+                    <option value="chiuso">Chiuso</option>
+                  </select>
+                  <button
+                    type="button"
+                    onClick={() => stampaAtto(a)}
+                    className="inline-flex items-center gap-1 px-3 py-1.5 border border-slate-300 hover:bg-slate-50 text-slate-700 rounded-lg text-xs font-semibold"
+                  >
+                    <Printer className="w-3.5 h-3.5" /> Stampa
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => eliminaAtto(a)}
+                    className="p-1.5 text-red-600 hover:bg-red-50 rounded-lg"
+                    title="Elimina atto"
+                  >
+                    <Trash2 className="w-4 h-4" />
+                  </button>
+                </div>
+              </div>
+
+              {a.dettagli && (
+                <p className="text-xs text-slate-700 whitespace-pre-line pt-1 border-t border-slate-100">
+                  {a.dettagli}
+                </p>
+              )}
+            </div>
+          ))
+        )}
+      </div>
+
+      {/* MODALE NUOVO ATTO DEL PRESIDENTE */}
+      {modaleAperto && (
+        <div className="fixed inset-0 bg-black/50 flex items-center justify-center p-4 z-50">
+          <div className="bg-white rounded-xl max-w-2xl w-full max-h-[90vh] overflow-y-auto p-6 shadow-xl space-y-4">
+            <div className="flex items-center justify-between border-b border-slate-200 pb-2">
+              <h3 className="font-bold text-base text-slate-900">Nuovo Atto della Presidenza</h3>
+              <button onClick={() => setModaleAperto(false)} className="text-slate-400 hover:text-slate-700">
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <form onSubmit={salvaAtto} className="space-y-3 text-sm">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div>
+                  <label className="block text-xs font-bold text-slate-600 mb-1">Protocollo *</label>
+                  <input type="text" required value={protocollo} onChange={(e) => setProtocollo(e.target.value)} className="w-full px-3 py-2 border border-slate-300 rounded-lg font-mono text-xs" />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-slate-600 mb-1">Data Atto *</label>
+                  <input type="date" required value={dataAtto} onChange={(e) => setDataAtto(e.target.value)} className="w-full px-3 py-2 border border-slate-300 rounded-lg" />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-slate-600 mb-1">Stato</label>
+                  <select value={stato} onChange={(e) => setStato(e.target.value as any)} className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white">
+                    <option value="bozza">Bozza</option>
+                    <option value="emesso">Emesso</option>
+                    <option value="in_corso">In corso</option>
+                    <option value="chiuso">Chiuso</option>
+                  </select>
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-slate-600 mb-1">Tipologia Atto *</label>
+                <select
+                  value={categoria}
+                  onChange={(e) => setCategoria(e.target.value as CategoriaAttoPresidente)}
+                  className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white"
+                >
+                  {CATEGORIE_ATTI.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              {categoria === 'progetto_formativo' && (
+                <div>
+                  <label className="block text-xs font-bold text-slate-600 mb-1">Direzione Progetto Formativo *</label>
+                  <select
+                    value={direzioneProgetto}
+                    onChange={(e) => setDirezioneProgetto(e.target.value as DirezioneProgettoFormativo)}
+                    className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white"
+                  >
+                    {DIREZIONI_PROGETTO.map((d) => (
+                      <option key={d.id} value={d.id}>
+                        {d.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
+
+              <div>
+                <label className="block text-xs font-bold text-slate-600 mb-1">Titolo / Oggetto *</label>
+                <input
+                  type="text"
+                  required
+                  value={titolo}
+                  onChange={(e) => setTitolo(e.target.value)}
+                  placeholder="es. Lettera d'intenti consulenza pedagogica / Convenzione Comune / Mandato n. 4"
+                  className="w-full px-3 py-2 border border-slate-300 rounded-lg"
+                />
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-bold text-slate-600 mb-1">Professionista / Consulente / Soggetto Terzo *</label>
+                  <input
+                    type="text"
+                    required
+                    value={controparte}
+                    onChange={(e) => setControparte(e.target.value)}
+                    className="w-full px-3 py-2 border border-slate-300 rounded-lg"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-slate-600 mb-1">C.F. / P.IVA Controparte</label>
+                  <input
+                    type="text"
+                    value={cfPivaControparte}
+                    onChange={(e) => setCfPivaControparte(e.target.value)}
+                    className="w-full px-3 py-2 border border-slate-300 rounded-lg font-mono text-xs"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-bold text-slate-600 mb-1">Importo (€)</label>
+                  <input
+                    type="number"
+                    step="0.01"
+                    min="0"
+                    value={importoEur}
+                    onChange={(e) => setImportoEur(e.target.value)}
+                    placeholder="0.00"
+                    className="w-full px-3 py-2 border border-slate-300 rounded-lg font-mono"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-slate-600 mb-1">Durata / Scadenza / Termini</label>
+                  <input
+                    type="text"
+                    value={scadenzaOrTermini}
+                    onChange={(e) => setScadenzaOrTermini(e.target.value)}
+                    placeholder="es. 31/12/2026 oppure 30 gg da sottoscrizione"
+                    className="w-full px-3 py-2 border border-slate-300 rounded-lg"
+                  />
+                </div>
+              </div>
+
+              {categoria === 'mandato_pagamento' && (
+                <label className="flex items-center gap-2 p-3 rounded-lg bg-amber-50 border border-amber-200 text-xs font-semibold text-amber-950 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={registraInPrimaNota}
+                    onChange={(e) => setRegistraInPrimaNota(e.target.checked)}
+                  />
+                  <Wallet className="w-4 h-4 shrink-0" />
+                  Registra contestualmente l'uscita in Prima Nota (Banca) se l'importo è maggiore di zero
+                </label>
+              )}
+
+              <div>
+                <label className="block text-xs font-bold text-slate-600 mb-1">Testo / Clausole / Note</label>
+                <textarea
+                  rows={4}
+                  value={dettagli}
+                  onChange={(e) => setDettagli(e.target.value)}
+                  className="w-full px-3 py-2 border border-slate-300 rounded-lg"
+                />
+              </div>
+
+              <div className="flex justify-end gap-2 pt-2">
+                <button type="button" onClick={() => setModaleAperto(false)} className="px-4 py-2 border border-slate-300 rounded-lg text-slate-700">
+                  Annulla
+                </button>
+                <button type="submit" style={{ backgroundColor: BRAND.colorePrimarioHex }} className="px-5 py-2 text-white rounded-lg font-semibold">
+                  Salva Atto
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
