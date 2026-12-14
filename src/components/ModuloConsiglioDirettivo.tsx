@@ -10,7 +10,7 @@ import {
   type DeliberaVerbale
 } from '../types';
 import {
-  FileText, Plus, Printer, Trash2, CheckSquare, Megaphone, X, Edit2
+  Calendar, FileText, Printer, Trash2, CheckSquare, Megaphone, X, Edit2
 } from 'lucide-react';
 import { useDialog } from './DialogProvider';
 
@@ -490,17 +490,17 @@ export default function ModuloConsiglioDirettivo({
           <button
             type="button"
             onClick={apriNuovaConvocazione}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-slate-800 hover:bg-slate-700 text-white rounded-lg text-xs font-semibold"
+            style={{ backgroundColor: BRAND.colorePrimarioHex }}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 hover:opacity-95 text-white rounded-lg text-xs font-semibold"
           >
-            <Plus className="w-4 h-4" /> Nuova Convocazione
+            <Calendar className="w-4 h-4" /> Nuova Convocazione
           </button>
           <button
             type="button"
             onClick={() => apriNuovoVerbale()}
-            style={{ backgroundColor: BRAND.colorePrimarioHex }}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 hover:opacity-95 text-white rounded-lg text-xs font-semibold transition"
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-slate-800 hover:bg-slate-700 text-white rounded-lg text-xs font-semibold"
           >
-            <Plus className="w-4 h-4" /> Nuovo Verbale
+            <FileText className="w-4 h-4" /> Nuovo Verbale
           </button>
         </div>
       </div>

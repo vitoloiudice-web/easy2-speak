@@ -1,8 +1,8 @@
 # Project State — E2S gestionale (`easy2speak APS`)
 
 - **Ultimo aggiornamento**: 2026-12-14
-- **Richiesta corrente**: #16 (2026-12-14)
-- **Sprint attivo / completato**: Sprint 07 (2026-12-14) — Conformità completa PWA PC/smartphone (icone quadrate `192`/`512`/`maskable`/`apple-touch-icon`, manifest, meta iOS, `PWAInstallButton`), pulizia `package.json` e `.gitignore` per push VS Code -> GitHub
+- **Richiesta corrente**: #19 (2026-12-14)
+- **Sprint attivo / completato**: Sprint 08 (2026-12-14) — Uniformazione stile e icone bottoni `Nuova Convocazione` (`#012169` + `Calendar`) e `Nuovo Verbale` (`bg-slate-800` + `FileText`) in `ModuloConsiglioDirettivo.tsx` su modello `ModuloAssembleaSoci.tsx`
 - **Stato build / typecheck**: `vite build` OK, `tsc --noEmit` OK
 
 ## Architettura Cristallizzata
