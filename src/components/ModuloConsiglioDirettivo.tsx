@@ -5,28 +5,19 @@ import { BRAND } from '../branding';
 import { generaNumeroProtocollo } from '../utils/protocollo';
 import {
   type Socio,
-  type CaricaAssociativa,
   type ConvocazioneConsiglio,
   type VerbaleConsiglio,
   type DeliberaVerbale
 } from '../types';
 import {
-  Calendar, FileText, Printer, Trash2, CheckSquare, Megaphone, X, Edit2,
-  MessageCircle, Copy, RotateCcw, Check
+  Calendar, FileText, Printer, Trash2, CheckSquare, Megaphone, X, Edit2
 } from 'lucide-react';
 import { useDialog } from './DialogProvider';
-import {
-  buildTitoloCorpoConsiglio,
-  buildWhatsAppUrl,
-  componiMessaggioWhatsApp,
-  normalizzaTelefonoWhatsApp,
-} from '../utils/whatsapp';
 
 interface Props {
   convConsigli: ConvocazioneConsiglio[];
   verbConsigli: VerbaleConsiglio[];
   soci: Socio[];
-  cariche: CaricaAssociativa[];
   protocolliEsistenti: string[];
 }
 
@@ -34,7 +25,6 @@ export default function ModuloConsiglioDirettivo({
   convConsigli,
   verbConsigli,
   soci,
-  cariche,
   protocolliEsistenti,
 }: Props) {
   const { conferma, notifica } = useDialog();
@@ -48,10 +38,6 @@ export default function ModuloConsiglioDirettivo({
   const [convInModifica, setConvInModifica] = useState<ConvocazioneConsiglio | null>(null);
   const [verbInModifica, setVerbInModifica] = useState<VerbaleConsiglio | null>(null);
   const [deliberaInModifica, setDeliberaInModifica] = useState<DeliberaVerbale | null>(null);
-  const [convWhatsApp, setConvWhatsApp] = useState<ConvocazioneConsiglio | null>(null);
-  const [waTitolo, setWaTitolo] = useState('');
-  const [waCorpo, setWaCorpo] = useState('');
-  const [waApertiIds, setWaApertiIds] = useState<string[]>([]);
 
   // Stato form Convocazione Consiglio
   const [protocolloConv, setProtocolloConv] = useState('');
@@ -98,60 +84,6 @@ export default function ModuloConsiglioDirettivo({
     }
     return verbaliOrdinati[0] || null;
   }, [verbaleSelezionatoId, verbConsigli, verbaliOrdinati]);
-
-  const destinatariConsiglioWa = useMemo(() => {
-    const ruoliPerSocio = new Map<string, string[]>();
-    for (const c of cariche) {
-      if (!c.attiva || c.ruolo === 'Altro') continue;
-      const lista = ruoliPerSocio.get(c.socioId) || [];
-      if (!lista.includes(c.ruolo)) lista.push(c.ruolo);
-      ruoliPerSocio.set(c.socioId, lista);
-    }
-
-    const risultato: { socio: Socio; ruoli: string[]; telNorm: string }[] = [];
-    for (const [idSocio, ruoli] of ruoliPerSocio.entries()) {
-      const s = soci.find((item) => item.id === idSocio);
-      if (!s || s.stato === 'cessato' || s.stato === 'sospeso') continue;
-      risultato.push({
-        socio: s,
-        ruoli,
-        telNorm: normalizzaTelefonoWhatsApp(s.telefono),
-      });
-    }
-
-    return risultato.sort((a, b) =>
-      `${a.socio.cognome} ${a.socio.nome}`.localeCompare(`${b.socio.cognome} ${b.socio.nome}`)
-    );
-  }, [cariche, soci]);
-
-  const messaggioFinaleWa = useMemo(
-    () => componiMessaggioWhatsApp(waTitolo, waCorpo),
-    [waTitolo, waCorpo]
-  );
-
-  const apriModaleWhatsApp = (c: ConvocazioneConsiglio) => {
-    const base = buildTitoloCorpoConsiglio(c);
-    setConvWhatsApp(c);
-    setWaTitolo(base.titolo);
-    setWaCorpo(base.corpo);
-    setWaApertiIds([]);
-  };
-
-  const ripristinaTestoWa = () => {
-    if (!convWhatsApp) return;
-    const base = buildTitoloCorpoConsiglio(convWhatsApp);
-    setWaTitolo(base.titolo);
-    setWaCorpo(base.corpo);
-  };
-
-  const copiaMessaggioWa = async () => {
-    try {
-      await navigator.clipboard.writeText(messaggioFinaleWa);
-      notifica('Messaggio convocazione copiato negli appunti.', 'success');
-    } catch {
-      notifica('Copia automatica non disponibile sul browser.', 'error');
-    }
-  };
 
   const apriNuovaConvocazione = () => {
     setConvInModifica(null);
@@ -224,9 +156,6 @@ export default function ModuloConsiglioDirettivo({
       if (convInModifica?.id === c.id) {
         setConvInModifica(null);
         setModaleConvAperto(false);
-      }
-      if (convWhatsApp?.id === c.id) {
-        setConvWhatsApp(null);
       }
       notifica('Convocazione eliminata dal database.', 'success');
     } catch (err: any) {
@@ -599,15 +528,7 @@ export default function ModuloConsiglioDirettivo({
                     <div className="text-xs text-slate-500 mt-0.5">Luogo: {c.luogo} · Invio: {c.dataInvio}</div>
                   </div>
 
-                  <div className="flex flex-wrap items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={() => apriModaleWhatsApp(c)}
-                      className="inline-flex items-center gap-1 px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-semibold"
-                      title="Invia convocazione via WhatsApp"
-                    >
-                      <MessageCircle className="w-3.5 h-3.5" /> WhatsApp
-                    </button>
+                  <div className="flex items-center gap-2">
                     <button
                       type="button"
                       onClick={() => apriNuovoVerbale(c)}
@@ -1011,177 +932,6 @@ export default function ModuloConsiglioDirettivo({
                 </button>
               </div>
             </form>
-          </div>
-        </div>
-      )}
-      {/* MODALE INVIO CONVOCAZIONE WHATSAPP CONSIGLIO */}
-      {convWhatsApp && (
-        <div
-          className="fixed inset-0 bg-black/50 flex items-center justify-center p-4 z-50"
-          onClick={() => setConvWhatsApp(null)}
-        >
-          <div
-            className="bg-white rounded-xl max-w-2xl w-full max-h-[92vh] overflow-y-auto p-6 shadow-xl space-y-4"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="flex items-center justify-between border-b border-slate-200 pb-2">
-              <div className="flex items-center gap-2">
-                <MessageCircle className="w-5 h-5 text-emerald-600" />
-                <h3 className="font-bold text-base text-slate-900">
-                  Convocazione WhatsApp Consiglio — {convWhatsApp.protocollo}
-                </h3>
-              </div>
-              <button
-                type="button"
-                onClick={() => setConvWhatsApp(null)}
-                className="text-slate-400 hover:text-slate-700"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-
-            <div className="p-3 rounded-lg bg-blue-50 border border-blue-200 text-xs text-blue-950 flex flex-wrap items-center justify-between gap-2">
-              <span>
-                Destinatari selezionati automaticamente: <strong>soli membri attivi del Consiglio Direttivo</strong> ({destinatariConsiglioWa.length}).
-              </span>
-              <span className="font-mono text-[11px]">
-                {convWhatsApp.dataSeduta} · {convWhatsApp.oraSeduta} · {convWhatsApp.luogo}
-              </span>
-            </div>
-
-            <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 space-y-2.5 text-sm">
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-xs font-bold uppercase text-slate-700">
-                  Personalizza Titolo e Corpo Messaggio
-                </span>
-                <button
-                  type="button"
-                  onClick={ripristinaTestoWa}
-                  className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-semibold text-slate-600 hover:text-slate-900 bg-white border border-slate-300 rounded-lg"
-                >
-                  <RotateCcw className="w-3.5 h-3.5" /> Ripristina predefinito
-                </button>
-              </div>
-
-              <div>
-                <label className="block text-xs font-bold text-slate-600 mb-1">
-                  Titolo (inviato in grassetto WhatsApp)
-                </label>
-                <input
-                  type="text"
-                  value={waTitolo}
-                  onChange={(e) => setWaTitolo(e.target.value)}
-                  className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white font-bold"
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-bold text-slate-600 mb-1">
-                  Corpo del testo
-                </label>
-                <textarea
-                  rows={5}
-                  value={waCorpo}
-                  onChange={(e) => setWaCorpo(e.target.value)}
-                  className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white text-xs leading-relaxed"
-                />
-              </div>
-
-              <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-                <button
-                  type="button"
-                  onClick={copiaMessaggioWa}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 border border-slate-300 bg-white hover:bg-slate-100 text-slate-700 rounded-lg text-xs font-semibold"
-                >
-                  <Copy className="w-3.5 h-3.5" /> Copia testo
-                </button>
-                <a
-                  href={buildWhatsAppUrl('', messaggioFinaleWa)}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="inline-flex items-center gap-1.5 px-3.5 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-semibold"
-                >
-                  <MessageCircle className="w-3.5 h-3.5" /> Apri WhatsApp (scegli chat)
-                </a>
-              </div>
-            </div>
-
-            <div className="space-y-2">
-              <div className="text-xs font-bold uppercase text-slate-600">
-                Membri del Consiglio Direttivo ({destinatariConsiglioWa.length})
-              </div>
-              {destinatariConsiglioWa.length === 0 ? (
-                <div className="p-4 rounded-lg border border-amber-200 bg-amber-50 text-center text-xs text-amber-900">
-                  Nessun membro attivo del Consiglio Direttivo trovato. Assegna le cariche (Presidente, Vice-Presidente, Segretario, Tesoriere, Consigliere Direttivo) nella sezione Cariche.
-                </div>
-              ) : (
-                <div className="max-h-56 overflow-y-auto border border-slate-200 rounded-xl divide-y divide-slate-100">
-                  {destinatariConsiglioWa.map(({ socio, ruoli, telNorm }) => {
-                    const aperto = waApertiIds.includes(socio.id);
-                    return (
-                      <div
-                        key={socio.id}
-                        className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 text-xs hover:bg-slate-50"
-                      >
-                        <div>
-                          <span className="font-bold text-slate-900">
-                            {socio.cognome} {socio.nome}
-                          </span>{' '}
-                          <span className="px-1.5 py-0.5 rounded bg-blue-50 text-blue-900 border border-blue-200 text-[10px] font-bold">
-                            {ruoli.join(', ')}
-                          </span>
-                          <div className="text-[11px] font-mono text-slate-500 mt-0.5">
-                            {telNorm ? `+${telNorm}` : 'Telefono mancante'}
-                          </div>
-                        </div>
-
-                        {telNorm ? (
-                          <a
-                            href={buildWhatsAppUrl(telNorm, messaggioFinaleWa)}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            onClick={() =>
-                              setWaApertiIds((prev) =>
-                                prev.includes(socio.id) ? prev : [...prev, socio.id]
-                              )
-                            }
-                            className={`inline-flex items-center gap-1 px-3 py-1.5 rounded-lg font-semibold transition ${
-                              aperto
-                                ? 'bg-emerald-50 text-emerald-800 border border-emerald-200'
-                                : 'bg-emerald-600 hover:bg-emerald-700 text-white'
-                            }`}
-                          >
-                            {aperto ? (
-                              <>
-                                <Check className="w-3.5 h-3.5" /> Aperto
-                              </>
-                            ) : (
-                              <>
-                                <MessageCircle className="w-3.5 h-3.5" /> Invia WhatsApp
-                              </>
-                            )}
-                          </a>
-                        ) : (
-                          <span className="text-[11px] text-amber-700 font-semibold">
-                            Numero assente
-                          </span>
-                        )}
-                      </div>
-                    );
-                  })}
-                </div>
-              )}
-            </div>
-
-            <div className="flex justify-end pt-1">
-              <button
-                type="button"
-                onClick={() => setConvWhatsApp(null)}
-                className="px-4 py-2 border border-slate-300 rounded-lg text-xs font-semibold text-slate-700 hover:bg-slate-50"
-              >
-                Chiudi
-              </button>
-            </div>
           </div>
         </div>
       )}

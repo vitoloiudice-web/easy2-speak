@@ -524,7 +524,6 @@ export default function App() {
               convConsigli={convConsigli}
               verbConsigli={verbConsigli}
               soci={soci}
-              cariche={cariche}
               protocolliEsistenti={protocolliEsistenti}
             />
           )}
