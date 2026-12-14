@@ -2,18 +2,25 @@ import { useState, useMemo } from 'react';
 import { collection, addDoc, updateDoc, deleteDoc, doc } from 'firebase/firestore';
 import { db } from '../firebase';
 import { BRAND } from '../branding';
-import { formatEuro } from '../utils/protocollo';
+import {
+  formatEuro,
+  generaNumeroProtocollo,
+  matchRicercaProtocollo,
+  parseProtocollo,
+} from '../utils/protocollo';
 import {
   type FatturaTesoriere,
+  type OrganoEmittenteProtocollo,
   type RigaFattura
 } from '../types';
 import { useDialog } from './DialogProvider';
 import {
-  Receipt, Plus, Printer, Download, Trash2, CheckCircle2, Wallet, X, Edit2
+  Receipt, Plus, Printer, Download, Trash2, CheckCircle2, Wallet, X, Edit2, Search
 } from 'lucide-react';
 
 interface Props {
   fatture: FatturaTesoriere[];
+  protocolliEsistenti: string[];
 }
 
 function escapeXml(str: string): string {
@@ -46,15 +53,20 @@ function calcolaTotaliRighe(righe: RigaFattura[]) {
   };
 }
 
-export default function ModuloTesoreriaFatture({ fatture }: Props) {
+export default function ModuloTesoreriaFatture({ fatture, protocolliEsistenti }: Props) {
   const { conferma, notifica } = useDialog();
   const oggi = new Date().toISOString().split('T')[0];
 
   const [filtroDirezione, setFiltroDirezione] = useState<'tutte' | FatturaTesoriere['direzione']>('tutte');
+  const [filtroAnno, setFiltroAnno] = useState<string>('tutti');
+  const [filtroAcronimo, setFiltroAcronimo] = useState<'tutti' | OrganoEmittenteProtocollo>('tutti');
+  const [ricerca, setRicerca] = useState('');
   const [modaleAperta, setModaleAperta] = useState(false);
   const [fatturaInModifica, setFatturaInModifica] = useState<FatturaTesoriere | null>(null);
 
   // Form fattura (nuova / modifica)
+  const [organoEmittente, setOrganoEmittente] = useState<OrganoEmittenteProtocollo>('TE');
+  const [protocollo, setProtocollo] = useState('');
   const [direzione, setDirezione] = useState<FatturaTesoriere['direzione']>('emessa_vs_terzi');
   const [numeroFattura, setNumeroFattura] = useState('');
   const [dataEmissione, setDataEmissione] = useState(oggi);
@@ -71,11 +83,32 @@ export default function ModuloTesoreriaFatture({ fatture }: Props) {
 
   const anteprimaTotali = useMemo(() => calcolaTotaliRighe(righe), [righe]);
 
+  const anniDisponibili = useMemo(() => {
+    const s = new Set<string>([oggi.slice(0, 4)]);
+    for (const f of fatture) {
+      const yr = parseProtocollo(f.protocollo).anno || f.dataEmissione?.slice(0, 4);
+      if (yr) s.add(yr);
+    }
+    return Array.from(s).sort((a, b) => b.localeCompare(a));
+  }, [fatture, oggi]);
+
   const fattureFiltrate = useMemo(() => {
     return [...fatture]
-      .filter((f) => filtroDirezione === 'tutte' || f.direzione === filtroDirezione)
+      .filter((f) => {
+        if (filtroDirezione !== 'tutte' && f.direzione !== filtroDirezione) return false;
+        const acr = f.organoEmittente || parseProtocollo(f.protocollo).acronimo || 'TE';
+        return matchRicercaProtocollo({
+          protocollo: f.protocollo,
+          data: f.dataEmissione,
+          acronimoFallback: acr,
+          filtroAnno,
+          filtroAcronimo,
+          query: ricerca,
+          altriCampi: [f.numeroFattura, f.soggettoTerzo, f.cfPivaTerzo, f.note],
+        });
+      })
       .sort((a, b) => b.dataEmissione.localeCompare(a.dataEmissione));
-  }, [fatture, filtroDirezione]);
+  }, [fatture, filtroDirezione, filtroAnno, filtroAcronimo, ricerca]);
 
   const totaleEmesso = useMemo(
     () =>
@@ -97,6 +130,8 @@ export default function ModuloTesoreriaFatture({ fatture }: Props) {
     const prog = String(fatture.filter((f) => f.direzione === dir).length + 1).padStart(3, '0');
     const anno = oggi.slice(0, 4);
     setFatturaInModifica(null);
+    setOrganoEmittente('TE');
+    setProtocollo(generaNumeroProtocollo(oggi, protocolliEsistenti, 'TE'));
     setDirezione(dir);
     setNumeroFattura(dir === 'emessa_vs_terzi' ? `FE-${anno}-${prog}` : `FR-${anno}-${prog}`);
     setDataEmissione(oggi);
@@ -111,8 +146,20 @@ export default function ModuloTesoreriaFatture({ fatture }: Props) {
     setModaleAperta(true);
   };
 
+  const handleCambioOrganoNuovo = (nuovoOrgano: OrganoEmittenteProtocollo) => {
+    setOrganoEmittente(nuovoOrgano);
+    if (!fatturaInModifica) {
+      setProtocollo(generaNumeroProtocollo(dataEmissione, protocolliEsistenti, nuovoOrgano));
+    }
+  };
+
   const apriModificaFattura = (f: FatturaTesoriere) => {
+    const acrParsed = parseProtocollo(f.protocollo).acronimo;
+    const org: OrganoEmittenteProtocollo =
+      f.organoEmittente || (acrParsed === 'PR' ? 'PR' : 'TE');
     setFatturaInModifica(f);
+    setOrganoEmittente(org);
+    setProtocollo(f.protocollo || generaNumeroProtocollo(f.dataEmissione, protocolliEsistenti, org));
     setDirezione(f.direzione);
     setNumeroFattura(f.numeroFattura);
     setDataEmissione(f.dataEmissione);
@@ -162,7 +209,12 @@ export default function ModuloTesoreriaFatture({ fatture }: Props) {
     }));
 
     const tot = calcolaTotaliRighe(righeValide);
+    const prot =
+      protocollo.trim() ||
+      generaNumeroProtocollo(dataEmissione, protocolliEsistenti, organoEmittente);
     const payload = {
+      protocollo: prot,
+      organoEmittente,
       direzione,
       numeroFattura: numeroFattura.trim(),
       dataEmissione,
@@ -201,19 +253,30 @@ export default function ModuloTesoreriaFatture({ fatture }: Props) {
   const registraInPrimaNota = async (f: FatturaTesoriere) => {
     if (f.registrataInPrimaNota) return;
     const isEmessa = f.direzione === 'emessa_vs_terzi';
+    const org: OrganoEmittenteProtocollo =
+      f.organoEmittente || (parseProtocollo(f.protocollo).acronimo === 'PR' ? 'PR' : 'TE');
+    const protOrigine =
+      f.protocollo || generaNumeroProtocollo(f.dataEmissione, protocolliEsistenti, org);
+
     await addDoc(collection(db, 'primanota'), {
+      protocollo: protOrigine,
+      organoEmittente: org,
       data: f.dataEmissione,
       tipo: isEmessa ? 'entrata' : 'uscita',
+      canale: 'banca',
       importo: f.totaleDocumento,
-      conto: 'banca',
-      categoriaRunts: isEmessa
-        ? 'Entrate da attività di interesse generale (Art. 5 CTS)'
-        : 'Uscite da attività di interesse generale (Art. 5 CTS)',
-      descrizione: `${isEmessa ? 'Fattura emessa' : 'Fattura ricevuta'} n. ${f.numeroFattura} — ${f.soggettoTerzo}`,
+      categoriaRunts: isEmessa ? 'A.7' : 'A.2',
+      descrizione: `${isEmessa ? 'Fattura emessa' : 'Fattura ricevuta'} n. ${f.numeroFattura} (${protOrigine}) — ${f.soggettoTerzo}`,
       socioId: null,
-      ricevutaEmessa: false,
+      numeroRicevuta: f.numeroFattura,
+      allegati: [],
+      fatturaId: f.id,
     });
-    await updateDoc(doc(db, 'fatture', f.id), { registrataInPrimaNota: true });
+    await updateDoc(doc(db, 'fatture', f.id), {
+      registrataInPrimaNota: true,
+      protocollo: protOrigine,
+      organoEmittente: org,
+    });
   };
 
   const eliminaFattura = async (f: FatturaTesoriere) => {
@@ -385,36 +448,72 @@ export default function ModuloTesoreriaFatture({ fatture }: Props) {
       </div>
 
       {/* BARRA AZIONI E FILTRI */}
-      <div className="bg-white p-4 rounded-xl border border-slate-200 flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-2">
-          <Receipt className="w-4 h-4" style={{ color: BRAND.colorePrimarioHex }} />
-          <select
-            value={filtroDirezione}
-            onChange={(e) => setFiltroDirezione(e.target.value as any)}
-            className="px-3 py-2 border border-slate-300 rounded-lg text-sm bg-white"
-          >
-            <option value="tutte">Tutte le fatture ({fatture.length})</option>
-            <option value="emessa_vs_terzi">Emesse vs Terzi</option>
-            <option value="ricevuta_da_terzi">Ricevute da Terzi</option>
-          </select>
+      <div className="bg-white p-4 rounded-xl border border-slate-200 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2">
+            <Receipt className="w-4 h-4" style={{ color: BRAND.colorePrimarioHex }} />
+            <select
+              value={filtroDirezione}
+              onChange={(e) => setFiltroDirezione(e.target.value as any)}
+              className="px-3 py-2 border border-slate-300 rounded-lg text-sm bg-white"
+            >
+              <option value="tutte">Tutte le fatture ({fatture.length})</option>
+              <option value="emessa_vs_terzi">Emesse vs Terzi</option>
+              <option value="ricevuta_da_terzi">Ricevute da Terzi</option>
+            </select>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => apriNuovaFattura('emessa_vs_terzi')}
+              style={{ backgroundColor: BRAND.colorePrimarioHex }}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 hover:opacity-95 text-white rounded-lg text-xs font-semibold"
+            >
+              <Plus className="w-4 h-4" /> Emetti Fattura vs Terzi
+            </button>
+            <button
+              type="button"
+              onClick={() => apriNuovaFattura('ricevuta_da_terzi')}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-slate-800 hover:bg-slate-700 text-white rounded-lg text-xs font-semibold"
+            >
+              <Plus className="w-4 h-4" /> Registra Fattura da Terzi
+            </button>
+          </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onClick={() => apriNuovaFattura('emessa_vs_terzi')}
-            style={{ backgroundColor: BRAND.colorePrimarioHex }}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 hover:opacity-95 text-white rounded-lg text-xs font-semibold"
+        <div className="flex flex-col md:flex-row gap-2.5">
+          <div className="relative flex-1">
+            <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
+            <input
+              type="text"
+              placeholder="Cerca P.2026_TE_0001, anno, PR/TE, progressivo, n. fattura, controparte..."
+              value={ricerca}
+              onChange={(e) => setRicerca(e.target.value)}
+              className="w-full pl-9 pr-3 py-2 border border-slate-300 rounded-lg text-sm"
+            />
+          </div>
+          <select
+            value={filtroAnno}
+            onChange={(e) => setFiltroAnno(e.target.value)}
+            className="px-3 py-2 border border-slate-300 rounded-lg text-sm bg-white"
           >
-            <Plus className="w-4 h-4" /> Emetti Fattura vs Terzi
-          </button>
-          <button
-            type="button"
-            onClick={() => apriNuovaFattura('ricevuta_da_terzi')}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-slate-800 hover:bg-slate-700 text-white rounded-lg text-xs font-semibold"
+            <option value="tutti">Tutti gli anni</option>
+            {anniDisponibili.map((y) => (
+              <option key={y} value={y}>
+                Anno {y}
+              </option>
+            ))}
+          </select>
+          <select
+            value={filtroAcronimo}
+            onChange={(e) => setFiltroAcronimo(e.target.value as any)}
+            className="px-3 py-2 border border-slate-300 rounded-lg text-sm bg-white"
           >
-            <Plus className="w-4 h-4" /> Registra Fattura da Terzi
-          </button>
+            <option value="tutti">TE + PR</option>
+            <option value="TE">Solo TE (Tesoreria)</option>
+            <option value="PR">Solo PR (Presidente)</option>
+          </select>
         </div>
       </div>
 
@@ -424,7 +523,7 @@ export default function ModuloTesoreriaFatture({ fatture }: Props) {
           <table className="w-full text-left border-collapse text-sm">
             <thead>
               <tr className="bg-slate-100 border-b border-slate-200 text-slate-600 text-xs uppercase">
-                <th className="py-2.5 px-4 font-bold">N. / Data</th>
+                <th className="py-2.5 px-4 font-bold">Protocollo / N. / Data</th>
                 <th className="py-2.5 px-4 font-bold">Tipo & Soggetto Terzo</th>
                 <th className="py-2.5 px-4 font-bold text-right">Totale</th>
                 <th className="py-2.5 px-4 font-bold">Stato & Prima Nota</th>
@@ -435,7 +534,7 @@ export default function ModuloTesoreriaFatture({ fatture }: Props) {
               {fattureFiltrate.length === 0 ? (
                 <tr>
                   <td colSpan={5} className="py-6 text-center text-slate-400">
-                    Nessuna fattura registrata. Usa i pulsanti in alto per emettere o registrare una fattura.
+                    Nessuna fattura registrata per i filtri selezionati.
                   </td>
                 </tr>
               ) : (
@@ -446,6 +545,11 @@ export default function ModuloTesoreriaFatture({ fatture }: Props) {
                   return (
                     <tr key={f.id} className="hover:bg-slate-50">
                       <td className="py-3 px-4 font-mono text-xs whitespace-nowrap">
+                        {f.protocollo && (
+                          <div className="inline-block font-bold px-1.5 py-0.5 mb-0.5 rounded bg-slate-100 text-slate-800">
+                            {f.protocollo}
+                          </div>
+                        )}
                         <div className="font-bold text-slate-900">{f.numeroFattura}</div>
                         <div className="text-slate-500">{f.dataEmissione}</div>
                       </td>
@@ -563,6 +667,24 @@ export default function ModuloTesoreriaFatture({ fatture }: Props) {
             </div>
 
             <form onSubmit={salvaFattura} className="space-y-3 text-sm">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-bold text-slate-600 mb-1">Emanato da *</label>
+                  <select
+                    value={organoEmittente}
+                    onChange={(e) => handleCambioOrganoNuovo(e.target.value as OrganoEmittenteProtocollo)}
+                    className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white text-xs font-semibold"
+                  >
+                    <option value="TE">TE — Tesoreria</option>
+                    <option value="PR">PR — Presidente</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-slate-600 mb-1">Protocollo Albo *</label>
+                  <input type="text" required value={protocollo} onChange={(e) => setProtocollo(e.target.value)} className="w-full px-3 py-2 border border-slate-300 rounded-lg font-mono text-xs" />
+                </div>
+              </div>
+
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <div>
                   <label className="block text-xs font-bold text-slate-600 mb-1">Numero Fattura *</label>

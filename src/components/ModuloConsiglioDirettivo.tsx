@@ -2,22 +2,35 @@ import React, { useState, useMemo } from 'react';
 import { collection, addDoc, updateDoc, deleteDoc, doc } from 'firebase/firestore';
 import { db } from '../firebase';
 import { BRAND } from '../branding';
-import { generaNumeroProtocollo } from '../utils/protocollo';
+import {
+  generaNumeroProtocollo,
+  matchRicercaProtocollo,
+  parseProtocollo,
+} from '../utils/protocollo';
 import {
   type Socio,
+  type CaricaAssociativa,
   type ConvocazioneConsiglio,
   type VerbaleConsiglio,
   type DeliberaVerbale
 } from '../types';
 import {
-  Calendar, FileText, Printer, Trash2, CheckSquare, Megaphone, X, Edit2
+  Calendar, FileText, Printer, Trash2, CheckSquare, Megaphone, X, Edit2,
+  MessageCircle, Copy, RotateCcw, Check, Search
 } from 'lucide-react';
 import { useDialog } from './DialogProvider';
+import {
+  buildTitoloCorpoConsiglio,
+  buildWhatsAppUrl,
+  componiMessaggioWhatsApp,
+  normalizzaTelefonoWhatsApp,
+} from '../utils/whatsapp';
 
 interface Props {
   convConsigli: ConvocazioneConsiglio[];
   verbConsigli: VerbaleConsiglio[];
   soci: Socio[];
+  cariche: CaricaAssociativa[];
   protocolliEsistenti: string[];
 }
 
@@ -25,12 +38,15 @@ export default function ModuloConsiglioDirettivo({
   convConsigli,
   verbConsigli,
   soci,
+  cariche,
   protocolliEsistenti,
 }: Props) {
   const { conferma, notifica } = useDialog();
   const oggi = new Date().toISOString().split('T')[0];
   const anno = new Date().getFullYear();
 
+  const [ricerca, setRicerca] = useState('');
+  const [filtroAnno, setFiltroAnno] = useState<string>('tutti');
   const [scheda, setScheda] = useState<'convocazioni' | 'verbali'>('convocazioni');
   const [verbaleSelezionatoId, setVerbaleSelezionatoId] = useState('');
   const [modaleVerbaleAperto, setModaleVerbaleAperto] = useState(false);
@@ -38,6 +54,10 @@ export default function ModuloConsiglioDirettivo({
   const [convInModifica, setConvInModifica] = useState<ConvocazioneConsiglio | null>(null);
   const [verbInModifica, setVerbInModifica] = useState<VerbaleConsiglio | null>(null);
   const [deliberaInModifica, setDeliberaInModifica] = useState<DeliberaVerbale | null>(null);
+  const [convWhatsApp, setConvWhatsApp] = useState<ConvocazioneConsiglio | null>(null);
+  const [waTitolo, setWaTitolo] = useState('');
+  const [waCorpo, setWaCorpo] = useState('');
+  const [waApertiIds, setWaApertiIds] = useState<string[]>([]);
 
   // Stato form Convocazione Consiglio
   const [protocolloConv, setProtocolloConv] = useState('');
@@ -62,6 +82,7 @@ export default function ModuloConsiglioDirettivo({
   const [discussione, setDiscussione] = useState('');
 
   // Form nuova delibera
+  const [protocolloDelibera, setProtocolloDelibera] = useState('');
   const [oggettoDelibera, setOggettoDelibera] = useState('');
   const [testoDelibera, setTestoDelibera] = useState('');
   const [esitoDelibera, setEsitoDelibera] = useState<DeliberaVerbale['esito']>('approvata');
@@ -69,25 +90,130 @@ export default function ModuloConsiglioDirettivo({
   const [votiContrari, setVotiContrari] = useState(0);
   const [astenuti, setAstenuti] = useState(0);
 
+  const anniDisponibili = useMemo(() => {
+    const s = new Set<string>([String(anno)]);
+    for (const c of convConsigli) {
+      const a = parseProtocollo(c.protocollo).anno || c.dataSeduta?.slice(0, 4);
+      if (a) s.add(a);
+    }
+    for (const v of verbConsigli) {
+      const a = parseProtocollo(v.protocollo).anno || v.dataSeduta?.slice(0, 4);
+      if (a) s.add(a);
+    }
+    return Array.from(s).sort((a, b) => b.localeCompare(a));
+  }, [convConsigli, verbConsigli, anno]);
+
   const convocazioniOrdinate = useMemo(() => {
-    return [...convConsigli].sort((a, b) => b.dataSeduta.localeCompare(a.dataSeduta));
-  }, [convConsigli]);
+    return [...convConsigli]
+      .filter((c) =>
+        matchRicercaProtocollo({
+          protocollo: c.protocollo,
+          data: c.dataInvio || c.dataSeduta,
+          acronimoFallback: 'CD',
+          filtroAnno,
+          query: ricerca,
+          altriCampi: [c.tipoSeduta, c.ordineDelGiorno, c.luogo, c.note],
+        })
+      )
+      .sort((a, b) => b.dataSeduta.localeCompare(a.dataSeduta));
+  }, [convConsigli, filtroAnno, ricerca]);
 
   const verbaliOrdinati = useMemo(() => {
-    return [...verbConsigli].sort((a, b) => b.dataSeduta.localeCompare(a.dataSeduta));
-  }, [verbConsigli]);
+    return [...verbConsigli]
+      .filter((v) => {
+        const matchVerb = matchRicercaProtocollo({
+          protocollo: v.protocollo,
+          data: v.dataSeduta,
+          acronimoFallback: 'CD',
+          filtroAnno,
+          query: ricerca,
+          altriCampi: [
+            v.numeroVerbale,
+            v.ordineDelGiorno,
+            v.luogo,
+            ...(v.delibere || []).flatMap((d) => [d.protocollo, d.numero, d.oggetto]),
+          ],
+        });
+        if (matchVerb) return true;
+        return (v.delibere || []).some((d) =>
+          matchRicercaProtocollo({
+            protocollo: d.protocollo,
+            data: v.dataSeduta,
+            acronimoFallback: 'CD',
+            filtroAnno,
+            query: ricerca,
+            altriCampi: [d.numero, d.oggetto, d.testoDelibera],
+          })
+        );
+      })
+      .sort((a, b) => b.dataSeduta.localeCompare(a.dataSeduta));
+  }, [verbConsigli, filtroAnno, ricerca]);
 
   const verbaleAttivo = useMemo(() => {
     if (verbaleSelezionatoId) {
-      const trovato = verbConsigli.find((v) => v.id === verbaleSelezionatoId);
+      const trovato = verbaliOrdinati.find((v) => v.id === verbaleSelezionatoId);
       if (trovato) return trovato;
     }
     return verbaliOrdinati[0] || null;
-  }, [verbaleSelezionatoId, verbConsigli, verbaliOrdinati]);
+  }, [verbaleSelezionatoId, verbaliOrdinati]);
+
+  const destinatariConsiglioWa = useMemo(() => {
+    const ruoliPerSocio = new Map<string, string[]>();
+    for (const c of cariche) {
+      if (!c.attiva || c.ruolo === 'Altro') continue;
+      const lista = ruoliPerSocio.get(c.socioId) || [];
+      if (!lista.includes(c.ruolo)) lista.push(c.ruolo);
+      ruoliPerSocio.set(c.socioId, lista);
+    }
+
+    const risultato: { socio: Socio; ruoli: string[]; telNorm: string }[] = [];
+    for (const [idSocio, ruoli] of ruoliPerSocio.entries()) {
+      const s = soci.find((item) => item.id === idSocio);
+      if (!s || s.stato === 'cessato' || s.stato === 'sospeso') continue;
+      risultato.push({
+        socio: s,
+        ruoli,
+        telNorm: normalizzaTelefonoWhatsApp(s.telefono),
+      });
+    }
+
+    return risultato.sort((a, b) =>
+      `${a.socio.cognome} ${a.socio.nome}`.localeCompare(`${b.socio.cognome} ${b.socio.nome}`)
+    );
+  }, [cariche, soci]);
+
+  const messaggioFinaleWa = useMemo(
+    () => componiMessaggioWhatsApp(waTitolo, waCorpo),
+    [waTitolo, waCorpo]
+  );
+
+  const apriModaleWhatsApp = (c: ConvocazioneConsiglio) => {
+    const base = buildTitoloCorpoConsiglio(c);
+    setConvWhatsApp(c);
+    setWaTitolo(base.titolo);
+    setWaCorpo(base.corpo);
+    setWaApertiIds([]);
+  };
+
+  const ripristinaTestoWa = () => {
+    if (!convWhatsApp) return;
+    const base = buildTitoloCorpoConsiglio(convWhatsApp);
+    setWaTitolo(base.titolo);
+    setWaCorpo(base.corpo);
+  };
+
+  const copiaMessaggioWa = async () => {
+    try {
+      await navigator.clipboard.writeText(messaggioFinaleWa);
+      notifica('Messaggio convocazione copiato negli appunti.', 'success');
+    } catch {
+      notifica('Copia automatica non disponibile sul browser.', 'error');
+    }
+  };
 
   const apriNuovaConvocazione = () => {
     setConvInModifica(null);
-    setProtocolloConv(generaNumeroProtocollo(dataInvioConv, protocolliEsistenti));
+    setProtocolloConv(generaNumeroProtocollo(oggi, protocolliEsistenti, 'CD'));
     setDataInvioConv(oggi);
     setDataSedutaConv(oggi);
     setOraSedutaConv('18:00');
@@ -115,7 +241,7 @@ export default function ModuloConsiglioDirettivo({
     e.preventDefault();
     if (!odgConv.trim()) return;
 
-    const prot = protocolloConv.trim() || generaNumeroProtocollo(dataInvioConv, protocolliEsistenti);
+    const prot = protocolloConv.trim() || generaNumeroProtocollo(dataInvioConv, protocolliEsistenti, 'CD');
     const payload = {
       protocollo: prot,
       dataInvio: dataInvioConv,
@@ -156,6 +282,9 @@ export default function ModuloConsiglioDirettivo({
       if (convInModifica?.id === c.id) {
         setConvInModifica(null);
         setModaleConvAperto(false);
+      }
+      if (convWhatsApp?.id === c.id) {
+        setConvWhatsApp(null);
       }
       notifica('Convocazione eliminata dal database.', 'success');
     } catch (err: any) {
@@ -203,11 +332,12 @@ export default function ModuloConsiglioDirettivo({
 
   const apriNuovoVerbale = (conv?: ConvocazioneConsiglio) => {
     setVerbInModifica(null);
-    const annoSed = (conv?.dataSeduta || dataSeduta).slice(0, 4) || String(anno);
+    const dataTarget = conv?.dataSeduta || oggi;
+    const annoSed = dataTarget.slice(0, 4) || String(anno);
     const progressivo = String(verbConsigli.length + 1).padStart(2, '0');
-    setProtocolloVerb(generaNumeroProtocollo(conv?.dataSeduta || dataSeduta, protocolliEsistenti));
+    setProtocolloVerb(generaNumeroProtocollo(dataTarget, protocolliEsistenti, 'CD'));
     setNumeroVerbale(`Verbale CD n. ${progressivo}/${annoSed}`);
-    setDataSeduta(conv?.dataSeduta || oggi);
+    setDataSeduta(dataTarget);
     setOraInizio(conv?.oraSeduta || '18:00');
     setOraFine('19:30');
     setLuogo(conv?.luogo || 'Sede Sociale');
@@ -237,7 +367,7 @@ export default function ModuloConsiglioDirettivo({
     e.preventDefault();
     if (!ordineDelGiorno.trim()) return;
 
-    const prot = protocolloVerb.trim() || generaNumeroProtocollo(dataSeduta, protocolliEsistenti);
+    const prot = protocolloVerb.trim() || generaNumeroProtocollo(dataSeduta, protocolliEsistenti, 'CD');
     const assentiCalcolati = soci
       .filter((s) => s.isVolontario || s.qualifica === 'fondatore')
       .map((s) => s.id)
@@ -279,6 +409,7 @@ export default function ModuloConsiglioDirettivo({
 
   const resetFormDelibera = () => {
     setDeliberaInModifica(null);
+    setProtocolloDelibera('');
     setOggettoDelibera('');
     setTestoDelibera('');
     setEsitoDelibera('approvata');
@@ -289,6 +420,7 @@ export default function ModuloConsiglioDirettivo({
 
   const apriModificaDelibera = (d: DeliberaVerbale) => {
     setDeliberaInModifica(d);
+    setProtocolloDelibera(d.protocollo || '');
     setOggettoDelibera(d.oggetto);
     setTestoDelibera(d.testoDelibera);
     setEsitoDelibera(d.esito);
@@ -302,11 +434,20 @@ export default function ModuloConsiglioDirettivo({
     if (!verbaleAttivo || !oggettoDelibera.trim() || !testoDelibera.trim()) return;
 
     try {
+      const protDel =
+        protocolloDelibera.trim() ||
+        generaNumeroProtocollo(
+          verbaleAttivo.dataSeduta,
+          [...protocolliEsistenti, ...(verbaleAttivo.delibere || []).map((d) => d.protocollo || '')],
+          'CD'
+        );
+
       if (deliberaInModifica) {
         const aggiornate = (verbaleAttivo.delibere || []).map((d) =>
           d.id === deliberaInModifica.id
             ? {
                 ...d,
+                protocollo: protDel,
                 oggetto: oggettoDelibera.trim(),
                 testoDelibera: testoDelibera.trim(),
                 esito: esitoDelibera,
@@ -317,12 +458,13 @@ export default function ModuloConsiglioDirettivo({
             : d
         );
         await updateDoc(doc(db, 'verb_consigli', verbaleAttivo.id), { delibere: aggiornate });
-        notifica('Delibera aggiornata.', 'success');
+        notifica(`Delibera ${protDel} aggiornata.`, 'success');
       } else {
         const annoDel = verbaleAttivo.dataSeduta.slice(0, 4) || String(anno);
         const numeroDel = `Delibera n. ${(verbaleAttivo.delibere?.length || 0) + 1}/${annoDel}`;
         const nuovaDelibera: DeliberaVerbale = {
           id: `${Date.now()}`,
+          protocollo: protDel,
           numero: numeroDel,
           oggetto: oggettoDelibera.trim(),
           testoDelibera: testoDelibera.trim(),
@@ -334,7 +476,7 @@ export default function ModuloConsiglioDirettivo({
 
         const aggiornate = [...(verbaleAttivo.delibere || []), nuovaDelibera];
         await updateDoc(doc(db, 'verb_consigli', verbaleAttivo.id), { delibere: aggiornate });
-        notifica('Delibera aggiunta.', 'success');
+        notifica(`Delibera aggiunta e protocollata (${protDel}).`, 'success');
       }
 
       resetFormDelibera();
@@ -402,7 +544,7 @@ export default function ModuloConsiglioDirettivo({
       .map(
         (d) => `
         <div class="delibera">
-          <div class="del-title">${d.numero} — ${d.oggetto} (${d.esito.toUpperCase()})</div>
+          <div class="del-title">${d.protocollo ? `[${d.protocollo}] ` : ''}${d.numero} — ${d.oggetto} (${d.esito.toUpperCase()})</div>
           <p>${d.testoDelibera}</p>
           <div class="votes">Voti: Favorevoli ${d.votiFavorevoli} · Contrari ${d.votiContrari} · Astenuti ${d.astenuti}</div>
         </div>
@@ -505,6 +647,32 @@ export default function ModuloConsiglioDirettivo({
         </div>
       </div>
 
+      {/* BARRA RICERCA E FILTRO PROTOCOLLO CONSIGLIO */}
+      <div className="bg-white p-3.5 rounded-xl border border-slate-200 flex flex-col sm:flex-row gap-2.5">
+        <div className="relative flex-1">
+          <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
+          <input
+            type="text"
+            placeholder="Cerca protocollo P.2026_CD_0001, anno, CD, progressivo, ODG o delibera..."
+            value={ricerca}
+            onChange={(e) => setRicerca(e.target.value)}
+            className="w-full pl-9 pr-3 py-2 border border-slate-300 rounded-lg text-sm"
+          />
+        </div>
+        <select
+          value={filtroAnno}
+          onChange={(e) => setFiltroAnno(e.target.value)}
+          className="px-3 py-2 border border-slate-300 rounded-lg text-sm bg-white"
+        >
+          <option value="tutti">Tutti gli anni</option>
+          {anniDisponibili.map((a) => (
+            <option key={a} value={a}>
+              Anno {a}
+            </option>
+          ))}
+        </select>
+      </div>
+
       {/* SCHEDA CONVOCAZIONI CONSIGLIO */}
       {scheda === 'convocazioni' && (
         <div className="space-y-3">
@@ -528,7 +696,15 @@ export default function ModuloConsiglioDirettivo({
                     <div className="text-xs text-slate-500 mt-0.5">Luogo: {c.luogo} · Invio: {c.dataInvio}</div>
                   </div>
 
-                  <div className="flex items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => apriModaleWhatsApp(c)}
+                      className="inline-flex items-center gap-1 px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-semibold"
+                      title="Invia convocazione via WhatsApp"
+                    >
+                      <MessageCircle className="w-3.5 h-3.5" /> WhatsApp
+                    </button>
                     <button
                       type="button"
                       onClick={() => apriNuovoVerbale(c)}
@@ -669,8 +845,13 @@ export default function ModuloConsiglioDirettivo({
                   {(verbaleAttivo.delibere || []).map((d) => (
                     <div key={d.id} className="p-3.5 rounded-lg border border-slate-200 bg-slate-50 space-y-1.5">
                       <div className="flex items-center justify-between gap-2">
-                        <div className="font-bold text-sm text-slate-900">
-                          {d.numero} — {d.oggetto}
+                        <div className="font-bold text-sm text-slate-900 flex flex-wrap items-center gap-2">
+                          {d.protocollo && (
+                            <span className="font-mono text-[11px] font-bold px-2 py-0.5 rounded bg-white border border-slate-200 text-slate-700">
+                              {d.protocollo}
+                            </span>
+                          )}
+                          <span>{d.numero} — {d.oggetto}</span>
                         </div>
                         <div className="flex items-center gap-2">
                           <span className="text-[11px] font-bold uppercase px-2 py-0.5 rounded bg-emerald-100 text-emerald-800">
@@ -704,7 +885,7 @@ export default function ModuloConsiglioDirettivo({
                   <form onSubmit={salvaDelibera} className="p-3.5 rounded-xl border border-slate-200 bg-white space-y-3 text-sm">
                     <div className="flex items-center justify-between">
                       <div className="text-xs font-bold uppercase text-slate-600">
-                        {deliberaInModifica ? `Modifica ${deliberaInModifica.numero}` : '+ Aggiungi Delibera'}
+                        {deliberaInModifica ? `Modifica ${deliberaInModifica.numero}` : '+ Aggiungi Delibera (protocollata CD)'}
                       </div>
                       {deliberaInModifica && (
                         <button
@@ -716,7 +897,15 @@ export default function ModuloConsiglioDirettivo({
                         </button>
                       )}
                     </div>
-                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                    <div className="grid grid-cols-1 sm:grid-cols-4 gap-2.5">
+                      <input
+                        type="text"
+                        placeholder="Auto (P.XXXX_CD_NNNN)"
+                        value={protocolloDelibera}
+                        onChange={(e) => setProtocolloDelibera(e.target.value)}
+                        className="px-3 py-1.5 border border-slate-300 rounded-lg font-mono text-xs"
+                        title="Protocollo delibera (lascia vuoto per auto-numerazione CD)"
+                      />
                       <input
                         type="text"
                         required
@@ -932,6 +1121,177 @@ export default function ModuloConsiglioDirettivo({
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+      {/* MODALE INVIO CONVOCAZIONE WHATSAPP CONSIGLIO */}
+      {convWhatsApp && (
+        <div
+          className="fixed inset-0 bg-black/50 flex items-center justify-center p-4 z-50"
+          onClick={() => setConvWhatsApp(null)}
+        >
+          <div
+            className="bg-white rounded-xl max-w-2xl w-full max-h-[92vh] overflow-y-auto p-6 shadow-xl space-y-4"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between border-b border-slate-200 pb-2">
+              <div className="flex items-center gap-2">
+                <MessageCircle className="w-5 h-5 text-emerald-600" />
+                <h3 className="font-bold text-base text-slate-900">
+                  Convocazione WhatsApp Consiglio — {convWhatsApp.protocollo}
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setConvWhatsApp(null)}
+                className="text-slate-400 hover:text-slate-700"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="p-3 rounded-lg bg-blue-50 border border-blue-200 text-xs text-blue-950 flex flex-wrap items-center justify-between gap-2">
+              <span>
+                Destinatari selezionati automaticamente: <strong>soli membri attivi del Consiglio Direttivo</strong> ({destinatariConsiglioWa.length}).
+              </span>
+              <span className="font-mono text-[11px]">
+                {convWhatsApp.dataSeduta} · {convWhatsApp.oraSeduta} · {convWhatsApp.luogo}
+              </span>
+            </div>
+
+            <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 space-y-2.5 text-sm">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-bold uppercase text-slate-700">
+                  Personalizza Titolo e Corpo Messaggio
+                </span>
+                <button
+                  type="button"
+                  onClick={ripristinaTestoWa}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-semibold text-slate-600 hover:text-slate-900 bg-white border border-slate-300 rounded-lg"
+                >
+                  <RotateCcw className="w-3.5 h-3.5" /> Ripristina predefinito
+                </button>
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-slate-600 mb-1">
+                  Titolo (inviato in grassetto WhatsApp)
+                </label>
+                <input
+                  type="text"
+                  value={waTitolo}
+                  onChange={(e) => setWaTitolo(e.target.value)}
+                  className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white font-bold"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-slate-600 mb-1">
+                  Corpo del testo
+                </label>
+                <textarea
+                  rows={5}
+                  value={waCorpo}
+                  onChange={(e) => setWaCorpo(e.target.value)}
+                  className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white text-xs leading-relaxed"
+                />
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={copiaMessaggioWa}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 border border-slate-300 bg-white hover:bg-slate-100 text-slate-700 rounded-lg text-xs font-semibold"
+                >
+                  <Copy className="w-3.5 h-3.5" /> Copia testo
+                </button>
+                <a
+                  href={buildWhatsAppUrl('', messaggioFinaleWa)}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1.5 px-3.5 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-semibold"
+                >
+                  <MessageCircle className="w-3.5 h-3.5" /> Apri WhatsApp (scegli chat)
+                </a>
+              </div>
+            </div>
+
+            <div className="space-y-2">
+              <div className="text-xs font-bold uppercase text-slate-600">
+                Membri del Consiglio Direttivo ({destinatariConsiglioWa.length})
+              </div>
+              {destinatariConsiglioWa.length === 0 ? (
+                <div className="p-4 rounded-lg border border-amber-200 bg-amber-50 text-center text-xs text-amber-900">
+                  Nessun membro attivo del Consiglio Direttivo trovato. Assegna le cariche (Presidente, Vice-Presidente, Segretario, Tesoriere, Consigliere Direttivo) nella sezione Cariche.
+                </div>
+              ) : (
+                <div className="max-h-56 overflow-y-auto border border-slate-200 rounded-xl divide-y divide-slate-100">
+                  {destinatariConsiglioWa.map(({ socio, ruoli, telNorm }) => {
+                    const aperto = waApertiIds.includes(socio.id);
+                    return (
+                      <div
+                        key={socio.id}
+                        className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 text-xs hover:bg-slate-50"
+                      >
+                        <div>
+                          <span className="font-bold text-slate-900">
+                            {socio.cognome} {socio.nome}
+                          </span>{' '}
+                          <span className="px-1.5 py-0.5 rounded bg-blue-50 text-blue-900 border border-blue-200 text-[10px] font-bold">
+                            {ruoli.join(', ')}
+                          </span>
+                          <div className="text-[11px] font-mono text-slate-500 mt-0.5">
+                            {telNorm ? `+${telNorm}` : 'Telefono mancante'}
+                          </div>
+                        </div>
+
+                        {telNorm ? (
+                          <a
+                            href={buildWhatsAppUrl(telNorm, messaggioFinaleWa)}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            onClick={() =>
+                              setWaApertiIds((prev) =>
+                                prev.includes(socio.id) ? prev : [...prev, socio.id]
+                              )
+                            }
+                            className={`inline-flex items-center gap-1 px-3 py-1.5 rounded-lg font-semibold transition ${
+                              aperto
+                                ? 'bg-emerald-50 text-emerald-800 border border-emerald-200'
+                                : 'bg-emerald-600 hover:bg-emerald-700 text-white'
+                            }`}
+                          >
+                            {aperto ? (
+                              <>
+                                <Check className="w-3.5 h-3.5" /> Aperto
+                              </>
+                            ) : (
+                              <>
+                                <MessageCircle className="w-3.5 h-3.5" /> Invia WhatsApp
+                              </>
+                            )}
+                          </a>
+                        ) : (
+                          <span className="text-[11px] text-amber-700 font-semibold">
+                            Numero assente
+                          </span>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+
+            <div className="flex justify-end pt-1">
+              <button
+                type="button"
+                onClick={() => setConvWhatsApp(null)}
+                className="px-4 py-2 border border-slate-300 rounded-lg text-xs font-semibold text-slate-700 hover:bg-slate-50"
+              >
+                Chiudi
+              </button>
+            </div>
           </div>
         </div>
       )}

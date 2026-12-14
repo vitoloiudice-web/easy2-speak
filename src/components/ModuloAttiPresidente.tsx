@@ -2,11 +2,17 @@ import React, { useState, useMemo } from 'react';
 import { collection, addDoc, updateDoc, deleteDoc, doc } from 'firebase/firestore';
 import { db } from '../firebase';
 import { BRAND } from '../branding';
-import { generaNumeroProtocollo, formatEuro } from '../utils/protocollo';
+import {
+  generaNumeroProtocollo,
+  formatEuro,
+  matchRicercaProtocollo,
+  parseProtocollo,
+} from '../utils/protocollo';
 import {
   type AttoPresidente,
   type CategoriaAttoPresidente,
-  type DirezioneProgettoFormativo
+  type DirezioneProgettoFormativo,
+  type OrganoEmittenteProtocollo
 } from '../types';
 import {
   Briefcase, Plus, Printer, Trash2, Search, Wallet, X, Edit2
@@ -38,11 +44,14 @@ export default function ModuloAttiPresidente({ atti, protocolliEsistenti }: Prop
   const oggi = new Date().toISOString().split('T')[0];
 
   const [filtroCategoria, setFiltroCategoria] = useState<'tutte' | CategoriaAttoPresidente>('tutte');
+  const [filtroAnno, setFiltroAnno] = useState<string>('tutti');
+  const [filtroAcronimo, setFiltroAcronimo] = useState<'tutti' | OrganoEmittenteProtocollo>('tutti');
   const [ricerca, setRicerca] = useState('');
   const [modaleAperto, setModaleAperto] = useState(false);
   const [attoInModifica, setAttoInModifica] = useState<AttoPresidente | null>(null);
 
   // Form nuovo atto
+  const [organoEmittente, setOrganoEmittente] = useState<OrganoEmittenteProtocollo>('PR');
   const [protocollo, setProtocollo] = useState('');
   const [categoria, setCategoria] = useState<CategoriaAttoPresidente>('lettera_intenti_proposta');
   const [dataAtto, setDataAtto] = useState(oggi);
@@ -56,28 +65,40 @@ export default function ModuloAttiPresidente({ atti, protocolliEsistenti }: Prop
   const [stato, setStato] = useState<AttoPresidente['stato']>('emesso');
   const [registraInPrimaNota, setRegistraInPrimaNota] = useState(false);
 
+  const anniDisponibili = useMemo(() => {
+    const s = new Set<string>([oggi.slice(0, 4)]);
+    for (const a of atti) {
+      const yr = parseProtocollo(a.protocollo).anno || a.dataAtto?.slice(0, 4);
+      if (yr) s.add(yr);
+    }
+    return Array.from(s).sort((a, b) => b.localeCompare(a));
+  }, [atti, oggi]);
+
   const attiFiltrati = useMemo(() => {
-    const q = ricerca.trim().toLowerCase();
     return [...atti]
       .filter((a) => {
         if (filtroCategoria !== 'tutte' && a.categoria !== filtroCategoria) return false;
-        if (!q) return true;
-        return (
-          a.protocollo.toLowerCase().includes(q) ||
-          a.titolo.toLowerCase().includes(q) ||
-          a.controparte.toLowerCase().includes(q) ||
-          (a.cfPivaControparte && a.cfPivaControparte.toLowerCase().includes(q))
-        );
+        const acr = a.organoEmittente || parseProtocollo(a.protocollo).acronimo || 'PR';
+        return matchRicercaProtocollo({
+          protocollo: a.protocollo,
+          data: a.dataAtto,
+          acronimoFallback: acr,
+          filtroAnno,
+          filtroAcronimo,
+          query: ricerca,
+          altriCampi: [a.titolo, a.controparte, a.cfPivaControparte, a.dettagli],
+        });
       })
       .sort((a, b) => b.dataAtto.localeCompare(a.dataAtto));
-  }, [atti, filtroCategoria, ricerca]);
+  }, [atti, filtroCategoria, filtroAnno, filtroAcronimo, ricerca]);
 
   const apriNuovoAtto = (catPredefinita?: CategoriaAttoPresidente) => {
     setAttoInModifica(null);
     const cat = catPredefinita || (filtroCategoria !== 'tutte' ? filtroCategoria : 'lettera_intenti_proposta');
-    setProtocollo(generaNumeroProtocollo(dataAtto, protocolliEsistenti));
-    setCategoria(cat);
+    setOrganoEmittente('PR');
     setDataAtto(oggi);
+    setProtocollo(generaNumeroProtocollo(oggi, protocolliEsistenti, 'PR'));
+    setCategoria(cat);
     setTitolo('');
     setControparte('');
     setCfPivaControparte('');
@@ -90,8 +111,19 @@ export default function ModuloAttiPresidente({ atti, protocolliEsistenti }: Prop
     setModaleAperto(true);
   };
 
+  const handleCambioOrganoNuovo = (nuovoOrgano: OrganoEmittenteProtocollo) => {
+    setOrganoEmittente(nuovoOrgano);
+    if (!attoInModifica) {
+      setProtocollo(generaNumeroProtocollo(dataAtto, protocolliEsistenti, nuovoOrgano));
+    }
+  };
+
   const apriModificaAtto = (a: AttoPresidente) => {
+    const acrParsed = parseProtocollo(a.protocollo).acronimo;
+    const org: OrganoEmittenteProtocollo =
+      a.organoEmittente || (acrParsed === 'TE' ? 'TE' : 'PR');
     setAttoInModifica(a);
+    setOrganoEmittente(org);
     setProtocollo(a.protocollo);
     setCategoria(a.categoria);
     setDataAtto(a.dataAtto);
@@ -111,10 +143,12 @@ export default function ModuloAttiPresidente({ atti, protocolliEsistenti }: Prop
     e.preventDefault();
     if (!titolo.trim() || !controparte.trim()) return;
 
-    const prot = protocollo.trim() || generaNumeroProtocollo(dataAtto, protocolliEsistenti);
+    const prot =
+      protocollo.trim() || generaNumeroProtocollo(dataAtto, protocolliEsistenti, organoEmittente);
     const importoNum = importoEur !== '' ? Number(importoEur) : undefined;
     const payload = {
       protocollo: prot,
+      organoEmittente,
       categoria,
       dataAtto,
       titolo: titolo.trim(),
@@ -132,9 +166,10 @@ export default function ModuloAttiPresidente({ atti, protocolliEsistenti }: Prop
         await updateDoc(doc(db, 'atti_presidente', attoInModifica.id), payload);
         notifica('Atto aggiornato.', 'success');
       } else {
-        await addDoc(collection(db, 'atti_presidente'), payload);
+        const attoRef = await addDoc(collection(db, 'atti_presidente'), payload);
 
         // Se è un mandato di pagamento con importo > 0 e l'utente ha spuntato la registrazione in Prima Nota
+        // mantiene il collegamento al protocollo d'origine senza generare un secondo protocollo
         if (
           categoria === 'mandato_pagamento' &&
           registraInPrimaNota &&
@@ -142,14 +177,18 @@ export default function ModuloAttiPresidente({ atti, protocolliEsistenti }: Prop
           importoNum > 0
         ) {
           await addDoc(collection(db, 'primanota'), {
+            protocollo: prot,
+            organoEmittente,
             data: dataAtto,
             tipo: 'uscita',
+            canale: 'banca',
             importo: importoNum,
-            conto: 'banca',
-            categoriaRunts: 'Uscite da attività di interesse generale (Art. 5 CTS)',
+            categoriaRunts: 'A.2',
             descrizione: `Mandato ${prot} — ${titolo.trim()} (${controparte.trim()})`,
             socioId: null,
-            ricevutaEmessa: false,
+            numeroRicevuta: prot,
+            allegati: [],
+            attoPresidenteId: attoRef.id,
           });
         }
         notifica('Atto salvato.', 'success');
@@ -262,30 +301,55 @@ export default function ModuloAttiPresidente({ atti, protocolliEsistenti }: Prop
           </button>
         </div>
 
-        <div className="flex flex-col md:flex-row gap-3 pt-1">
+        <div className="flex flex-col lg:flex-row gap-2.5 pt-1">
           <div className="relative flex-1">
             <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
             <input
               type="text"
-              placeholder="Cerca per protocollo, titolo, controparte o C.F./P.IVA..."
+              placeholder="Cerca P.2026_PR_0001, anno, PR/TE, progressivo, titolo, controparte..."
               value={ricerca}
               onChange={(e) => setRicerca(e.target.value)}
               className="w-full pl-9 pr-3 py-2 border border-slate-300 rounded-lg text-sm"
             />
           </div>
 
-          <select
-            value={filtroCategoria}
-            onChange={(e) => setFiltroCategoria(e.target.value as any)}
-            className="px-3 py-2 border border-slate-300 rounded-lg text-sm bg-white"
-          >
-            <option value="tutte">Tutte le tipologie ({atti.length})</option>
-            {CATEGORIE_ATTI.map((c) => (
-              <option key={c.id} value={c.id}>
-                {c.label}
-              </option>
-            ))}
-          </select>
+          <div className="flex flex-wrap gap-2">
+            <select
+              value={filtroAnno}
+              onChange={(e) => setFiltroAnno(e.target.value)}
+              className="px-3 py-2 border border-slate-300 rounded-lg text-sm bg-white"
+            >
+              <option value="tutti">Tutti gli anni</option>
+              {anniDisponibili.map((y) => (
+                <option key={y} value={y}>
+                  Anno {y}
+                </option>
+              ))}
+            </select>
+
+            <select
+              value={filtroAcronimo}
+              onChange={(e) => setFiltroAcronimo(e.target.value as any)}
+              className="px-3 py-2 border border-slate-300 rounded-lg text-sm bg-white"
+            >
+              <option value="tutti">PR + TE</option>
+              <option value="PR">Solo PR (Presidente)</option>
+              <option value="TE">Solo TE (Tesoreria)</option>
+            </select>
+
+            <select
+              value={filtroCategoria}
+              onChange={(e) => setFiltroCategoria(e.target.value as any)}
+              className="px-3 py-2 border border-slate-300 rounded-lg text-sm bg-white"
+            >
+              <option value="tutte">Tutte le tipologie ({atti.length})</option>
+              {CATEGORIE_ATTI.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.label}
+                </option>
+              ))}
+            </select>
+          </div>
         </div>
       </div>
 
@@ -387,7 +451,18 @@ export default function ModuloAttiPresidente({ atti, protocolliEsistenti }: Prop
             </div>
 
             <form onSubmit={salvaAtto} className="space-y-3 text-sm">
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
+                <div>
+                  <label className="block text-xs font-bold text-slate-600 mb-1">Emanato da *</label>
+                  <select
+                    value={organoEmittente}
+                    onChange={(e) => handleCambioOrganoNuovo(e.target.value as OrganoEmittenteProtocollo)}
+                    className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white text-xs font-semibold"
+                  >
+                    <option value="PR">PR — Presidente</option>
+                    <option value="TE">TE — Tesoreria</option>
+                  </select>
+                </div>
                 <div>
                   <label className="block text-xs font-bold text-slate-600 mb-1">Protocollo *</label>
                   <input type="text" required value={protocollo} onChange={(e) => setProtocollo(e.target.value)} className="w-full px-3 py-2 border border-slate-300 rounded-lg font-mono text-xs" />

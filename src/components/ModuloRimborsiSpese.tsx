@@ -2,7 +2,12 @@ import { useState, useMemo } from 'react';
 import { collection, addDoc, updateDoc, deleteDoc, doc } from 'firebase/firestore';
 import { db } from '../firebase';
 import { BRAND } from '../branding';
-import { generaNumeroProtocollo, formatEuro } from '../utils/protocollo';
+import {
+  generaNumeroProtocollo,
+  formatEuro,
+  matchRicercaProtocollo,
+  parseProtocollo,
+} from '../utils/protocollo';
 import {
   ACCEPT_ATTRIBUTO_INPUT,
   validaFileGiustificativo,
@@ -19,11 +24,12 @@ import {
   type TipologiaSpesaRimborso,
   type StatoRichiestaRimborso,
   type AllegatoDocumento,
+  type OrganoEmittenteProtocollo,
 } from '../types';
 import { useDialog } from './DialogProvider';
 import {
   ReceiptText, Plus, Printer, Trash2, CheckCircle2, Paperclip,
-  Upload, AlertTriangle, X, ExternalLink, FileCheck2, Edit2
+  Upload, AlertTriangle, X, ExternalLink, FileCheck2, Edit2, Search
 } from 'lucide-react';
 
 interface Props {
@@ -60,11 +66,15 @@ export default function ModuloRimborsiSpese({
   const oggi = new Date().toISOString().split('T')[0];
 
   const [filtroStato, setFiltroStato] = useState<'tutti' | StatoRichiestaRimborso>('tutti');
+  const [filtroAnno, setFiltroAnno] = useState<string>('tutti');
+  const [filtroAcronimo, setFiltroAcronimo] = useState<'tutti' | OrganoEmittenteProtocollo>('tutti');
+  const [ricerca, setRicerca] = useState('');
   const [modaleAperta, setModaleAperta] = useState(false);
   const [salvataggioInCorso, setSalvataggioInCorso] = useState(false);
   const [richiestaInModifica, setRichiestaInModifica] = useState<RichiestaRimborsoSpese | null>(null);
 
   // Stato form richiesta rimborso
+  const [organoEmittente, setOrganoEmittente] = useState<OrganoEmittenteProtocollo>('TE');
   const [protocollo, setProtocollo] = useState('');
   const [socioId, setSocioId] = useState('');
   const [qualificaRichiedente, setQualificaRichiedente] =
@@ -102,7 +112,8 @@ export default function ModuloRimborsiSpese({
 
   const apriNuovaRichiesta = () => {
     setRichiestaInModifica(null);
-    setProtocollo(generaNumeroProtocollo(oggi, protocolliEsistenti));
+    setOrganoEmittente('TE');
+    setProtocollo(generaNumeroProtocollo(oggi, protocolliEsistenti, 'TE'));
     setSocioId('');
     setQualificaRichiedente('volontario');
     setDataRichiesta(oggi);
@@ -130,8 +141,19 @@ export default function ModuloRimborsiSpese({
     setModaleAperta(true);
   };
 
+  const handleCambioOrganoNuovo = (nuovoOrgano: OrganoEmittenteProtocollo) => {
+    setOrganoEmittente(nuovoOrgano);
+    if (!richiestaInModifica) {
+      setProtocollo(generaNumeroProtocollo(dataRichiesta, protocolliEsistenti, nuovoOrgano));
+    }
+  };
+
   const apriModificaRichiesta = (r: RichiestaRimborsoSpese) => {
+    const acrParsed = parseProtocollo(r.protocollo).acronimo;
+    const org: OrganoEmittenteProtocollo =
+      r.organoEmittente || (acrParsed === 'PR' ? 'PR' : 'TE');
     setRichiestaInModifica(r);
+    setOrganoEmittente(org);
     setProtocollo(r.protocollo);
     setSocioId(r.socioId);
     setQualificaRichiedente(r.qualificaRichiedente);
@@ -311,9 +333,12 @@ export default function ModuloRimborsiSpese({
           : [];
 
       const allegatiFinali = [...allegatiEsistenti, ...allegatiCaricati];
-      const prot = protocollo.trim() || generaNumeroProtocollo(dataRichiesta, protocolliEsistenti);
+      const prot =
+        protocollo.trim() ||
+        generaNumeroProtocollo(dataRichiesta, protocolliEsistenti, organoEmittente);
       const basePayload = {
         protocollo: prot,
+        organoEmittente,
         socioId,
         qualificaRichiedente,
         dataRichiesta,
@@ -378,9 +403,14 @@ export default function ModuloRimborsiSpese({
 
     const socio = soci.find((s) => s.id === richiestaDaLiquidare.socioId);
     const nomeSocio = socio ? `${socio.cognome} ${socio.nome}` : 'Socio/Volontario';
+    const acrOrigine =
+      richiestaDaLiquidare.organoEmittente ||
+      (parseProtocollo(richiestaDaLiquidare.protocollo).acronimo === 'PR' ? 'PR' : 'TE');
 
-    // 1. Crea movimento Uscita A.5 in Prima Nota con gli allegati ereditati
+    // 1. Crea movimento Uscita A.5 in Prima Nota mantenendo il collegamento al protocollo d'origine
     const movRef = await addDoc(collection(db, 'primanota'), {
+      protocollo: richiestaDaLiquidare.protocollo,
+      organoEmittente: acrOrigine,
       data: dataLiquidazione,
       tipo: 'uscita',
       canale: canaleLiquidazione,
@@ -556,38 +586,101 @@ export default function ModuloRimborsiSpese({
     w.document.close();
   };
 
+  const anniDisponibili = useMemo(() => {
+    const s = new Set<string>([oggi.slice(0, 4)]);
+    for (const r of rimborsi) {
+      const yr = parseProtocollo(r.protocollo).anno || r.dataRichiesta?.slice(0, 4);
+      if (yr) s.add(yr);
+    }
+    return Array.from(s).sort((a, b) => b.localeCompare(a));
+  }, [rimborsi, oggi]);
+
   const rimborsiFiltrati = useMemo(() => {
     return [...rimborsi]
-      .filter((r) => (filtroStato === 'tutti' ? true : r.stato === filtroStato))
+      .filter((r) => {
+        if (filtroStato !== 'tutti' && r.stato !== filtroStato) return false;
+        const s = soci.find((item) => item.id === r.socioId);
+        const acr = r.organoEmittente || parseProtocollo(r.protocollo).acronimo || 'TE';
+        return matchRicercaProtocollo({
+          protocollo: r.protocollo,
+          data: r.dataRichiesta,
+          acronimoFallback: acr,
+          filtroAnno,
+          filtroAcronimo,
+          query: ricerca,
+          altriCampi: [
+            r.attivitaOEventoRiferimento,
+            r.deliberaAutorizzazioneRif,
+            r.note,
+            s ? `${s.cognome} ${s.nome} ${s.numeroTessera}` : '',
+          ],
+        });
+      })
       .sort((a, b) => b.dataRichiesta.localeCompare(a.dataRichiesta));
-  }, [rimborsi, filtroStato]);
+  }, [rimborsi, soci, filtroStato, filtroAnno, filtroAcronimo, ricerca]);
 
   return (
     <div className="space-y-5">
       {/* BARRA SUPERIORE */}
-      <div className="bg-white p-4 rounded-xl border border-slate-200 flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-wrap items-center gap-2">
-          <select
-            value={filtroStato}
-            onChange={(e) => setFiltroStato(e.target.value as any)}
-            className="px-3 py-2 border border-slate-300 rounded-lg text-xs font-semibold bg-white"
+      <div className="bg-white p-4 rounded-xl border border-slate-200 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-2">
+            <select
+              value={filtroStato}
+              onChange={(e) => setFiltroStato(e.target.value as any)}
+              className="px-3 py-2 border border-slate-300 rounded-lg text-xs font-semibold bg-white"
+            >
+              <option value="tutti">Tutte le richieste ({rimborsi.length})</option>
+              <option value="presentata">Presentate (da valutare)</option>
+              <option value="approvata">Approvate (da liquidare)</option>
+              <option value="liquidata">Liquidate in Prima Nota</option>
+              <option value="respinta">Respinte</option>
+            </select>
+          </div>
+
+          <button
+            type="button"
+            onClick={apriNuovaRichiesta}
+            style={{ backgroundColor: BRAND.colorePrimarioHex }}
+            className="inline-flex items-center gap-1.5 px-4 py-2 hover:opacity-95 text-white rounded-lg text-xs font-semibold"
           >
-            <option value="tutti">Tutte le richieste ({rimborsi.length})</option>
-            <option value="presentata">Presentate (da valutare)</option>
-            <option value="approvata">Approvate (da liquidare)</option>
-            <option value="liquidata">Liquidate in Prima Nota</option>
-            <option value="respinta">Respinte</option>
-          </select>
+            <Plus className="w-4 h-4" /> Nuova Richiesta Rimborso (Art. 17 CTS)
+          </button>
         </div>
 
-        <button
-          type="button"
-          onClick={apriNuovaRichiesta}
-          style={{ backgroundColor: BRAND.colorePrimarioHex }}
-          className="inline-flex items-center gap-1.5 px-4 py-2 hover:opacity-95 text-white rounded-lg text-xs font-semibold"
-        >
-          <Plus className="w-4 h-4" /> Nuova Richiesta Rimborso (Art. 17 CTS)
-        </button>
+        <div className="flex flex-col md:flex-row gap-2.5">
+          <div className="relative flex-1">
+            <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
+            <input
+              type="text"
+              placeholder="Cerca P.2026_TE_0001, anno, PR/TE, progressivo, socio, evento..."
+              value={ricerca}
+              onChange={(e) => setRicerca(e.target.value)}
+              className="w-full pl-9 pr-3 py-2 border border-slate-300 rounded-lg text-sm"
+            />
+          </div>
+          <select
+            value={filtroAnno}
+            onChange={(e) => setFiltroAnno(e.target.value)}
+            className="px-3 py-2 border border-slate-300 rounded-lg text-sm bg-white"
+          >
+            <option value="tutti">Tutti gli anni</option>
+            {anniDisponibili.map((y) => (
+              <option key={y} value={y}>
+                Anno {y}
+              </option>
+            ))}
+          </select>
+          <select
+            value={filtroAcronimo}
+            onChange={(e) => setFiltroAcronimo(e.target.value as any)}
+            className="px-3 py-2 border border-slate-300 rounded-lg text-sm bg-white"
+          >
+            <option value="tutti">TE + PR</option>
+            <option value="TE">Solo TE (Tesoreria)</option>
+            <option value="PR">Solo PR (Presidente)</option>
+          </select>
+        </div>
       </div>
 
       {/* ELENCO RICHIESTE */}
@@ -731,7 +824,18 @@ export default function ModuloRimborsiSpese({
             </div>
 
             <form onSubmit={salvaRichiesta} className="space-y-4 text-sm">
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
+                <div>
+                  <label className="block text-xs font-bold text-slate-600 mb-1">Emanato da *</label>
+                  <select
+                    value={organoEmittente}
+                    onChange={(e) => handleCambioOrganoNuovo(e.target.value as OrganoEmittenteProtocollo)}
+                    className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white text-xs font-semibold"
+                  >
+                    <option value="TE">TE — Tesoreria</option>
+                    <option value="PR">PR — Presidente</option>
+                  </select>
+                </div>
                 <div>
                   <label className="block text-xs font-bold text-slate-600 mb-1">Protocollo *</label>
                   <input

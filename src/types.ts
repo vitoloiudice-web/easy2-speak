@@ -33,9 +33,13 @@ export interface AllegatoDocumento {
 
 export type CanaleContabile = 'cassa' | 'banca';
 export type TipoMovimento = 'entrata' | 'uscita';
+export type AcronimoProtocollo = 'AS' | 'CD' | 'PR' | 'TE';
+export type OrganoEmittenteProtocollo = 'PR' | 'TE';
 
 export interface MovimentoPrimaNota {
   id: string;
+  protocollo?: string;
+  organoEmittente?: OrganoEmittenteProtocollo;
   data: string; // YYYY-MM-DD
   tipo: TipoMovimento;
   canale: CanaleContabile;
@@ -46,41 +50,211 @@ export interface MovimentoPrimaNota {
   numeroRicevuta?: string;
   allegati?: AllegatoDocumento[];
   richiestaRimborsoId?: string;
+  fatturaId?: string;
+  attoPresidenteId?: string;
 }
 
 // Voci ufficiali Rendiconto per Cassa (Modello D - D.M. 05/03/2020)
 export const VOCI_RUNTS_ENTRATE = [
-  { codice: 'A.1', sezione: 'A) Attività di interesse generale', label: 'A.1) Entrate da quote associative e apporti dei fondatori' },
-  { codice: 'A.2', sezione: 'A) Attività di interesse generale', label: 'A.2) Entrate dagli associati per attività mutuali' },
-  { codice: 'A.3', sezione: 'A) Attività di interesse generale', label: 'A.3) Entrate per prestazioni e cessioni ad associati e fondatori' },
-  { codice: 'A.4', sezione: 'A) Attività di interesse generale', label: 'A.4) Erogazioni liberali (Art. 83 CTS)' },
-  { codice: 'A.5', sezione: 'A) Attività di interesse generale', label: 'A.5) Entrate del 5 per mille' },
-  { codice: 'A.6', sezione: 'A) Attività di interesse generale', label: 'A.6) Contributi da soggetti privati' },
-  { codice: 'A.7', sezione: 'A) Attività di interesse generale', label: 'A.7) Entrate per prestazioni e cessioni a terzi' },
-  { codice: 'A.8', sezione: 'A) Attività di interesse generale', label: 'A.8) Contributi da enti pubblici' },
-  { codice: 'A.10', sezione: 'A) Attività di interesse generale', label: 'A.10) Altre entrate da attività di interesse generale' },
-  { codice: 'B.1', sezione: 'B) Attività diverse (Art. 6)', label: 'B.1) Entrate per prestazioni e cessioni ad associati (Att. diverse)' },
-  { codice: 'B.2', sezione: 'B) Attività diverse (Art. 6)', label: 'B.2) Entrate per prestazioni e cessioni a terzi (Att. diverse)' },
-  { codice: 'C.1', sezione: 'C) Raccolte fondi (Art. 7)', label: 'C.1) Entrate da raccolte fondi abituali' },
-  { codice: 'C.2', sezione: 'C) Raccolte fondi (Art. 7)', label: 'C.2) Entrate da raccolte fondi occasionali' },
-  { codice: 'D.1', sezione: 'D) Attività finanziarie e patrimoniali', label: 'D.1) Da rapporti bancari (interessi attivi)' },
-  { codice: 'E.1', sezione: 'E) Supporto generale', label: 'E.1) Entrate da distacco del personale / Altre entrate supporto' },
+  {
+    codice: 'A.1',
+    sezione: 'A) Attività di interesse generale',
+    label: 'A.1) Entrate da quote associative e apporti dei fondatori',
+    spiegazione: "Sono i soldi della tessera annuale che pagano i soci per far parte dell'associazione, più eventuali soldi messi all'inizio dai fondatori.",
+    esempio: 'Mario paga 20 € per fare o rinnovare la sua tessera annuale di socio.',
+  },
+  {
+    codice: 'A.2',
+    sezione: 'A) Attività di interesse generale',
+    label: 'A.2) Entrate dagli associati per attività mutuali',
+    spiegazione: 'Sono i soldi che danno i soci per partecipare a cose organizzate solo tra iscritti, dove ci si aiuta a vicenda senza vendere nulla fuori.',
+    esempio: 'I soci mettono 5 € a testa per comprare insieme i materiali di un laboratorio riservato ai soli iscritti.',
+  },
+  {
+    codice: 'A.3',
+    sezione: 'A) Attività di interesse generale',
+    label: 'A.3) Entrate per prestazioni e cessioni ad associati e fondatori',
+    spiegazione: "Sono i soldi che pagano i soci (oltre alla tessera) per partecipare a un corso, un evento o ricevere un servizio dell'associazione.",
+    esempio: "Un socio paga 30 € per iscriversi al corso di teatro o di lingua organizzato dall'associazione.",
+  },
+  {
+    codice: 'A.4',
+    sezione: 'A) Attività di interesse generale',
+    label: 'A.4) Erogazioni liberali (Art. 83 CTS)',
+    spiegazione: "Sono regali di soldi fatti liberamente da persone o aziende per sostenere l'associazione senza chiedere niente in cambio. Con pagamento tracciabile, chi dona ottiene benefici fiscali.",
+    esempio: "Un cittadino o un'azienda fa un bonifico di 100 € con causale 'Donazione / Erogazione liberale'.",
+  },
+  {
+    codice: 'A.5',
+    sezione: 'A) Attività di interesse generale',
+    label: 'A.5) Entrate del 5 per mille',
+    spiegazione: "Sono i soldi inviati dallo Stato quando i cittadini scelgono di indicare il codice fiscale dell'associazione nella dichiarazione dei redditi.",
+    esempio: "Bonifico ricevuto dal Ministero con la quota annuale del 5 per mille raccolta.",
+  },
+  {
+    codice: 'A.6',
+    sezione: 'A) Attività di interesse generale',
+    label: 'A.6) Contributi da soggetti privati',
+    spiegazione: 'Sono aiuti in denaro dati da fondazioni, banche, aziende o altri enti privati per finanziare un progetto specifico.',
+    esempio: "Una fondazione privata ci assegna 1.000 € per acquistare materiale didattico.",
+  },
+  {
+    codice: 'A.7',
+    sezione: 'A) Attività di interesse generale',
+    label: 'A.7) Entrate per prestazioni e cessioni a terzi',
+    spiegazione: "Sono i soldi pagati da persone che NON sono soci (o da altri enti) per partecipare a un'attività principale o ricevere un servizio.",
+    esempio: 'Persone esterne pagano 10 € di ingresso per uno spettacolo o incontro aperto a tutti.',
+  },
+  {
+    codice: 'A.8',
+    sezione: 'A) Attività di interesse generale',
+    label: 'A.8) Contributi da enti pubblici',
+    spiegazione: 'Sono soldi ricevuti da Comune, Regione, Scuole pubbliche o Stato tramite bandi o convenzioni.',
+    esempio: 'Il Comune eroga 2.500 € per sostenere un progetto sociale realizzato sul territorio.',
+  },
+  {
+    codice: 'A.10',
+    sezione: 'A) Attività di interesse generale',
+    label: 'A.10) Altre entrate da attività di interesse generale',
+    spiegazione: "È il cassetto per altre entrate legate alle attività principali che non rientrano nelle voci da A.1 a A.8.",
+    esempio: "Indennizzo assicurativo incassato per un danno durante un'attività associativa.",
+  },
+  {
+    codice: 'B.1',
+    sezione: 'B) Attività diverse (Art. 6)',
+    label: 'B.1) Entrate per prestazioni e cessioni ad associati (Att. diverse)',
+    spiegazione: "Sono i soldi pagati dai soci per attività secondarie non principali (previste dallo statuto), come piccoli servizi extra o gadget.",
+    esempio: 'Un socio acquista una maglietta o una borraccia personalizzata durante un evento.',
+  },
+  {
+    codice: 'B.2',
+    sezione: 'B) Attività diverse (Art. 6)',
+    label: 'B.2) Entrate per prestazioni e cessioni a terzi (Att. diverse)',
+    spiegazione: 'Sono i soldi pagati da persone esterne (non soci) per attività secondarie o sponsorizzazioni commerciali.',
+    esempio: 'Un negozio locale paga 200 € per inserire il proprio logo sulla locandina della festa.',
+  },
+  {
+    codice: 'C.1',
+    sezione: 'C) Raccolte fondi (Art. 7)',
+    label: 'C.1) Entrate da raccolte fondi abituali',
+    spiegazione: "Sono i soldi raccolti chiedendo offerte o cedendo piccoli oggetti in modo fisso e continuativo durante l'anno.",
+    esempio: 'Offerte raccolte al banchetto mensile fisso o tramite cassetta delle offerte sempre presente in sede.',
+  },
+  {
+    codice: 'C.2',
+    sezione: 'C) Raccolte fondi (Art. 7)',
+    label: 'C.2) Entrate da raccolte fondi occasionali',
+    spiegazione: "Sono i soldi raccolti durante una singola festa, cena o evento speciale organizzato solo ogni tanto (pochi giorni l'anno).",
+    esempio: 'Incasso della cena sociale di beneficenza di Natale o di una pesca di beneficenza annuale.',
+  },
+  {
+    codice: 'D.1',
+    sezione: 'D) Attività finanziarie e patrimoniali',
+    label: 'D.1) Da rapporti bancari (interessi attivi)',
+    spiegazione: 'Sono i piccoli guadagni (interessi) che la banca accredita sul conto per i soldi tenuti depositati.',
+    esempio: 'Accredito di fine anno di 1,50 € dalla banca con causale interessi attivi.',
+  },
+  {
+    codice: 'E.1',
+    sezione: 'E) Supporto generale',
+    label: 'E.1) Entrate da distacco del personale / Altre entrate supporto',
+    spiegazione: 'Sono soldi ricevuti per rimborsare spese generali di ufficio non legate a un singolo progetto oppure per personale prestato ad altri enti.',
+    esempio: 'Rimborso forfettario ricevuto da un ente partner per spese condivise di segreteria.',
+  },
 ] as const;
 
 export const VOCI_RUNTS_USCITE = [
-  { codice: 'A.1', sezione: 'A) Attività di interesse generale', label: 'A.1) Materie prime, sussidiarie, di consumo e di merci' },
-  { codice: 'A.2', sezione: 'A) Attività di interesse generale', label: 'A.2) Servizi (utenze, affitti, consulenze, assicurazioni)' },
-  { codice: 'A.3', sezione: 'A) Attività di interesse generale', label: 'A.3) Godimento beni di terzi (noleggi, locazioni)' },
-  { codice: 'A.4', sezione: 'A) Attività di interesse generale', label: 'A.4) Personale' },
-  { codice: 'A.5', sezione: 'A) Attività di interesse generale', label: 'A.5) Uscite diverse di gestione (inclusi rimborsi volontari Art. 17)' },
-  { codice: 'B.1', sezione: 'B) Attività diverse (Art. 6)', label: 'B.1) Materie prime e consumo (Att. diverse)' },
-  { codice: 'B.2', sezione: 'B) Attività diverse (Art. 6)', label: 'B.2) Servizi (Att. diverse)' },
-  { codice: 'C.1', sezione: 'C) Raccolte fondi (Art. 7)', label: 'C.1) Uscite per raccolte fondi abituali' },
-  { codice: 'C.2', sezione: 'C) Raccolte fondi (Art. 7)', label: 'C.2) Uscite per raccolte fondi occasionali' },
-  { codice: 'D.1', sezione: 'D) Attività finanziarie e patrimoniali', label: 'D.1) Su rapporti bancari (commissioni, bolli bancari)' },
-  { codice: 'E.1', sezione: 'E) Supporto generale', label: 'E.1) Materie prime e consumo (Supporto generale)' },
-  { codice: 'E.2', sezione: 'E) Supporto generale', label: 'E.2) Servizi (Supporto generale - banca, commercialista, software)' },
-  { codice: 'E.5', sezione: 'E) Supporto generale', label: 'E.5) Altre uscite di supporto generale (imposte, tasse, bolli)' },
+  {
+    codice: 'A.1',
+    sezione: 'A) Attività di interesse generale',
+    label: 'A.1) Materie prime, sussidiarie, di consumo e di merci',
+    spiegazione: 'Sono i soldi spesi per comprare oggetti e materiali di consumo che servono concretamente a svolgere le attività principali.',
+    esempio: 'Acquisto di quaderni, colori, attrezzature sportive, materiale didattico o toner per i corsi.',
+  },
+  {
+    codice: 'A.2',
+    sezione: 'A) Attività di interesse generale',
+    label: 'A.2) Servizi (utenze, affitti, consulenze, assicurazioni)',
+    spiegazione: 'Sono i soldi pagati a persone o aziende per servizi utili alle attività principali: luce, internet, polizza volontari o docenti esterni.',
+    esempio: "Bolletta elettrica della sala attività, assicurazione obbligatoria dei volontari o fattura dell'insegnante.",
+  },
+  {
+    codice: 'A.3',
+    sezione: 'A) Attività di interesse generale',
+    label: 'A.3) Godimento beni di terzi (noleggi, locazioni)',
+    spiegazione: 'Sono i soldi spesi per affittare o noleggiare locali, furgoni o attrezzature che appartengono ad altri.',
+    esempio: 'Affitto mensile dei locali operativi o noleggio giornaliero di un impianto audio per un evento.',
+  },
+  {
+    codice: 'A.4',
+    sezione: 'A) Attività di interesse generale',
+    label: 'A.4) Personale',
+    spiegazione: 'Sono gli stipendi e i contributi pagati ai lavoratori dipendenti assunti con contratto per le attività principali.',
+    esempio: "Stipendio mensile e contributi previdenziali di un collaboratore assunto dall'associazione.",
+  },
+  {
+    codice: 'A.5',
+    sezione: 'A) Attività di interesse generale',
+    label: 'A.5) Uscite diverse di gestione (inclusi rimborsi volontari Art. 17)',
+    spiegazione: 'È la voce da usare quando si restituiscono soldi anticipati da un volontario o socio (treno, benzina, scontrini) o per piccole spese varie di attività.',
+    esempio: 'Bonifico di 25 € a un volontario per rimborsare biglietto del treno e pranzo durante una trasferta.',
+  },
+  {
+    codice: 'B.1',
+    sezione: 'B) Attività diverse (Art. 6)',
+    label: 'B.1) Materie prime e consumo (Att. diverse)',
+    spiegazione: 'Sono i soldi spesi per comprare materiali o oggetti destinati solo alle attività secondarie (non a quelle principali).',
+    esempio: 'Acquisto di magliette o bevande destinate al punto ristoro secondario.',
+  },
+  {
+    codice: 'B.2',
+    sezione: 'B) Attività diverse (Art. 6)',
+    label: 'B.2) Servizi (Att. diverse)',
+    spiegazione: 'Sono i soldi pagati per servizi esterni usati esclusivamente per le attività secondarie.',
+    esempio: 'Spesa pagata al grafico per preparare le grafiche promozionali degli sponsor.',
+  },
+  {
+    codice: 'C.1',
+    sezione: 'C) Raccolte fondi (Art. 7)',
+    label: 'C.1) Uscite per raccolte fondi abituali',
+    spiegazione: "Sono le spese sostenute per organizzare le raccolte fondi fisse che si ripetono spesso durante l'anno.",
+    esempio: 'Acquisto di volantini, salvadanai o materiali per il banchetto mensile fisso.',
+  },
+  {
+    codice: 'C.2',
+    sezione: 'C) Raccolte fondi (Art. 7)',
+    label: 'C.2) Uscite per raccolte fondi occasionali',
+    spiegazione: 'Sono i soldi spesi per preparare una singola festa, cena o lotteria occasionale di raccolta fondi.',
+    esempio: 'Spesa del catering, affitto sala o SIAE per la cena annuale di beneficenza.',
+  },
+  {
+    codice: 'D.1',
+    sezione: 'D) Attività finanziarie e patrimoniali',
+    label: 'D.1) Su rapporti bancari (commissioni, bolli bancari)',
+    spiegazione: 'Sono i costi che la banca trattiene sul conto corrente o sulle carte, come commissioni dei bonifici e canone.',
+    esempio: 'Addebito di 1 € per commissione bonifico o 5 € di canone mensile del conto.',
+  },
+  {
+    codice: 'E.1',
+    sezione: 'E) Supporto generale',
+    label: 'E.1) Materie prime e consumo (Supporto generale)',
+    spiegazione: 'Sono i soldi spesi per cancelleria o materiali di pulizia che servono a far funzionare la segreteria generale.',
+    esempio: 'Risme di carta A4 per i verbali, penne, buste e detersivi per la sede.',
+  },
+  {
+    codice: 'E.2',
+    sezione: 'E) Supporto generale',
+    label: 'E.2) Servizi (Supporto generale - banca, commercialista, software)',
+    spiegazione: "Sono i soldi pagati per tenere in regola la segreteria e l'amministrazione di tutta l'associazione.",
+    esempio: 'Fattura del commercialista, rinnovo casella PEC, firma digitale o software gestionale.',
+  },
+  {
+    codice: 'E.5',
+    sezione: 'E) Supporto generale',
+    label: 'E.5) Altre uscite di supporto generale (imposte, tasse, bolli)',
+    spiegazione: 'Sono le spese generali per tasse, marche da bollo su atti ufficiali o imposte non collegate a una singola attività.',
+    esempio: 'Acquisto di marche da bollo da 16 € per registrare atti o pagamento tassa rifiuti della sede.',
+  },
 ] as const;
 
 // gestione degli eventi/turni
@@ -181,6 +355,7 @@ export interface ConvocazioneConsiglio {
 
 export interface DeliberaVerbale {
   id: string;
+  protocollo?: string;
   numero: string;
   oggetto: string;
   testoDelibera: string;
@@ -220,6 +395,7 @@ export type DirezioneProgettoFormativo = 'da_terzi' | 'con_terzi' | 'vs_terzi';
 export interface AttoPresidente {
   id: string;
   protocollo: string;
+  organoEmittente?: OrganoEmittenteProtocollo;
   categoria: CategoriaAttoPresidente;
   dataAtto: string;
   titolo: string;
@@ -241,6 +417,8 @@ export interface RigaFattura {
 
 export interface FatturaTesoriere {
   id: string;
+  protocollo?: string;
+  organoEmittente?: OrganoEmittenteProtocollo;
   direzione: 'emessa_vs_terzi' | 'ricevuta_da_terzi';
   numeroFattura: string;
   dataEmissione: string;
@@ -267,11 +445,15 @@ export type CollezioneSorgenteAlbo =
   | 'conv_consigli'
   | 'verb_consigli'
   | 'atti_presidente'
-  | 'cariche';
+  | 'cariche'
+  | 'rimborsi_spese'
+  | 'fatture'
+  | 'primanota';
 
 export interface VoceAlboAutonoma {
   id: string;
   protocollo: string;
+  acronimo?: AcronimoProtocollo;
   data: string; // YYYY-MM-DD
   direzione: DirezioneProtocollo;
   tipologia: string;
@@ -284,7 +466,16 @@ export interface VoceAlboProtocollo {
   id: string;
   protocollo: string;
   data: string;
-  area: 'Assemblea' | 'Consiglio Direttivo' | 'Presidenza' | 'Cariche' | 'Protocollo Generale';
+  area:
+    | 'Assemblea'
+    | 'Consiglio Direttivo'
+    | 'Presidenza'
+    | 'Tesoreria'
+    | 'Rimborsi Spese'
+    | 'Prima Nota'
+    | 'Cariche'
+    | 'Protocollo Generale';
+  acronimo?: AcronimoProtocollo;
   tipologia: string;
   oggetto: string;
   soggettoRiferimento?: string;
@@ -292,6 +483,7 @@ export interface VoceAlboProtocollo {
   note?: string;
   sourceCollection: CollezioneSorgenteAlbo;
   sourceId: string;
+  deliberaId?: string;
 }
 
 export type TipologiaSpesaRimborso =
@@ -322,6 +514,7 @@ export type StatoRichiestaRimborso =
 export interface RichiestaRimborsoSpese {
   id: string;
   protocollo: string;
+  organoEmittente?: OrganoEmittenteProtocollo;
   socioId: string;
   qualificaRichiedente: 'volontario' | 'socio' | 'componente_organo_sociale';
   dataRichiesta: string; // YYYY-MM-DD

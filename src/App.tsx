@@ -195,16 +195,33 @@ export default function App() {
         cariche,
         soci,
         alboAutonomo,
+        rimborsi,
+        fatture,
+        movimenti,
       }),
-    [convAssemblee, verbAssemblee, convConsigli, verbConsigli, attiPresidente, cariche, soci, alboAutonomo]
+    [
+      convAssemblee,
+      verbAssemblee,
+      convConsigli,
+      verbConsigli,
+      attiPresidente,
+      cariche,
+      soci,
+      alboAutonomo,
+      rimborsi,
+      fatture,
+      movimenti,
+    ]
   );
 
   const protocolliEsistenti = useMemo(
     () => [
       ...vociAlbo.map((v) => v.protocollo),
       ...rimborsi.map((r) => r.protocollo),
+      ...fatture.map((f) => f.protocollo || ''),
+      ...movimenti.map((m) => m.protocollo || ''),
     ].filter(Boolean),
-    [vociAlbo, rimborsi]
+    [vociAlbo, rimborsi, fatture, movimenti]
   );
 
   const handleLogin = async (e: React.FormEvent) => {
@@ -497,7 +514,13 @@ export default function App() {
           )}
 
           {modulo === 'soci' && <ModuloSoci soci={soci} />}
-          {modulo === 'primanota' && <ModuloPrimaNota movimenti={movimenti} soci={soci} />}
+          {modulo === 'primanota' && (
+            <ModuloPrimaNota
+              movimenti={movimenti}
+              soci={soci}
+              protocolliEsistenti={protocolliEsistenti}
+            />
+          )}
           {modulo === 'rimborsi' && (
             <ModuloRimborsiSpese
               rimborsi={rimborsi}
@@ -506,7 +529,12 @@ export default function App() {
               protocolliEsistenti={protocolliEsistenti}
             />
           )}
-          {modulo === 'tesoreria' && <ModuloTesoreriaFatture fatture={fatture} />}
+          {modulo === 'tesoreria' && (
+            <ModuloTesoreriaFatture
+              fatture={fatture}
+              protocolliEsistenti={protocolliEsistenti}
+            />
+          )}
           {modulo === 'eventi' && <ModuloEventiTurni eventi={eventi} turni={turni} soci={soci} />}
           {modulo === 'cariche' && (
             <ModuloCariche cariche={cariche} soci={soci} protocolliEsistenti={protocolliEsistenti} />
@@ -524,6 +552,7 @@ export default function App() {
               convConsigli={convConsigli}
               verbConsigli={verbConsigli}
               soci={soci}
+              cariche={cariche}
               protocolliEsistenti={protocolliEsistenti}
             />
           )}
@@ -531,7 +560,11 @@ export default function App() {
             <ModuloAttiPresidente atti={attiPresidente} protocolliEsistenti={protocolliEsistenti} />
           )}
           {modulo === 'albo' && (
-            <ModuloAlboProtocollo voci={vociAlbo} protocolliEsistenti={protocolliEsistenti} />
+            <ModuloAlboProtocollo
+              voci={vociAlbo}
+              protocolliEsistenti={protocolliEsistenti}
+              verbConsigli={verbConsigli}
+            />
           )}
           {modulo === 'volontari' && <ModuloVolontariTessere soci={soci} />}
           {modulo === 'runts' && <ModuloRunts movimenti={movimenti} soci={soci} />}

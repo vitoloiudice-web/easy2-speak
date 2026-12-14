@@ -2,8 +2,18 @@ import React, { useState, useMemo } from 'react';
 import { collection, addDoc, updateDoc, deleteDoc, doc } from 'firebase/firestore';
 import { db } from '../firebase';
 import { BRAND } from '../branding';
-import { generaNumeroProtocollo } from '../utils/protocollo';
-import { type DirezioneProtocollo, type VoceAlboProtocollo } from '../types';
+import {
+  ACRONIMI_PROTOCOLLO,
+  generaNumeroProtocollo,
+  matchRicercaProtocollo,
+  parseProtocollo,
+} from '../utils/protocollo';
+import {
+  type AcronimoProtocollo,
+  type DirezioneProtocollo,
+  type VerbaleConsiglio,
+  type VoceAlboProtocollo,
+} from '../types';
 import {
   BookMarked, Search, Printer, AlertTriangle, Plus, Edit2, Trash2, X
 } from 'lucide-react';
@@ -12,6 +22,7 @@ import { useDialog } from './DialogProvider';
 interface Props {
   voci: VoceAlboProtocollo[];
   protocolliEsistenti: string[];
+  verbConsigli?: VerbaleConsiglio[];
 }
 
 const ETICHETTA_DIREZIONE: Record<DirezioneProtocollo, string> = {
@@ -26,16 +37,27 @@ const CLASSE_DIREZIONE: Record<DirezioneProtocollo, string> = {
   interno: 'bg-slate-100 text-slate-700 border-slate-200',
 };
 
-export default function ModuloAlboProtocollo({ voci, protocolliEsistenti }: Props) {
+const CLASSE_ACRONIMO: Record<AcronimoProtocollo, string> = {
+  AS: 'bg-indigo-50 text-indigo-800 border-indigo-200',
+  CD: 'bg-sky-50 text-sky-800 border-sky-200',
+  PR: 'bg-amber-50 text-amber-800 border-amber-200',
+  TE: 'bg-emerald-50 text-emerald-800 border-emerald-200',
+};
+
+export default function ModuloAlboProtocollo({ voci, protocolliEsistenti, verbConsigli = [] }: Props) {
   const { conferma, notifica } = useDialog();
   const oggi = new Date().toISOString().split('T')[0];
+  const annoCorrente = oggi.slice(0, 4);
 
   const [filtroArea, setFiltroArea] = useState<'tutte' | VoceAlboProtocollo['area']>('tutte');
+  const [filtroAcronimo, setFiltroAcronimo] = useState<'tutti' | AcronimoProtocollo>('tutti');
+  const [filtroAnno, setFiltroAnno] = useState<string>('tutti');
   const [ricerca, setRicerca] = useState('');
 
   // Stato modale CRUD
   const [modaleAperto, setModaleAperto] = useState(false);
   const [voceInModifica, setVoceInModifica] = useState<VoceAlboProtocollo | null>(null);
+  const [acronimoForm, setAcronimoForm] = useState<AcronimoProtocollo>('PR');
   const [protocollo, setProtocollo] = useState('');
   const [data, setData] = useState(oggi);
   const [direzione, setDirezione] = useState<DirezioneProtocollo>('entrata');
@@ -43,6 +65,16 @@ export default function ModuloAlboProtocollo({ voci, protocolliEsistenti }: Prop
   const [oggetto, setOggetto] = useState('');
   const [soggettoRiferimento, setSoggettoRiferimento] = useState('');
   const [note, setNote] = useState('');
+
+  const anniDisponibili = useMemo(() => {
+    const setAnni = new Set<string>([annoCorrente]);
+    for (const v of voci) {
+      const parsed = parseProtocollo(v.protocollo);
+      if (parsed.anno) setAnni.add(parsed.anno);
+      else if (v.data && v.data.length >= 4) setAnni.add(v.data.slice(0, 4));
+    }
+    return Array.from(setAnni).sort((a, b) => b.localeCompare(a));
+  }, [voci, annoCorrente]);
 
   // Rileva eventuali numeri di protocollo duplicati per controllo deterministico
   const protocolliDuplicati = useMemo(() => {
@@ -60,24 +92,26 @@ export default function ModuloAlboProtocollo({ voci, protocolliEsistenti }: Prop
   }, [voci]);
 
   const vociFiltrate = useMemo(() => {
-    const q = ricerca.trim().toLowerCase();
     return voci.filter((v) => {
       if (filtroArea !== 'tutte' && v.area !== filtroArea) return false;
-      if (!q) return true;
-      return (
-        v.protocollo.toLowerCase().includes(q) ||
-        v.tipologia.toLowerCase().includes(q) ||
-        v.oggetto.toLowerCase().includes(q) ||
-        (v.soggettoRiferimento && v.soggettoRiferimento.toLowerCase().includes(q)) ||
-        (v.note && v.note.toLowerCase().includes(q))
-      );
+      return matchRicercaProtocollo({
+        protocollo: v.protocollo,
+        data: v.data,
+        acronimoFallback: v.acronimo || null,
+        filtroAnno,
+        filtroAcronimo,
+        query: ricerca,
+        altriCampi: [v.area, v.tipologia, v.oggetto, v.soggettoRiferimento, v.note],
+      });
     });
-  }, [voci, filtroArea, ricerca]);
+  }, [voci, filtroArea, filtroAcronimo, filtroAnno, ricerca]);
 
   const apriNuovoProtocollo = () => {
+    const acrDefault: AcronimoProtocollo = 'PR';
     setVoceInModifica(null);
-    setProtocollo(generaNumeroProtocollo(oggi, protocolliEsistenti));
+    setAcronimoForm(acrDefault);
     setData(oggi);
+    setProtocollo(generaNumeroProtocollo(oggi, protocolliEsistenti, acrDefault));
     setDirezione('entrata');
     setTipologia('Corrispondenza / Comunicazione');
     setOggetto('');
@@ -86,8 +120,24 @@ export default function ModuloAlboProtocollo({ voci, protocolliEsistenti }: Prop
     setModaleAperto(true);
   };
 
+  const handleCambioAcronimoNuovo = (nuovoAcr: AcronimoProtocollo) => {
+    setAcronimoForm(nuovoAcr);
+    if (!voceInModifica) {
+      setProtocollo(generaNumeroProtocollo(data, protocolliEsistenti, nuovoAcr));
+    }
+  };
+
+  const handleCambioDataNuovo = (nuovaData: string) => {
+    setData(nuovaData);
+    if (!voceInModifica) {
+      setProtocollo(generaNumeroProtocollo(nuovaData, protocolliEsistenti, acronimoForm));
+    }
+  };
+
   const apriModificaVoce = (v: VoceAlboProtocollo) => {
+    const parsed = parseProtocollo(v.protocollo);
     setVoceInModifica(v);
+    setAcronimoForm(v.acronimo || parsed.acronimo || 'PR');
     setProtocollo(v.protocollo);
     setData(v.data);
     setDirezione(v.direzione || 'entrata');
@@ -100,13 +150,15 @@ export default function ModuloAlboProtocollo({ voci, protocolliEsistenti }: Prop
 
   const salvaVoce = async (e: React.FormEvent) => {
     e.preventDefault();
-    const prot = protocollo.trim() || generaNumeroProtocollo(data, protocolliEsistenti);
+    const prot =
+      protocollo.trim() || generaNumeroProtocollo(data, protocolliEsistenti, acronimoForm);
 
     try {
       if (!voceInModifica) {
         if (!oggetto.trim()) return;
         await addDoc(collection(db, 'albo_protocollo'), {
           protocollo: prot,
+          acronimo: parseProtocollo(prot).acronimo || acronimoForm,
           data,
           direzione,
           tipologia: tipologia.trim() || 'Comunicazione Protocollata',
@@ -121,6 +173,7 @@ export default function ModuloAlboProtocollo({ voci, protocolliEsistenti }: Prop
             if (!oggetto.trim()) return;
             await updateDoc(doc(db, 'albo_protocollo', voceInModifica.sourceId), {
               protocollo: prot,
+              acronimo: parseProtocollo(prot).acronimo || acronimoForm,
               data,
               direzione,
               tipologia: tipologia.trim() || 'Comunicazione Protocollata',
@@ -153,14 +206,27 @@ export default function ModuloAlboProtocollo({ voci, protocolliEsistenti }: Prop
               ordineDelGiorno: oggetto.trim(),
             });
             break;
-          case 'verb_consigli':
+          case 'verb_consigli': {
             if (!oggetto.trim()) return;
-            await updateDoc(doc(db, 'verb_consigli', voceInModifica.sourceId), {
-              protocollo: prot,
-              dataSeduta: data,
-              ordineDelGiorno: oggetto.trim(),
-            });
+            if (voceInModifica.deliberaId) {
+              const verb = verbConsigli.find((vc) => vc.id === voceInModifica.sourceId);
+              if (verb) {
+                const delibereAgg = (verb.delibere || []).map((d) =>
+                  d.id === voceInModifica.deliberaId
+                    ? { ...d, protocollo: prot, oggetto: oggetto.trim() }
+                    : d
+                );
+                await updateDoc(doc(db, 'verb_consigli', verb.id), { delibere: delibereAgg });
+              }
+            } else {
+              await updateDoc(doc(db, 'verb_consigli', voceInModifica.sourceId), {
+                protocollo: prot,
+                dataSeduta: data,
+                ordineDelGiorno: oggetto.trim(),
+              });
+            }
             break;
+          }
           case 'atti_presidente':
             if (!oggetto.trim() || !soggettoRiferimento.trim()) return;
             await updateDoc(doc(db, 'atti_presidente', voceInModifica.sourceId), {
@@ -174,6 +240,28 @@ export default function ModuloAlboProtocollo({ voci, protocolliEsistenti }: Prop
             await updateDoc(doc(db, 'cariche', voceInModifica.sourceId), {
               protocolloNomina: prot,
               dataInizio: data,
+            });
+            break;
+          case 'rimborsi_spese':
+            if (!oggetto.trim()) return;
+            await updateDoc(doc(db, 'rimborsi_spese', voceInModifica.sourceId), {
+              protocollo: prot,
+              dataRichiesta: data,
+              attivitaOEventoRiferimento: oggetto.trim(),
+            });
+            break;
+          case 'fatture':
+            await updateDoc(doc(db, 'fatture', voceInModifica.sourceId), {
+              protocollo: prot,
+              dataEmissione: data,
+            });
+            break;
+          case 'primanota':
+            if (!oggetto.trim()) return;
+            await updateDoc(doc(db, 'primanota', voceInModifica.sourceId), {
+              protocollo: prot,
+              data,
+              descrizione: oggetto.trim(),
             });
             break;
         }
@@ -210,7 +298,7 @@ export default function ModuloAlboProtocollo({ voci, protocolliEsistenti }: Prop
 
     if (v.sourceCollection === 'cariche') {
       const ok = await conferma({
-        titolo: 'Rimuovi protocollo dall\'Albo',
+        titolo: "Rimuovi protocollo dall'Albo",
         messaggio: `Rimuovere il protocollo ${v.protocollo} dall'Albo? (La carica associativa verrà mantenuta senza numero di protocollo)`,
         testoConferma: 'Rimuovi protocollo',
       });
@@ -222,6 +310,32 @@ export default function ModuloAlboProtocollo({ voci, protocolliEsistenti }: Prop
           setModaleAperto(false);
         }
         notifica('Protocollo rimosso dalla carica.', 'success');
+      } catch (err: any) {
+        notifica(`Errore rimozione protocollo: ${err?.message || 'operazione non riuscita'}`, 'error');
+      }
+      return;
+    }
+
+    if (v.sourceCollection === 'verb_consigli' && v.deliberaId) {
+      const ok = await conferma({
+        titolo: "Rimuovi protocollo delibera dall'Albo",
+        messaggio: `Rimuovere il protocollo ${v.protocollo} dalla delibera? (La delibera resterà nel verbale senza numero di protocollo)`,
+        testoConferma: 'Rimuovi protocollo',
+      });
+      if (!ok) return;
+      try {
+        const verb = verbConsigli.find((vc) => vc.id === v.sourceId);
+        if (verb) {
+          const delibereAgg = (verb.delibere || []).map((d) =>
+            d.id === v.deliberaId ? { ...d, protocollo: null } : d
+          );
+          await updateDoc(doc(db, 'verb_consigli', verb.id), { delibere: delibereAgg });
+        }
+        if (voceInModifica?.id === v.id) {
+          setVoceInModifica(null);
+          setModaleAperto(false);
+        }
+        notifica('Protocollo rimosso dalla delibera.', 'success');
       } catch (err: any) {
         notifica(`Errore rimozione protocollo: ${err?.message || 'operazione non riuscita'}`, 'error');
       }
@@ -281,7 +395,7 @@ export default function ModuloAlboProtocollo({ voci, protocolliEsistenti }: Prop
         </head>
         <body>
           <h1>${BRAND.nomeEnte} — ALBO E REGISTRO PROTOCOLLO ATTI</h1>
-          <p>Voci elencate: ${vociFiltrate.length} · Area: ${filtroArea}</p>
+          <p>Voci elencate: ${vociFiltrate.length} · Anno: ${filtroAnno} · Organo: ${filtroAcronimo} · Area: ${filtroArea}</p>
           <table>
             <thead>
               <tr>
@@ -303,6 +417,8 @@ export default function ModuloAlboProtocollo({ voci, protocolliEsistenti }: Prop
   };
 
   const isModificaAutonoma = !voceInModifica || voceInModifica.sourceCollection === 'albo_protocollo';
+  const mostraCampoOggetto =
+    voceInModifica?.sourceCollection !== 'cariche' && voceInModifica?.sourceCollection !== 'fatture';
 
   return (
     <div className="space-y-5">
@@ -314,7 +430,7 @@ export default function ModuloAlboProtocollo({ voci, protocolliEsistenti }: Prop
               Albo e Protocollo Atti
             </h3>
             <p className="text-xs text-slate-500">
-              Registro unificato degli atti protocollati e protocollo generale ({voci.length} atti totali).
+              Registro unificato atti sociali e contabili rilevanti RUNTS · Formato P.XXXX_AA_NNNN ({vociFiltrate.length}/{voci.length} atti).
             </p>
           </div>
 
@@ -346,30 +462,64 @@ export default function ModuloAlboProtocollo({ voci, protocolliEsistenti }: Prop
           </div>
         )}
 
-        <div className="flex flex-col md:flex-row gap-3">
+        <div className="flex flex-col lg:flex-row gap-2.5">
           <div className="relative flex-1">
             <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
             <input
               type="text"
-              placeholder="Cerca protocollo, tipologia, oggetto o soggetto..."
+              placeholder="Cerca P.2026_PR_0001, anno, AS/CD/PR/TE, progressivo, oggetto..."
               value={ricerca}
               onChange={(e) => setRicerca(e.target.value)}
               className="w-full pl-9 pr-3 py-2 border border-slate-300 rounded-lg text-sm"
             />
           </div>
 
-          <select
-            value={filtroArea}
-            onChange={(e) => setFiltroArea(e.target.value as any)}
-            className="px-3 py-2 border border-slate-300 rounded-lg text-sm bg-white"
-          >
-            <option value="tutte">Tutte le aree</option>
-            <option value="Protocollo Generale">Protocollo Generale</option>
-            <option value="Assemblea">Assemblea Soci</option>
-            <option value="Consiglio Direttivo">Consiglio Direttivo</option>
-            <option value="Presidenza">Presidenza</option>
-            <option value="Cariche">Cariche</option>
-          </select>
+          <div className="flex flex-wrap gap-2">
+            <select
+              value={filtroAnno}
+              onChange={(e) => setFiltroAnno(e.target.value)}
+              className="px-3 py-2 border border-slate-300 rounded-lg text-sm bg-white"
+              title="Filtra per anno protocollo"
+            >
+              <option value="tutti">Tutti gli anni</option>
+              {anniDisponibili.map((a) => (
+                <option key={a} value={a}>
+                  Anno {a}
+                </option>
+              ))}
+            </select>
+
+            <select
+              value={filtroAcronimo}
+              onChange={(e) => setFiltroAcronimo(e.target.value as 'tutti' | AcronimoProtocollo)}
+              className="px-3 py-2 border border-slate-300 rounded-lg text-sm bg-white"
+              title="Filtra per acronimo organo"
+            >
+              <option value="tutti">Tutti gli organi (AS/CD/PR/TE)</option>
+              {ACRONIMI_PROTOCOLLO.map((a) => (
+                <option key={a.id} value={a.id}>
+                  {a.label}
+                </option>
+              ))}
+            </select>
+
+            <select
+              value={filtroArea}
+              onChange={(e) => setFiltroArea(e.target.value as any)}
+              className="px-3 py-2 border border-slate-300 rounded-lg text-sm bg-white"
+              title="Filtra per area"
+            >
+              <option value="tutte">Tutte le aree</option>
+              <option value="Protocollo Generale">Protocollo Generale</option>
+              <option value="Assemblea">Assemblea Soci</option>
+              <option value="Consiglio Direttivo">Consiglio Direttivo</option>
+              <option value="Presidenza">Presidenza</option>
+              <option value="Tesoreria">Tesoreria</option>
+              <option value="Rimborsi Spese">Rimborsi Spese</option>
+              <option value="Prima Nota">Prima Nota</option>
+              <option value="Cariche">Cariche</option>
+            </select>
+          </div>
         </div>
       </div>
 
@@ -380,7 +530,7 @@ export default function ModuloAlboProtocollo({ voci, protocolliEsistenti }: Prop
               <tr className="bg-slate-100 border-b border-slate-200 text-slate-600 text-xs uppercase">
                 <th className="py-2.5 px-4 font-bold">Protocollo</th>
                 <th className="py-2.5 px-4 font-bold">Data</th>
-                <th className="py-2.5 px-4 font-bold">Area</th>
+                <th className="py-2.5 px-4 font-bold">Area / Organo</th>
                 <th className="py-2.5 px-4 font-bold">Atto & Oggetto</th>
                 <th className="py-2.5 px-4 font-bold text-right">Azioni</th>
               </tr>
@@ -389,12 +539,13 @@ export default function ModuloAlboProtocollo({ voci, protocolliEsistenti }: Prop
               {vociFiltrate.length === 0 ? (
                 <tr>
                   <td colSpan={5} className="py-6 text-center text-slate-400">
-                    Nessun atto presente nell'Albo / Protocollo.
+                    Nessun atto presente nell'Albo / Protocollo per i filtri selezionati.
                   </td>
                 </tr>
               ) : (
                 vociFiltrate.map((v) => {
                   const isDup = protocolliDuplicati.has(v.protocollo.trim().toUpperCase());
+                  const acr = v.acronimo || parseProtocollo(v.protocollo).acronimo;
                   return (
                     <tr key={v.id} className="hover:bg-slate-50">
                       <td className="py-3 px-4 font-mono text-xs font-bold whitespace-nowrap">
@@ -403,7 +554,16 @@ export default function ModuloAlboProtocollo({ voci, protocolliEsistenti }: Prop
                         </span>
                       </td>
                       <td className="py-3 px-4 font-mono text-xs text-slate-600 whitespace-nowrap">{v.data}</td>
-                      <td className="py-3 px-4 text-xs font-semibold text-slate-700 whitespace-nowrap">{v.area}</td>
+                      <td className="py-3 px-4 text-xs font-semibold text-slate-700 whitespace-nowrap">
+                        <div className="flex items-center gap-1.5">
+                          {acr && (
+                            <span className={`px-1.5 py-0.5 rounded border text-[10px] font-mono font-bold ${CLASSE_ACRONIMO[acr]}`}>
+                              {acr}
+                            </span>
+                          )}
+                          <span>{v.area}</span>
+                        </div>
+                      </td>
                       <td className="py-3 px-4">
                         <div className="flex flex-wrap items-center gap-2">
                           <span className="font-bold text-slate-900 text-xs uppercase">{v.tipologia}</span>
@@ -441,7 +601,9 @@ export default function ModuloAlboProtocollo({ voci, protocolliEsistenti }: Prop
                           title={
                             v.sourceCollection === 'cariche'
                               ? 'Rimuovi protocollo dalla carica'
-                              : 'Elimina registrazione'
+                              : v.deliberaId
+                                ? 'Rimuovi protocollo dalla delibera'
+                                : 'Elimina registrazione'
                           }
                         >
                           <Trash2 className="w-4 h-4" />
@@ -485,6 +647,23 @@ export default function ModuloAlboProtocollo({ voci, protocolliEsistenti }: Prop
             )}
 
             <form onSubmit={salvaVoce} className="space-y-3 text-sm">
+              {isModificaAutonoma && (
+                <div>
+                  <label className="block text-xs font-bold text-slate-600 mb-1">Organo / Acronimo Protocollo *</label>
+                  <select
+                    value={acronimoForm}
+                    onChange={(e) => handleCambioAcronimoNuovo(e.target.value as AcronimoProtocollo)}
+                    className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white font-semibold text-xs"
+                  >
+                    {ACRONIMI_PROTOCOLLO.map((a) => (
+                      <option key={a.id} value={a.id}>
+                        {a.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
+
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="block text-xs font-bold text-slate-600 mb-1">Numero Protocollo *</label>
@@ -493,6 +672,7 @@ export default function ModuloAlboProtocollo({ voci, protocolliEsistenti }: Prop
                     required
                     value={protocollo}
                     onChange={(e) => setProtocollo(e.target.value)}
+                    placeholder="P.2026_PR_0001"
                     className="w-full px-3 py-2 border border-slate-300 rounded-lg font-mono text-xs"
                   />
                 </div>
@@ -502,7 +682,7 @@ export default function ModuloAlboProtocollo({ voci, protocolliEsistenti }: Prop
                     type="date"
                     required
                     value={data}
-                    onChange={(e) => setData(e.target.value)}
+                    onChange={(e) => handleCambioDataNuovo(e.target.value)}
                     className="w-full px-3 py-2 border border-slate-300 rounded-lg"
                   />
                 </div>
@@ -536,14 +716,18 @@ export default function ModuloAlboProtocollo({ voci, protocolliEsistenti }: Prop
                 </div>
               )}
 
-              {voceInModifica?.sourceCollection !== 'cariche' && (
+              {mostraCampoOggetto && (
                 <div>
                   <label className="block text-xs font-bold text-slate-600 mb-1">
                     {voceInModifica?.sourceCollection === 'atti_presidente'
                       ? 'Titolo / Oggetto Atto *'
-                      : voceInModifica && voceInModifica.sourceCollection !== 'albo_protocollo'
-                      ? 'Ordine del Giorno / Oggetto *'
-                      : 'Oggetto *'}
+                      : voceInModifica?.sourceCollection === 'primanota'
+                        ? 'Descrizione Movimento *'
+                        : voceInModifica?.sourceCollection === 'rimborsi_spese'
+                          ? 'Attività / Evento Riferimento *'
+                          : voceInModifica && voceInModifica.sourceCollection !== 'albo_protocollo'
+                            ? 'Ordine del Giorno / Oggetto *'
+                            : 'Oggetto *'}
                   </label>
                   <textarea
                     rows={3}

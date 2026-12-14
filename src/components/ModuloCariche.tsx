@@ -2,9 +2,20 @@ import React, { useState, useMemo } from 'react';
 import { collection, addDoc, updateDoc, deleteDoc, doc } from 'firebase/firestore';
 import { db } from '../firebase';
 import { BRAND } from '../branding';
-import { generaNumeroProtocollo } from '../utils/protocollo';
-import { type Socio, type CaricaAssociativa, type RuoloCarica } from '../types';
-import { Award, Plus, Trash2, CheckCircle2, Clock, AlertCircle, Hash, Edit2 } from 'lucide-react';
+import {
+  generaNumeroProtocollo,
+  matchRicercaProtocollo,
+  parseProtocollo,
+} from '../utils/protocollo';
+import {
+  type AcronimoProtocollo,
+  type Socio,
+  type CaricaAssociativa,
+  type RuoloCarica,
+} from '../types';
+import {
+  Award, Plus, Trash2, CheckCircle2, Clock, AlertCircle, Hash, Edit2, Search
+} from 'lucide-react';
 import { useDialog } from './DialogProvider';
 
 interface Props {
@@ -33,12 +44,15 @@ export default function ModuloCariche({ cariche, soci, protocolliEsistenti }: Pr
   const [dataInizio, setDataInizio] = useState(oggi);
   const [dataScadenza, setDataScadenza] = useState('');
   const [protocolloNomina, setProtocolloNomina] = useState('');
+  const [organoProtocollo, setOrganoProtocollo] = useState<AcronimoProtocollo>('AS');
   const [note, setNote] = useState('');
   const [attiva, setAttiva] = useState(true);
   const [mostraSoloAttive, setMostraSoloAttive] = useState(true);
+  const [ricerca, setRicerca] = useState('');
+  const [filtroAnno, setFiltroAnno] = useState('tutti');
 
   const assegnaProtocolloAutomatico = () => {
-    setProtocolloNomina(generaNumeroProtocollo(dataInizio, protocolliEsistenti));
+    setProtocolloNomina(generaNumeroProtocollo(dataInizio, protocolliEsistenti, organoProtocollo));
   };
 
   const resetForm = () => {
@@ -49,6 +63,7 @@ export default function ModuloCariche({ cariche, soci, protocolliEsistenti }: Pr
     setDataInizio(oggi);
     setDataScadenza('');
     setProtocolloNomina('');
+    setOrganoProtocollo('AS');
     setNote('');
     setAttiva(true);
   };
@@ -61,6 +76,7 @@ export default function ModuloCariche({ cariche, soci, protocolliEsistenti }: Pr
     setDataInizio(c.dataInizio);
     setDataScadenza(c.dataScadenza || '');
     setProtocolloNomina(c.protocolloNomina || '');
+    setOrganoProtocollo(parseProtocollo(c.protocolloNomina).acronimo || 'AS');
     setNote(c.note || '');
     setAttiva(c.attiva);
     window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -135,11 +151,36 @@ export default function ModuloCariche({ cariche, soci, protocolliEsistenti }: Pr
 
   const getSocio = (id: string) => soci.find((s) => s.id === id);
 
+  const anniDisponibili = useMemo(() => {
+    const s = new Set<string>([oggi.slice(0, 4)]);
+    for (const c of cariche) {
+      const yr = parseProtocollo(c.protocolloNomina).anno || c.dataInizio?.slice(0, 4);
+      if (yr) s.add(yr);
+    }
+    return Array.from(s).sort((a, b) => b.localeCompare(a));
+  }, [cariche, oggi]);
+
   const caricheFiltrate = useMemo(() => {
     return [...cariche]
-      .filter((c) => (!mostraSoloAttive ? true : c.attiva))
+      .filter((c) => {
+        if (mostraSoloAttive && !c.attiva) return false;
+        const s = soci.find((item) => item.id === c.socioId);
+        return matchRicercaProtocollo({
+          protocollo: c.protocolloNomina,
+          data: c.dataInizio,
+          acronimoFallback: parseProtocollo(c.protocolloNomina).acronimo || 'AS',
+          filtroAnno,
+          query: ricerca,
+          altriCampi: [
+            c.ruolo,
+            c.ruoloPersonalizzato,
+            c.note,
+            s ? `${s.cognome} ${s.nome} ${s.numeroTessera}` : '',
+          ],
+        });
+      })
       .sort((a, b) => b.dataInizio.localeCompare(a.dataInizio));
-  }, [cariche, mostraSoloAttive]);
+  }, [cariche, soci, mostraSoloAttive, filtroAnno, ricerca]);
 
   const caricheAttiveCount = cariche.filter((c) => c.attiva).length;
   const mandatiInScadenza = cariche.filter(
@@ -254,9 +295,19 @@ export default function ModuloCariche({ cariche, soci, protocolliEsistenti }: Pr
           <div>
             <label className="block text-xs font-bold text-slate-600 mb-1">Protocollo Nomina</label>
             <div className="flex gap-1">
+              <select
+                value={organoProtocollo}
+                onChange={(e) => setOrganoProtocollo(e.target.value as AcronimoProtocollo)}
+                className="px-1.5 py-2 border border-slate-300 rounded-lg bg-white font-mono text-xs"
+                title="Organo protocollo nomina"
+              >
+                <option value="AS">AS</option>
+                <option value="CD">CD</option>
+                <option value="PR">PR</option>
+              </select>
               <input
                 type="text"
-                placeholder="PROT-2026-001"
+                placeholder={`P.${oggi.slice(0, 4)}_${organoProtocollo}_0001`}
                 value={protocolloNomina}
                 onChange={(e) => setProtocolloNomina(e.target.value)}
                 className="w-full px-2.5 py-2 border border-slate-300 rounded-lg font-mono text-xs"
@@ -321,16 +372,40 @@ export default function ModuloCariche({ cariche, soci, protocolliEsistenti }: Pr
       </form>
 
       <div className="bg-white rounded-xl border border-slate-200 overflow-hidden shadow-xs">
-        <div className="p-3.5 border-b border-slate-200 flex items-center justify-between text-sm">
+        <div className="p-3.5 border-b border-slate-200 flex flex-col md:flex-row md:items-center justify-between gap-2.5 text-sm">
           <span className="font-bold text-slate-700">Organigramma & Storico Cariche</span>
-          <label className="inline-flex items-center gap-2 text-xs font-semibold text-slate-600 cursor-pointer">
-            <input
-              type="checkbox"
-              checked={mostraSoloAttive}
-              onChange={(e) => setMostraSoloAttive(e.target.checked)}
-            />
-            Mostra solo cariche attive
-          </label>
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="relative">
+              <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-2" />
+              <input
+                type="text"
+                placeholder="Cerca P.2026_AS_0001, socio, ruolo..."
+                value={ricerca}
+                onChange={(e) => setRicerca(e.target.value)}
+                className="pl-8 pr-2.5 py-1 border border-slate-300 rounded-lg text-xs"
+              />
+            </div>
+            <select
+              value={filtroAnno}
+              onChange={(e) => setFiltroAnno(e.target.value)}
+              className="px-2 py-1 border border-slate-300 rounded-lg text-xs bg-white"
+            >
+              <option value="tutti">Tutti gli anni</option>
+              {anniDisponibili.map((a) => (
+                <option key={a} value={a}>
+                  Anno {a}
+                </option>
+              ))}
+            </select>
+            <label className="inline-flex items-center gap-2 text-xs font-semibold text-slate-600 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={mostraSoloAttive}
+                onChange={(e) => setMostraSoloAttive(e.target.checked)}
+              />
+              Solo attive
+            </label>
+          </div>
         </div>
 
         <div className="overflow-x-auto">
