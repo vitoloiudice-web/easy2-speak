@@ -6,8 +6,9 @@ import { db } from '../firebase';
 import { type Socio, type EventoAssocia, type TurnoEvento } from '../types';
 import {
   Calendar, Clock, MapPin, Users, AlertTriangle, CheckCircle2,
-  Plus, Trash2, Printer, UserCheck, X
+  Plus, Trash2, Printer, UserCheck, X, Edit2
 } from 'lucide-react';
+import { useDialog } from './DialogProvider';
 
 interface Props {
   eventi: EventoAssocia[];
@@ -24,24 +25,27 @@ const calcolaOreDaFascia = (inizio: string, fine: string): number => {
 };
 
 export default function ModuloEventiTurni({ eventi, turni, soci }: Props) {
+  const { conferma, notifica } = useDialog();
   const oggi = new Date().toISOString().split('T')[0];
 
   const [eventoSelezionatoId, setEventoSelezionatoId] = useState<string>('');
   const [filtroStatoEvento, setFiltroStatoEvento] = useState<'tutti' | EventoAssocia['stato']>('tutti');
   const [modaleEventoAperto, setModaleEventoAperto] = useState(false);
   const [modaleTurnoAperto, setModaleTurnoAperto] = useState(false);
+  const [eventoInModifica, setEventoInModifica] = useState<EventoAssocia | null>(null);
+  const [turnoInModifica, setTurnoInModifica] = useState<TurnoEvento | null>(null);
 
-  // Form nuovo evento
+  // Form evento (nuovo / modifica)
   const [titolo, setTitolo] = useState('');
   const [dataEvento, setDataEvento] = useState(oggi);
   const [oraInizioEv, setOraInizioEv] = useState('09:30');
   const [oraFineEv, setOraFineEv] = useState('12:30');
   const [luogo, setLuogo] = useState('');
   const [postiDisponibili, setPostiDisponibili] = useState(30);
-  const [statoEvento, _setStatoEvento] = useState<EventoAssocia['stato']>('programmato');
+  const [statoEvento, setStatoEvento] = useState<EventoAssocia['stato']>('programmato');
   const [noteEvento, setNoteEvento] = useState('');
 
-  // Form nuovo turno sull'evento selezionato
+  // Form turno sull'evento selezionato (nuovo / modifica)
   const [ruoloTurno, setRuoloTurno] = useState('Accoglienza e Presidio');
   const [oraInizioTurno, setOraInizioTurno] = useState('09:30');
   const [oraFineTurno, setOraFineTurno] = useState('12:30');
@@ -72,11 +76,37 @@ export default function ModuloEventiTurni({ eventi, turni, soci }: Props) {
     return turni.filter((t) => (t.assegnatiIds?.length || 0) < t.volontariRichiesti).length;
   }, [turni]);
 
-  const salvaNuovoEvento = async (e: React.FormEvent) => {
+  const apriNuovoEvento = () => {
+    setEventoInModifica(null);
+    setTitolo('');
+    setDataEvento(oggi);
+    setOraInizioEv('09:30');
+    setOraFineEv('12:30');
+    setLuogo('');
+    setPostiDisponibili(30);
+    setStatoEvento('programmato');
+    setNoteEvento('');
+    setModaleEventoAperto(true);
+  };
+
+  const apriModificaEvento = (ev: EventoAssocia) => {
+    setEventoInModifica(ev);
+    setTitolo(ev.titolo);
+    setDataEvento(ev.data);
+    setOraInizioEv(ev.oraInizio);
+    setOraFineEv(ev.oraFine);
+    setLuogo(ev.luogo);
+    setPostiDisponibili(ev.postiDisponibili);
+    setStatoEvento(ev.stato);
+    setNoteEvento(ev.note || '');
+    setModaleEventoAperto(true);
+  };
+
+  const salvaEvento = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!titolo.trim()) return;
 
-    const docRef = await addDoc(collection(db, 'eventi'), {
+    const payload = {
       titolo: titolo.trim(),
       data: dataEvento,
       oraInizio: oraInizioEv,
@@ -85,27 +115,71 @@ export default function ModuloEventiTurni({ eventi, turni, soci }: Props) {
       postiDisponibili: Number(postiDisponibili) || 0,
       stato: statoEvento,
       note: noteEvento.trim()
-    });
+    };
 
-    setEventoSelezionatoId(docRef.id);
-    setTitolo('');
-    setLuogo('');
-    setNoteEvento('');
-    setModaleEventoAperto(false);
+    try {
+      if (eventoInModifica) {
+        await updateDoc(doc(db, 'eventi', eventoInModifica.id), payload);
+        notifica('Evento aggiornato.', 'success');
+      } else {
+        const docRef = await addDoc(collection(db, 'eventi'), payload);
+        setEventoSelezionatoId(docRef.id);
+        notifica('Evento creato.', 'success');
+      }
+
+      setEventoInModifica(null);
+      setTitolo('');
+      setLuogo('');
+      setNoteEvento('');
+      setModaleEventoAperto(false);
+    } catch (err: any) {
+      notifica(`Errore salvataggio evento: ${err?.message || 'operazione non riuscita'}`, 'error');
+    }
   };
 
   const aggiornaStatoEvento = async (eventoId: string, nuovoStato: EventoAssocia['stato']) => {
-    await updateDoc(doc(db, 'eventi', eventoId), { stato: nuovoStato });
+    try {
+      await updateDoc(doc(db, 'eventi', eventoId), { stato: nuovoStato });
+    } catch (err: any) {
+      notifica(`Errore aggiornamento stato: ${err?.message || 'operazione non riuscita'}`, 'error');
+    }
   };
 
   const eliminaEvento = async (ev: EventoAssocia) => {
-    if (!window.confirm(`Eliminare l'evento "${ev.titolo}"?`)) return;
-    await deleteDoc(doc(db, 'eventi', ev.id));
-    if (eventoAttivo?.id === ev.id) setEventoSelezionatoId('');
+    const turniCollegati = turni.filter((t) => t.eventoId === ev.id);
+    const ok = await conferma({
+      titolo: 'Elimina evento',
+      messaggio:
+        turniCollegati.length > 0
+          ? `Eliminare l'evento "${ev.titolo}" e i ${turniCollegati.length} turni collegati?`
+          : `Eliminare l'evento "${ev.titolo}"?`,
+      testoConferma: 'Elimina',
+    });
+    if (!ok) return;
+
+    try {
+      await Promise.allSettled(
+        turniCollegati.map((t) => deleteDoc(doc(db, 'turni', t.id)))
+      );
+      await deleteDoc(doc(db, 'eventi', ev.id));
+      if (eventoAttivo?.id === ev.id) setEventoSelezionatoId('');
+      if (eventoInModifica?.id === ev.id) {
+        setEventoInModifica(null);
+        setModaleEventoAperto(false);
+      }
+      if (turnoInModifica && turniCollegati.some((t) => t.id === turnoInModifica.id)) {
+        setTurnoInModifica(null);
+        setModaleTurnoAperto(false);
+      }
+      notifica('Evento eliminato dal database.', 'success');
+    } catch (err: any) {
+      notifica(`Errore eliminazione evento: ${err?.message || 'operazione non riuscita'}`, 'error');
+    }
   };
 
   const apriNuovoTurno = () => {
     if (!eventoAttivo) return;
+    setTurnoInModifica(null);
     setRuoloTurno('Accoglienza e Presidio');
     setOraInizioTurno(eventoAttivo.oraInizio || '09:00');
     setOraFineTurno(eventoAttivo.oraFine || '12:00');
@@ -115,28 +189,61 @@ export default function ModuloEventiTurni({ eventi, turni, soci }: Props) {
     setModaleTurnoAperto(true);
   };
 
+  const apriModificaTurno = (turno: TurnoEvento) => {
+    setTurnoInModifica(turno);
+    setRuoloTurno(turno.ruolo);
+    setOraInizioTurno(turno.oraInizio);
+    setOraFineTurno(turno.oraFine);
+    setVolontariRichiesti(turno.volontariRichiesti);
+    setAssegnatiSelezionati(turno.assegnatiIds || []);
+    setNoteTurno(turno.note || '');
+    setModaleTurnoAperto(true);
+  };
+
   const toggleAssegnatoForm = (socioId: string) => {
     setAssegnatiSelezionati((prev) =>
       prev.includes(socioId) ? prev.filter((id) => id !== socioId) : [...prev, socioId]
     );
   };
 
-  const salvaNuovoTurno = async (e: React.FormEvent) => {
+  const salvaTurno = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!eventoAttivo) return;
 
-    await addDoc(collection(db, 'turni'), {
-      eventoId: eventoAttivo.id,
-      ruolo: ruoloTurno.trim(),
-      oraInizio: oraInizioTurno,
-      oraFine: oraFineTurno,
-      volontariRichiesti: Math.max(1, Number(volontariRichiesti) || 1),
-      assegnatiIds: assegnatiSelezionati,
-      presentiIds: assegnatiSelezionati, // Pre-popolato sugli assegnati, modificabile con 1 clic
-      note: noteTurno.trim()
-    });
+    try {
+      if (turnoInModifica) {
+        const presentiAggiornati = (turnoInModifica.presentiIds || []).filter((id) =>
+          assegnatiSelezionati.includes(id)
+        );
+        await updateDoc(doc(db, 'turni', turnoInModifica.id), {
+          ruolo: ruoloTurno.trim(),
+          oraInizio: oraInizioTurno,
+          oraFine: oraFineTurno,
+          volontariRichiesti: Math.max(1, Number(volontariRichiesti) || 1),
+          assegnatiIds: assegnatiSelezionati,
+          presentiIds: presentiAggiornati,
+          note: noteTurno.trim()
+        });
+        notifica('Turno aggiornato.', 'success');
+      } else {
+        await addDoc(collection(db, 'turni'), {
+          eventoId: eventoAttivo.id,
+          ruolo: ruoloTurno.trim(),
+          oraInizio: oraInizioTurno,
+          oraFine: oraFineTurno,
+          volontariRichiesti: Math.max(1, Number(volontariRichiesti) || 1),
+          assegnatiIds: assegnatiSelezionati,
+          presentiIds: assegnatiSelezionati, // Pre-popolato sugli assegnati, modificabile con 1 clic
+          note: noteTurno.trim()
+        });
+        notifica('Turno aggiunto.', 'success');
+      }
 
-    setModaleTurnoAperto(false);
+      setTurnoInModifica(null);
+      setModaleTurnoAperto(false);
+    } catch (err: any) {
+      notifica(`Errore salvataggio turno: ${err?.message || 'operazione non riuscita'}`, 'error');
+    }
   };
 
   const togglePresenzaTurno = async (turno: TurnoEvento, socioId: string) => {
@@ -145,22 +252,45 @@ export default function ModuloEventiTurni({ eventi, turni, soci }: Props) {
       ? attuali.filter((id) => id !== socioId)
       : [...attuali, socioId];
 
-    await updateDoc(doc(db, 'turni', turno.id), { presentiIds: aggiornati });
+    try {
+      await updateDoc(doc(db, 'turni', turno.id), { presentiIds: aggiornati });
+    } catch (err: any) {
+      notifica(`Errore aggiornamento presenze: ${err?.message || 'operazione non riuscita'}`, 'error');
+    }
   };
 
   const aggiungiPresenteRapido = async (turno: TurnoEvento, socioId: string) => {
     if (!socioId) return;
     const assegnati = turno.assegnatiIds || [];
     const presenti = turno.presentiIds || [];
-    await updateDoc(doc(db, 'turni', turno.id), {
-      assegnatiIds: assegnati.includes(socioId) ? assegnati : [...assegnati, socioId],
-      presentiIds: presenti.includes(socioId) ? presenti : [...presenti, socioId]
-    });
+    try {
+      await updateDoc(doc(db, 'turni', turno.id), {
+        assegnatiIds: assegnati.includes(socioId) ? assegnati : [...assegnati, socioId],
+        presentiIds: presenti.includes(socioId) ? presenti : [...presenti, socioId]
+      });
+    } catch (err: any) {
+      notifica(`Errore aggiunta presente: ${err?.message || 'operazione non riuscita'}`, 'error');
+    }
   };
 
   const eliminaTurno = async (turno: TurnoEvento) => {
-    if (!window.confirm(`Eliminare il turno "${turno.ruolo}"?`)) return;
-    await deleteDoc(doc(db, 'turni', turno.id));
+    const ok = await conferma({
+      titolo: 'Elimina turno',
+      messaggio: `Eliminare il turno "${turno.ruolo}"?`,
+      testoConferma: 'Elimina',
+    });
+    if (!ok) return;
+
+    try {
+      await deleteDoc(doc(db, 'turni', turno.id));
+      if (turnoInModifica?.id === turno.id) {
+        setTurnoInModifica(null);
+        setModaleTurnoAperto(false);
+      }
+      notifica('Turno eliminato dal database.', 'success');
+    } catch (err: any) {
+      notifica(`Errore eliminazione turno: ${err?.message || 'operazione non riuscita'}`, 'error');
+    }
   };
 
   const getSocioLabel = (id: string) => {
@@ -295,7 +425,7 @@ export default function ModuloEventiTurni({ eventi, turni, soci }: Props) {
         </div>
 
         <button
-          onClick={() => setModaleEventoAperto(true)}
+          onClick={apriNuovoEvento}
           className="inline-flex items-center gap-1.5 px-4 py-2 bg-blue-900 hover:bg-blue-800 text-white rounded-lg text-sm font-semibold"
         >
           <Plus className="w-4 h-4" /> Nuovo Evento
@@ -413,6 +543,15 @@ export default function ModuloEventiTurni({ eventi, turni, soci }: Props) {
                   </button>
 
                   <button
+                    type="button"
+                    onClick={() => apriModificaEvento(eventoAttivo)}
+                    className="p-1.5 text-blue-700 hover:bg-blue-50 rounded-lg"
+                    title="Modifica evento"
+                  >
+                    <Edit2 className="w-4 h-4" />
+                  </button>
+
+                  <button
                     onClick={() => eliminaEvento(eventoAttivo)}
                     className="p-1.5 text-red-600 hover:bg-red-50 rounded-lg"
                     title="Elimina evento"
@@ -463,6 +602,14 @@ export default function ModuloEventiTurni({ eventi, turni, soci }: Props) {
                               </span>
                             )}
                             <button
+                              type="button"
+                              onClick={() => apriModificaTurno(turno)}
+                              className="p-1 text-blue-700 hover:bg-blue-50 rounded"
+                              title="Modifica turno"
+                            >
+                              <Edit2 className="w-4 h-4" />
+                            </button>
+                            <button
                               onClick={() => eliminaTurno(turno)}
                               className="p-1 text-red-600 hover:bg-red-50 rounded"
                               title="Elimina turno"
@@ -471,6 +618,12 @@ export default function ModuloEventiTurni({ eventi, turni, soci }: Props) {
                             </button>
                           </div>
                         </div>
+
+                        {turno.note && (
+                          <div className="text-xs text-slate-600 bg-slate-50 px-2.5 py-1.5 rounded border border-slate-100">
+                            {turno.note}
+                          </div>
+                        )}
 
                         {/* CHECK-IN PRESENZE */}
                         <div className="space-y-1.5">
@@ -531,18 +684,20 @@ export default function ModuloEventiTurni({ eventi, turni, soci }: Props) {
         </div>
       </div>
 
-      {/* MODALE NUOVO EVENTO */}
+      {/* MODALE NUOVO / MODIFICA EVENTO */}
       {modaleEventoAperto && (
         <div className="fixed inset-0 bg-black/50 flex items-center justify-center p-4 z-50">
           <div className="bg-white rounded-xl max-w-lg w-full p-6 shadow-xl space-y-4">
             <div className="flex items-center justify-between border-b border-slate-200 pb-2">
-              <h3 className="font-bold text-base text-slate-900">Nuovo Evento / Attività</h3>
+              <h3 className="font-bold text-base text-slate-900">
+                {eventoInModifica ? `Modifica Evento: ${eventoInModifica.titolo}` : 'Nuovo Evento / Attività'}
+              </h3>
               <button onClick={() => setModaleEventoAperto(false)} className="text-slate-400 hover:text-slate-700">
                 <X className="w-5 h-5" />
               </button>
             </div>
 
-            <form onSubmit={salvaNuovoEvento} className="space-y-3 text-sm">
+            <form onSubmit={salvaEvento} className="space-y-3 text-sm">
               <div>
                 <label className="block text-xs font-bold text-slate-600 mb-1">Titolo Evento *</label>
                 <input
@@ -609,14 +764,29 @@ export default function ModuloEventiTurni({ eventi, turni, soci }: Props) {
                 </div>
               </div>
 
-              <div>
-                <label className="block text-xs font-bold text-slate-600 mb-1">Note</label>
-                <textarea
-                  rows={2}
-                  value={noteEvento}
-                  onChange={(e) => setNoteEvento(e.target.value)}
-                  className="w-full px-3 py-2 border border-slate-300 rounded-lg"
-                />
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-bold text-slate-600 mb-1">Stato Evento</label>
+                  <select
+                    value={statoEvento}
+                    onChange={(e) => setStatoEvento(e.target.value as EventoAssocia['stato'])}
+                    className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white"
+                  >
+                    <option value="programmato">Programmato</option>
+                    <option value="in_corso">In corso</option>
+                    <option value="concluso">Concluso</option>
+                    <option value="annullato">Annullato</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-slate-600 mb-1">Note</label>
+                  <input
+                    type="text"
+                    value={noteEvento}
+                    onChange={(e) => setNoteEvento(e.target.value)}
+                    className="w-full px-3 py-2 border border-slate-300 rounded-lg"
+                  />
+                </div>
               </div>
 
               <div className="flex justify-end gap-2 pt-2">
@@ -631,7 +801,7 @@ export default function ModuloEventiTurni({ eventi, turni, soci }: Props) {
                   type="submit"
                   className="px-5 py-2 bg-blue-900 hover:bg-blue-800 text-white rounded-lg font-semibold"
                 >
-                  Salva Evento
+                  {eventoInModifica ? 'Salva Modifiche' : 'Salva Evento'}
                 </button>
               </div>
             </form>
@@ -639,18 +809,20 @@ export default function ModuloEventiTurni({ eventi, turni, soci }: Props) {
         </div>
       )}
 
-      {/* MODALE NUOVO TURNO */}
+      {/* MODALE NUOVO / MODIFICA TURNO */}
       {modaleTurnoAperto && eventoAttivo && (
         <div className="fixed inset-0 bg-black/50 flex items-center justify-center p-4 z-50">
           <div className="bg-white rounded-xl max-w-lg w-full max-h-[90vh] overflow-y-auto p-6 shadow-xl space-y-4">
             <div className="flex items-center justify-between border-b border-slate-200 pb-2">
-              <h3 className="font-bold text-base text-slate-900">Nuovo Turno — {eventoAttivo.titolo}</h3>
+              <h3 className="font-bold text-base text-slate-900">
+                {turnoInModifica ? `Modifica Turno: ${turnoInModifica.ruolo}` : `Nuovo Turno — ${eventoAttivo.titolo}`}
+              </h3>
               <button onClick={() => setModaleTurnoAperto(false)} className="text-slate-400 hover:text-slate-700">
                 <X className="w-5 h-5" />
               </button>
             </div>
 
-            <form onSubmit={salvaNuovoTurno} className="space-y-3 text-sm">
+            <form onSubmit={salvaTurno} className="space-y-3 text-sm">
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <div className="sm:col-span-2">
                   <label className="block text-xs font-bold text-slate-600 mb-1">Ruolo / Postazione *</label>
@@ -729,6 +901,17 @@ export default function ModuloEventiTurni({ eventi, turni, soci }: Props) {
                 </div>
               </div>
 
+              <div>
+                <label className="block text-xs font-bold text-slate-600 mb-1">Note Turno</label>
+                <input
+                  type="text"
+                  value={noteTurno}
+                  onChange={(e) => setNoteTurno(e.target.value)}
+                  placeholder="Indicazioni operative per il turno..."
+                  className="w-full px-3 py-2 border border-slate-300 rounded-lg"
+                />
+              </div>
+
               <div className="flex justify-end gap-2 pt-2">
                 <button
                   type="button"
@@ -741,7 +924,7 @@ export default function ModuloEventiTurni({ eventi, turni, soci }: Props) {
                   type="submit"
                   className="px-5 py-2 bg-blue-900 hover:bg-blue-800 text-white rounded-lg font-semibold"
                 >
-                  Salva Turno
+                  {turnoInModifica ? 'Salva Modifiche' : 'Salva Turno'}
                 </button>
               </div>
             </form>

@@ -185,20 +185,17 @@ export async function salvaGiustificativoFirestore(
 
 export async function apriScaricaGiustificativo(allegato: AllegatoDocumento): Promise<void> {
   if (!allegato.allegatoDocId) {
-    alert('Riferimento allegato non disponibile.');
-    return;
+    throw new Error('Riferimento allegato non disponibile.');
   }
 
   const snap = await getDoc(doc(db, 'allegati_documenti', allegato.allegatoDocId));
   if (!snap.exists()) {
-    alert(`Allegato "${allegato.nomeFile}" non trovato in archivio.`);
-    return;
+    throw new Error(`Allegato "${allegato.nomeFile}" non trovato in archivio.`);
   }
 
   const dataUrl = snap.data().dataUrl as string;
   if (!dataUrl) {
-    alert('Contenuto del file non disponibile.');
-    return;
+    throw new Error('Contenuto del file non disponibile.');
   }
 
   // Converte DataURL in Blob URL temporaneo per apertura o download pulito su tutti i browser

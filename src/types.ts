@@ -258,14 +258,40 @@ export interface FatturaTesoriere {
   note?: string;
 }
 
+export type DirezioneProtocollo = 'entrata' | 'uscita' | 'interno';
+
+export type CollezioneSorgenteAlbo =
+  | 'albo_protocollo'
+  | 'conv_assemblee'
+  | 'verb_assemblee'
+  | 'conv_consigli'
+  | 'verb_consigli'
+  | 'atti_presidente'
+  | 'cariche';
+
+export interface VoceAlboAutonoma {
+  id: string;
+  protocollo: string;
+  data: string; // YYYY-MM-DD
+  direzione: DirezioneProtocollo;
+  tipologia: string;
+  oggetto: string;
+  soggettoRiferimento?: string;
+  note?: string;
+}
+
 export interface VoceAlboProtocollo {
   id: string;
   protocollo: string;
   data: string;
-  area: 'Assemblea' | 'Consiglio Direttivo' | 'Presidenza' | 'Cariche';
+  area: 'Assemblea' | 'Consiglio Direttivo' | 'Presidenza' | 'Cariche' | 'Protocollo Generale';
   tipologia: string;
   oggetto: string;
   soggettoRiferimento?: string;
+  direzione?: DirezioneProtocollo;
+  note?: string;
+  sourceCollection: CollezioneSorgenteAlbo;
+  sourceId: string;
 }
 
 export type TipologiaSpesaRimborso =

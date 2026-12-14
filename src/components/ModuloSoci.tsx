@@ -4,6 +4,7 @@ import {
 } from 'firebase/firestore';
 import { db } from '../firebase';
 import { type Socio, type QualificaSocio } from '../types';
+import { useDialog } from './DialogProvider';
 import {
   UserPlus, Search, MessageCircle, Download, Upload,
   Edit2, Trash2, CheckCircle2, AlertCircle, X, Zap
@@ -14,6 +15,7 @@ interface Props {
 }
 
 export default function ModuloSoci({ soci }: Props) {
+  const { conferma, notifica } = useDialog();
   const [ricerca, setRicerca] = useState('');
   const [filtroStato, setFiltroStato] = useState<'tutti' | 'regola' | 'scaduti' | 'volontari'>('tutti');
   const [modaleAperto, setModaleAperto] = useState(false);
@@ -99,8 +101,20 @@ export default function ModuloSoci({ soci }: Props) {
   };
 
   const eliminaSocio = async (socio: Socio) => {
-    if (window.confirm(`Confermi l'eliminazione di ${socio.cognome} ${socio.nome} dal Libro Soci?`)) {
+    const ok = await conferma({
+      titolo: 'Elimina Socio',
+      messaggio: `Confermi l'eliminazione di ${socio.cognome} ${socio.nome} dal Libro Soci?`,
+    });
+    if (!ok) return;
+    try {
       await deleteDoc(doc(db, 'soci', socio.id));
+      if (socioInModifica?.id === socio.id) {
+        setSocioInModifica(null);
+        setModaleAperto(false);
+      }
+      notifica(`Socio ${socio.cognome} ${socio.nome} eliminato.`, 'success');
+    } catch (err: any) {
+      notifica(err?.message || "Errore durante l'eliminazione del socio.", 'error');
     }
   };
 
@@ -111,11 +125,21 @@ export default function ModuloSoci({ soci }: Props) {
       ? fineAnnoCorrente
       : `${annoProssimo}-12-31`;
 
-    if (window.confirm(`Confermi il rinnovo quota per ${socio.cognome} ${socio.nome} fino al ${nuovaScadenza}?`)) {
+    const ok = await conferma({
+      titolo: 'Rinnovo Quota Associativa',
+      messaggio: `Confermi il rinnovo quota per ${socio.cognome} ${socio.nome} fino al ${nuovaScadenza}?`,
+      testoConferma: 'Rinnova',
+      distruttiva: false,
+    });
+    if (!ok) return;
+    try {
       await updateDoc(doc(db, 'soci', socio.id), {
         scadenzaQuota: nuovaScadenza,
         stato: 'attivo'
       });
+      notifica(`Quota rinnovata fino al ${nuovaScadenza}.`, 'success');
+    } catch (err: any) {
+      notifica(err?.message || 'Errore durante il rinnovo quota.', 'error');
     }
   };
 
@@ -123,7 +147,7 @@ export default function ModuloSoci({ soci }: Props) {
   const apriWhatsAppSollecito = (socio: Socio) => {
     let tel = socio.telefono.replace(/[^0-9]/g, '');
     if (!tel) {
-      alert('Numero di telefono mancante per questo socio.');
+      notifica('Numero di telefono mancante per questo socio.', 'error');
       return;
     }
     if (tel.length === 10 && tel.startsWith('3')) {
@@ -197,7 +221,7 @@ export default function ModuloSoci({ soci }: Props) {
       }
 
       await batch.commit();
-      alert(`Importazione completata: ${importati} soci aggiunti al database.`);
+      notifica(`Importazione completata: ${importati} soci aggiunti al database.`, 'success');
       if (fileInputRef.current) fileInputRef.current.value = '';
     };
     reader.readAsText(file, 'UTF-8');

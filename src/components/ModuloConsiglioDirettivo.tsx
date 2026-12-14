@@ -10,8 +10,9 @@ import {
   type DeliberaVerbale
 } from '../types';
 import {
-  FileText, Plus, Printer, Trash2, CheckSquare, Megaphone, X
+  FileText, Plus, Printer, Trash2, CheckSquare, Megaphone, X, Edit2
 } from 'lucide-react';
+import { useDialog } from './DialogProvider';
 
 interface Props {
   convConsigli: ConvocazioneConsiglio[];
@@ -26,13 +27,17 @@ export default function ModuloConsiglioDirettivo({
   soci,
   protocolliEsistenti,
 }: Props) {
+  const { conferma, notifica } = useDialog();
   const oggi = new Date().toISOString().split('T')[0];
   const anno = new Date().getFullYear();
 
-  const [scheda, setScheda] = useState<'verbali' | 'convocazioni'>('verbali');
+  const [scheda, setScheda] = useState<'convocazioni' | 'verbali'>('convocazioni');
   const [verbaleSelezionatoId, setVerbaleSelezionatoId] = useState('');
   const [modaleVerbaleAperto, setModaleVerbaleAperto] = useState(false);
   const [modaleConvAperto, setModaleConvAperto] = useState(false);
+  const [convInModifica, setConvInModifica] = useState<ConvocazioneConsiglio | null>(null);
+  const [verbInModifica, setVerbInModifica] = useState<VerbaleConsiglio | null>(null);
+  const [deliberaInModifica, setDeliberaInModifica] = useState<DeliberaVerbale | null>(null);
 
   // Stato form Convocazione Consiglio
   const [protocolloConv, setProtocolloConv] = useState('');
@@ -81,6 +86,7 @@ export default function ModuloConsiglioDirettivo({
   }, [verbaleSelezionatoId, verbConsigli, verbaliOrdinati]);
 
   const apriNuovaConvocazione = () => {
+    setConvInModifica(null);
     setProtocolloConv(generaNumeroProtocollo(dataInvioConv, protocolliEsistenti));
     setDataInvioConv(oggi);
     setDataSedutaConv(oggi);
@@ -92,12 +98,25 @@ export default function ModuloConsiglioDirettivo({
     setModaleConvAperto(true);
   };
 
+  const apriModificaConvocazione = (c: ConvocazioneConsiglio) => {
+    setConvInModifica(c);
+    setProtocolloConv(c.protocollo);
+    setDataInvioConv(c.dataInvio);
+    setDataSedutaConv(c.dataSeduta);
+    setOraSedutaConv(c.oraSeduta);
+    setLuogoConv(c.luogo);
+    setTipoSedutaConv(c.tipoSeduta);
+    setOdgConv(c.ordineDelGiorno);
+    setNoteConv(c.note || '');
+    setModaleConvAperto(true);
+  };
+
   const salvaConvocazione = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!odgConv.trim()) return;
 
     const prot = protocolloConv.trim() || generaNumeroProtocollo(dataInvioConv, protocolliEsistenti);
-    await addDoc(collection(db, 'conv_consigli'), {
+    const payload = {
       protocollo: prot,
       dataInvio: dataInvioConv,
       dataSeduta: dataSedutaConv,
@@ -106,14 +125,42 @@ export default function ModuloConsiglioDirettivo({
       tipoSeduta: tipoSedutaConv,
       ordineDelGiorno: odgConv.trim(),
       note: noteConv.trim() || null,
-    });
+    };
 
-    setModaleConvAperto(false);
+    try {
+      if (convInModifica) {
+        await updateDoc(doc(db, 'conv_consigli', convInModifica.id), payload);
+        notifica('Convocazione aggiornata.', 'success');
+      } else {
+        await addDoc(collection(db, 'conv_consigli'), payload);
+        notifica('Convocazione creata.', 'success');
+      }
+
+      setConvInModifica(null);
+      setModaleConvAperto(false);
+    } catch (err: any) {
+      notifica(`Errore salvataggio convocazione: ${err?.message || 'operazione non riuscita'}`, 'error');
+    }
   };
 
   const eliminaConvocazione = async (c: ConvocazioneConsiglio) => {
-    if (!window.confirm(`Eliminare la convocazione ${c.protocollo}?`)) return;
-    await deleteDoc(doc(db, 'conv_consigli', c.id));
+    const ok = await conferma({
+      titolo: 'Elimina convocazione',
+      messaggio: `Eliminare la convocazione ${c.protocollo}?`,
+      testoConferma: 'Elimina',
+    });
+    if (!ok) return;
+
+    try {
+      await deleteDoc(doc(db, 'conv_consigli', c.id));
+      if (convInModifica?.id === c.id) {
+        setConvInModifica(null);
+        setModaleConvAperto(false);
+      }
+      notifica('Convocazione eliminata dal database.', 'success');
+    } catch (err: any) {
+      notifica(`Errore eliminazione convocazione: ${err?.message || 'operazione non riuscita'}`, 'error');
+    }
   };
 
   const stampaConvocazione = (c: ConvocazioneConsiglio) => {
@@ -155,6 +202,7 @@ export default function ModuloConsiglioDirettivo({
   };
 
   const apriNuovoVerbale = (conv?: ConvocazioneConsiglio) => {
+    setVerbInModifica(null);
     const annoSed = (conv?.dataSeduta || dataSeduta).slice(0, 4) || String(anno);
     const progressivo = String(verbConsigli.length + 1).padStart(2, '0');
     setProtocolloVerb(generaNumeroProtocollo(conv?.dataSeduta || dataSeduta, protocolliEsistenti));
@@ -170,6 +218,21 @@ export default function ModuloConsiglioDirettivo({
     setModaleVerbaleAperto(true);
   };
 
+  const apriModificaVerbale = (v: VerbaleConsiglio) => {
+    setVerbInModifica(v);
+    setProtocolloVerb(v.protocollo);
+    setNumeroVerbale(v.numeroVerbale);
+    setDataSeduta(v.dataSeduta);
+    setOraInizio(v.oraInizio);
+    setOraFine(v.oraFine);
+    setLuogo(v.luogo);
+    setTipoSeduta(v.tipoSeduta);
+    setPresentiIds(v.presentiIds || []);
+    setOrdineDelGiorno(v.ordineDelGiorno);
+    setDiscussione(v.discussione || '');
+    setModaleVerbaleAperto(true);
+  };
+
   const salvaVerbale = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!ordineDelGiorno.trim()) return;
@@ -180,7 +243,7 @@ export default function ModuloConsiglioDirettivo({
       .map((s) => s.id)
       .filter((id) => !presentiIds.includes(id));
 
-    const docRef = await addDoc(collection(db, 'verb_consigli'), {
+    const payloadBase = {
       protocollo: prot,
       numeroVerbale: numeroVerbale.trim(),
       dataSeduta,
@@ -192,49 +255,132 @@ export default function ModuloConsiglioDirettivo({
       assentiIds: assentiCalcolati,
       ordineDelGiorno: ordineDelGiorno.trim(),
       discussione: discussione.trim(),
-      delibere: [],
-    });
-
-    setVerbaleSelezionatoId(docRef.id);
-    setModaleVerbaleAperto(false);
-  };
-
-  const aggiungiDelibera = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!verbaleAttivo || !oggettoDelibera.trim() || !testoDelibera.trim()) return;
-
-    const annoDel = verbaleAttivo.dataSeduta.slice(0, 4) || String(anno);
-    const numeroDel = `Delibera n. ${(verbaleAttivo.delibere?.length || 0) + 1}/${annoDel}`;
-    const nuovaDelibera: DeliberaVerbale = {
-      id: `${Date.now()}`,
-      numero: numeroDel,
-      oggetto: oggettoDelibera.trim(),
-      testoDelibera: testoDelibera.trim(),
-      esito: esitoDelibera,
-      votiFavorevoli: Number(votiFavorevoli) || 0,
-      votiContrari: Number(votiContrari) || 0,
-      astenuti: Number(astenuti) || 0,
     };
 
-    const aggiornate = [...(verbaleAttivo.delibere || []), nuovaDelibera];
-    await updateDoc(doc(db, 'verb_consigli', verbaleAttivo.id), { delibere: aggiornate });
+    try {
+      if (verbInModifica) {
+        await updateDoc(doc(db, 'verb_consigli', verbInModifica.id), payloadBase);
+        notifica('Verbale aggiornato.', 'success');
+      } else {
+        const docRef = await addDoc(collection(db, 'verb_consigli'), {
+          ...payloadBase,
+          delibere: [],
+        });
+        setVerbaleSelezionatoId(docRef.id);
+        notifica('Verbale creato.', 'success');
+      }
 
+      setVerbInModifica(null);
+      setModaleVerbaleAperto(false);
+    } catch (err: any) {
+      notifica(`Errore salvataggio verbale: ${err?.message || 'operazione non riuscita'}`, 'error');
+    }
+  };
+
+  const resetFormDelibera = () => {
+    setDeliberaInModifica(null);
     setOggettoDelibera('');
     setTestoDelibera('');
     setEsitoDelibera('approvata');
+    setVotiFavorevoli(3);
+    setVotiContrari(0);
+    setAstenuti(0);
+  };
+
+  const apriModificaDelibera = (d: DeliberaVerbale) => {
+    setDeliberaInModifica(d);
+    setOggettoDelibera(d.oggetto);
+    setTestoDelibera(d.testoDelibera);
+    setEsitoDelibera(d.esito);
+    setVotiFavorevoli(d.votiFavorevoli);
+    setVotiContrari(d.votiContrari);
+    setAstenuti(d.astenuti);
+  };
+
+  const salvaDelibera = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!verbaleAttivo || !oggettoDelibera.trim() || !testoDelibera.trim()) return;
+
+    try {
+      if (deliberaInModifica) {
+        const aggiornate = (verbaleAttivo.delibere || []).map((d) =>
+          d.id === deliberaInModifica.id
+            ? {
+                ...d,
+                oggetto: oggettoDelibera.trim(),
+                testoDelibera: testoDelibera.trim(),
+                esito: esitoDelibera,
+                votiFavorevoli: Number(votiFavorevoli) || 0,
+                votiContrari: Number(votiContrari) || 0,
+                astenuti: Number(astenuti) || 0,
+              }
+            : d
+        );
+        await updateDoc(doc(db, 'verb_consigli', verbaleAttivo.id), { delibere: aggiornate });
+        notifica('Delibera aggiornata.', 'success');
+      } else {
+        const annoDel = verbaleAttivo.dataSeduta.slice(0, 4) || String(anno);
+        const numeroDel = `Delibera n. ${(verbaleAttivo.delibere?.length || 0) + 1}/${annoDel}`;
+        const nuovaDelibera: DeliberaVerbale = {
+          id: `${Date.now()}`,
+          numero: numeroDel,
+          oggetto: oggettoDelibera.trim(),
+          testoDelibera: testoDelibera.trim(),
+          esito: esitoDelibera,
+          votiFavorevoli: Number(votiFavorevoli) || 0,
+          votiContrari: Number(votiContrari) || 0,
+          astenuti: Number(astenuti) || 0,
+        };
+
+        const aggiornate = [...(verbaleAttivo.delibere || []), nuovaDelibera];
+        await updateDoc(doc(db, 'verb_consigli', verbaleAttivo.id), { delibere: aggiornate });
+        notifica('Delibera aggiunta.', 'success');
+      }
+
+      resetFormDelibera();
+    } catch (err: any) {
+      notifica(`Errore salvataggio delibera: ${err?.message || 'operazione non riuscita'}`, 'error');
+    }
   };
 
   const eliminaDelibera = async (deliberaId: string) => {
     if (!verbaleAttivo) return;
-    if (!window.confirm('Eliminare questa delibera dal verbale?')) return;
-    const aggiornate = (verbaleAttivo.delibere || []).filter((d) => d.id !== deliberaId);
-    await updateDoc(doc(db, 'verb_consigli', verbaleAttivo.id), { delibere: aggiornate });
+    const ok = await conferma({
+      titolo: 'Elimina delibera',
+      messaggio: 'Eliminare questa delibera dal verbale?',
+      testoConferma: 'Elimina',
+    });
+    if (!ok) return;
+
+    try {
+      const aggiornate = (verbaleAttivo.delibere || []).filter((d) => d.id !== deliberaId);
+      await updateDoc(doc(db, 'verb_consigli', verbaleAttivo.id), { delibere: aggiornate });
+      if (deliberaInModifica?.id === deliberaId) resetFormDelibera();
+      notifica('Delibera eliminata.', 'success');
+    } catch (err: any) {
+      notifica(`Errore eliminazione delibera: ${err?.message || 'operazione non riuscita'}`, 'error');
+    }
   };
 
   const eliminaVerbale = async (v: VerbaleConsiglio) => {
-    if (!window.confirm(`Eliminare definitivamente "${v.numeroVerbale}"?`)) return;
-    await deleteDoc(doc(db, 'verb_consigli', v.id));
-    if (verbaleAttivo?.id === v.id) setVerbaleSelezionatoId('');
+    const ok = await conferma({
+      titolo: 'Elimina verbale',
+      messaggio: `Eliminare definitivamente "${v.numeroVerbale}"?`,
+      testoConferma: 'Elimina',
+    });
+    if (!ok) return;
+
+    try {
+      await deleteDoc(doc(db, 'verb_consigli', v.id));
+      if (verbaleAttivo?.id === v.id) setVerbaleSelezionatoId('');
+      if (verbInModifica?.id === v.id) {
+        setVerbInModifica(null);
+        setModaleVerbaleAperto(false);
+      }
+      notifica('Verbale eliminato dal database.', 'success');
+    } catch (err: any) {
+      notifica(`Errore eliminazione verbale: ${err?.message || 'operazione non riuscita'}`, 'error');
+    }
   };
 
   const getNomiSoci = (ids: string[]) => {
@@ -320,16 +466,6 @@ export default function ModuloConsiglioDirettivo({
         <div className="flex items-center gap-2">
           <button
             type="button"
-            onClick={() => setScheda('verbali')}
-            style={scheda === 'verbali' ? { backgroundColor: BRAND.colorePrimarioHex } : undefined}
-            className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-bold transition ${
-              scheda === 'verbali' ? 'text-white' : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
-            }`}
-          >
-            <FileText className="w-4 h-4" /> Verbali & Delibere ({verbConsigli.length})
-          </button>
-          <button
-            type="button"
             onClick={() => setScheda('convocazioni')}
             style={scheda === 'convocazioni' ? { backgroundColor: BRAND.colorePrimarioHex } : undefined}
             className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-bold transition ${
@@ -337,6 +473,16 @@ export default function ModuloConsiglioDirettivo({
             }`}
           >
             <Megaphone className="w-4 h-4" /> Convocazioni Consiglio ({convConsigli.length})
+          </button>
+          <button
+            type="button"
+            onClick={() => setScheda('verbali')}
+            style={scheda === 'verbali' ? { backgroundColor: BRAND.colorePrimarioHex } : undefined}
+            className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-bold transition ${
+              scheda === 'verbali' ? 'text-white' : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+            }`}
+          >
+            <FileText className="w-4 h-4" /> Verbali & Delibere ({verbConsigli.length})
           </button>
         </div>
 
@@ -399,6 +545,14 @@ export default function ModuloConsiglioDirettivo({
                     </button>
                     <button
                       type="button"
+                      onClick={() => apriModificaConvocazione(c)}
+                      className="p-1.5 text-blue-700 hover:bg-blue-50 rounded-lg"
+                      title="Modifica convocazione"
+                    >
+                      <Edit2 className="w-4 h-4" />
+                    </button>
+                    <button
+                      type="button"
                       onClick={() => eliminaConvocazione(c)}
                       className="p-1.5 text-red-600 hover:bg-red-50 rounded-lg"
                       title="Elimina convocazione"
@@ -411,6 +565,11 @@ export default function ModuloConsiglioDirettivo({
                   <strong>Ordine del Giorno:</strong>
                   <div className="mt-1">{c.ordineDelGiorno}</div>
                 </div>
+                {c.note && (
+                  <div className="text-xs text-slate-600 bg-slate-50 p-2 rounded border border-slate-100">
+                    <strong>Note:</strong> {c.note}
+                  </div>
+                )}
               </div>
             ))
           )}
@@ -431,7 +590,7 @@ export default function ModuloConsiglioDirettivo({
                 return (
                   <div
                     key={v.id}
-                    onClick={() => setVerbaleSelezionatoId(v.id)}
+                    onClick={() => { setVerbaleSelezionatoId(v.id); resetFormDelibera(); }}
                     className={`p-3.5 rounded-xl border cursor-pointer transition ${
                       attivo ? 'bg-blue-50/60 border-blue-700' : 'bg-white border-slate-200 hover:border-slate-300'
                     }`}
@@ -468,12 +627,22 @@ export default function ModuloConsiglioDirettivo({
                   </div>
                   <div className="flex items-center gap-2">
                     <button
+                      type="button"
                       onClick={stampaVerbale}
                       className="inline-flex items-center gap-1.5 px-3 py-1.5 border border-slate-300 hover:bg-slate-50 text-slate-700 rounded-lg text-xs font-semibold"
                     >
                       <Printer className="w-3.5 h-3.5" /> Stampa Verbale
                     </button>
                     <button
+                      type="button"
+                      onClick={() => apriModificaVerbale(verbaleAttivo)}
+                      className="p-1.5 text-blue-700 hover:bg-blue-50 rounded-lg"
+                      title="Modifica verbale"
+                    >
+                      <Edit2 className="w-4 h-4" />
+                    </button>
+                    <button
+                      type="button"
                       onClick={() => eliminaVerbale(verbaleAttivo)}
                       className="p-1.5 text-red-600 hover:bg-red-50 rounded-lg"
                       title="Elimina verbale"
@@ -508,6 +677,15 @@ export default function ModuloConsiglioDirettivo({
                             {d.esito}
                           </span>
                           <button
+                            type="button"
+                            onClick={() => apriModificaDelibera(d)}
+                            className="text-blue-700 hover:bg-blue-100 p-1 rounded"
+                            title="Modifica delibera"
+                          >
+                            <Edit2 className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            type="button"
                             onClick={() => eliminaDelibera(d.id)}
                             className="text-red-600 hover:bg-red-100 p-1 rounded"
                             title="Elimina delibera"
@@ -523,8 +701,21 @@ export default function ModuloConsiglioDirettivo({
                     </div>
                   ))}
 
-                  <form onSubmit={aggiungiDelibera} className="p-3.5 rounded-xl border border-slate-200 bg-white space-y-3 text-sm">
-                    <div className="text-xs font-bold uppercase text-slate-600">+ Aggiungi Delibera</div>
+                  <form onSubmit={salvaDelibera} className="p-3.5 rounded-xl border border-slate-200 bg-white space-y-3 text-sm">
+                    <div className="flex items-center justify-between">
+                      <div className="text-xs font-bold uppercase text-slate-600">
+                        {deliberaInModifica ? `Modifica ${deliberaInModifica.numero}` : '+ Aggiungi Delibera'}
+                      </div>
+                      {deliberaInModifica && (
+                        <button
+                          type="button"
+                          onClick={resetFormDelibera}
+                          className="text-xs font-semibold text-slate-500 hover:text-slate-800"
+                        >
+                          Annulla modifica
+                        </button>
+                      )}
+                    </div>
                     <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
                       <input
                         type="text"
@@ -570,9 +761,20 @@ export default function ModuloConsiglioDirettivo({
                         </label>
                       </div>
 
-                      <button type="submit" style={{ backgroundColor: BRAND.colorePrimarioHex }} className="px-4 py-1.5 text-white font-semibold rounded-lg">
-                        Salva Delibera
-                      </button>
+                      <div className="flex items-center gap-2">
+                        {deliberaInModifica && (
+                          <button
+                            type="button"
+                            onClick={resetFormDelibera}
+                            className="px-3 py-1.5 border border-slate-300 text-slate-700 font-semibold rounded-lg"
+                          >
+                            Annulla
+                          </button>
+                        )}
+                        <button type="submit" style={{ backgroundColor: BRAND.colorePrimarioHex }} className="px-4 py-1.5 text-white font-semibold rounded-lg">
+                          {deliberaInModifica ? 'Salva Modifiche' : 'Salva Delibera'}
+                        </button>
+                      </div>
                     </div>
                   </form>
                 </div>
@@ -582,21 +784,27 @@ export default function ModuloConsiglioDirettivo({
         </div>
       )}
 
-      {/* MODALE NUOVA CONVOCAZIONE CONSIGLIO */}
+      {/* MODALE NUOVA / MODIFICA CONVOCAZIONE CONSIGLIO */}
       {modaleConvAperto && (
         <div className="fixed inset-0 bg-black/50 flex items-center justify-center p-4 z-50">
           <div className="bg-white rounded-xl max-w-lg w-full max-h-[90vh] overflow-y-auto p-6 shadow-xl space-y-4">
             <div className="flex items-center justify-between border-b border-slate-200 pb-2">
-              <h3 className="font-bold text-base text-slate-900">Nuova Convocazione Consiglio Direttivo</h3>
-              <button onClick={() => setModaleConvAperto(false)} className="text-slate-400 hover:text-slate-700">
+              <h3 className="font-bold text-base text-slate-900">
+                {convInModifica ? `Modifica Convocazione ${convInModifica.protocollo}` : 'Nuova Convocazione Consiglio Direttivo'}
+              </h3>
+              <button type="button" onClick={() => { setConvInModifica(null); setModaleConvAperto(false); }} className="text-slate-400 hover:text-slate-700">
                 <X className="w-5 h-5" />
               </button>
             </div>
             <form onSubmit={salvaConvocazione} className="space-y-3 text-sm">
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <div>
                   <label className="block text-xs font-bold text-slate-600 mb-1">Protocollo *</label>
                   <input type="text" required value={protocolloConv} onChange={(e) => setProtocolloConv(e.target.value)} className="w-full px-3 py-2 border border-slate-300 rounded-lg font-mono text-xs" />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-slate-600 mb-1">Data Invio</label>
+                  <input type="date" value={dataInvioConv} onChange={(e) => setDataInvioConv(e.target.value)} className="w-full px-3 py-2 border border-slate-300 rounded-lg" />
                 </div>
                 <div>
                   <label className="block text-xs font-bold text-slate-600 mb-1">Tipo Seduta</label>
@@ -624,22 +832,30 @@ export default function ModuloConsiglioDirettivo({
                 <label className="block text-xs font-bold text-slate-600 mb-1">Ordine del Giorno *</label>
                 <textarea rows={3} required value={odgConv} onChange={(e) => setOdgConv(e.target.value)} className="w-full px-3 py-2 border border-slate-300 rounded-lg" />
               </div>
+              <div>
+                <label className="block text-xs font-bold text-slate-600 mb-1">Note</label>
+                <input type="text" value={noteConv} onChange={(e) => setNoteConv(e.target.value)} placeholder="Eventuali note per i consiglieri..." className="w-full px-3 py-2 border border-slate-300 rounded-lg" />
+              </div>
               <div className="flex justify-end gap-2 pt-2">
-                <button type="button" onClick={() => setModaleConvAperto(false)} className="px-4 py-2 border border-slate-300 rounded-lg text-slate-700">Annulla</button>
-                <button type="submit" style={{ backgroundColor: BRAND.colorePrimarioHex }} className="px-5 py-2 text-white rounded-lg font-semibold">Salva Convocazione</button>
+                <button type="button" onClick={() => { setConvInModifica(null); setModaleConvAperto(false); }} className="px-4 py-2 border border-slate-300 rounded-lg text-slate-700">Annulla</button>
+                <button type="submit" style={{ backgroundColor: BRAND.colorePrimarioHex }} className="px-5 py-2 text-white rounded-lg font-semibold">
+                  {convInModifica ? 'Salva Modifiche' : 'Salva Convocazione'}
+                </button>
               </div>
             </form>
           </div>
         </div>
       )}
 
-      {/* MODALE NUOVO VERBALE CONSIGLIO */}
+      {/* MODALE NUOVO / MODIFICA VERBALE CONSIGLIO */}
       {modaleVerbaleAperto && (
         <div className="fixed inset-0 bg-black/50 flex items-center justify-center p-4 z-50">
           <div className="bg-white rounded-xl max-w-lg w-full max-h-[90vh] overflow-y-auto p-6 shadow-xl space-y-4">
             <div className="flex items-center justify-between border-b border-slate-200 pb-2">
-              <h3 className="font-bold text-base text-slate-900">Nuovo Verbale del Consiglio</h3>
-              <button onClick={() => setModaleVerbaleAperto(false)} className="text-slate-400 hover:text-slate-700">
+              <h3 className="font-bold text-base text-slate-900">
+                {verbInModifica ? `Modifica ${verbInModifica.numeroVerbale}` : 'Nuovo Verbale del Consiglio'}
+              </h3>
+              <button type="button" onClick={() => { setVerbInModifica(null); setModaleVerbaleAperto(false); }} className="text-slate-400 hover:text-slate-700">
                 <X className="w-5 h-5" />
               </button>
             </div>
@@ -708,11 +924,11 @@ export default function ModuloConsiglioDirettivo({
               </div>
 
               <div className="flex justify-end gap-2 pt-2">
-                <button type="button" onClick={() => setModaleVerbaleAperto(false)} className="px-4 py-2 border border-slate-300 rounded-lg text-slate-700">
+                <button type="button" onClick={() => { setVerbInModifica(null); setModaleVerbaleAperto(false); }} className="px-4 py-2 border border-slate-300 rounded-lg text-slate-700">
                   Annulla
                 </button>
                 <button type="submit" style={{ backgroundColor: BRAND.colorePrimarioHex }} className="px-5 py-2 text-white rounded-lg font-semibold">
-                  Crea Verbale
+                  {verbInModifica ? 'Salva Modifiche' : 'Crea Verbale'}
                 </button>
               </div>
             </form>

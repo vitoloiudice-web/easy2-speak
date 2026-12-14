@@ -7,8 +7,9 @@ import {
   type FatturaTesoriere,
   type RigaFattura
 } from '../types';
+import { useDialog } from './DialogProvider';
 import {
-  Receipt, Plus, Printer, Download, Trash2, CheckCircle2, Wallet, X
+  Receipt, Plus, Printer, Download, Trash2, CheckCircle2, Wallet, X, Edit2
 } from 'lucide-react';
 
 interface Props {
@@ -46,12 +47,14 @@ function calcolaTotaliRighe(righe: RigaFattura[]) {
 }
 
 export default function ModuloTesoreriaFatture({ fatture }: Props) {
+  const { conferma, notifica } = useDialog();
   const oggi = new Date().toISOString().split('T')[0];
 
   const [filtroDirezione, setFiltroDirezione] = useState<'tutte' | FatturaTesoriere['direzione']>('tutte');
   const [modaleAperta, setModaleAperta] = useState(false);
+  const [fatturaInModifica, setFatturaInModifica] = useState<FatturaTesoriere | null>(null);
 
-  // Form nuova fattura
+  // Form fattura (nuova / modifica)
   const [direzione, setDirezione] = useState<FatturaTesoriere['direzione']>('emessa_vs_terzi');
   const [numeroFattura, setNumeroFattura] = useState('');
   const [dataEmissione, setDataEmissione] = useState(oggi);
@@ -60,6 +63,7 @@ export default function ModuloTesoreriaFatture({ fatture }: Props) {
   const [cfPivaTerzo, setCfPivaTerzo] = useState('');
   const [codiceDestinatarioSdi, setCodiceDestinatarioSdi] = useState('0000000');
   const [pecTerzo, setPecTerzo] = useState('');
+  const [statoPagamento, setStatoPagamento] = useState<FatturaTesoriere['statoPagamento']>('da_pagare');
   const [righe, setRighe] = useState<RigaFattura[]>([
     { descrizione: '', quantita: 1, prezzoUnitario: 0, aliquotaIvaPct: 0 },
   ]);
@@ -92,6 +96,7 @@ export default function ModuloTesoreriaFatture({ fatture }: Props) {
   const apriNuovaFattura = (dir: FatturaTesoriere['direzione']) => {
     const prog = String(fatture.filter((f) => f.direzione === dir).length + 1).padStart(3, '0');
     const anno = oggi.slice(0, 4);
+    setFatturaInModifica(null);
     setDirezione(dir);
     setNumeroFattura(dir === 'emessa_vs_terzi' ? `FE-${anno}-${prog}` : `FR-${anno}-${prog}`);
     setDataEmissione(oggi);
@@ -100,8 +105,29 @@ export default function ModuloTesoreriaFatture({ fatture }: Props) {
     setCfPivaTerzo('');
     setCodiceDestinatarioSdi('0000000');
     setPecTerzo('');
+    setStatoPagamento('da_pagare');
     setRighe([{ descrizione: '', quantita: 1, prezzoUnitario: 0, aliquotaIvaPct: 0 }]);
     setNote('');
+    setModaleAperta(true);
+  };
+
+  const apriModificaFattura = (f: FatturaTesoriere) => {
+    setFatturaInModifica(f);
+    setDirezione(f.direzione);
+    setNumeroFattura(f.numeroFattura);
+    setDataEmissione(f.dataEmissione);
+    setDataScadenza(f.dataScadenza || '');
+    setSoggettoTerzo(f.soggettoTerzo);
+    setCfPivaTerzo(f.cfPivaTerzo || '');
+    setCodiceDestinatarioSdi(f.codiceDestinatarioSdi || '0000000');
+    setPecTerzo(f.pecTerzo || '');
+    setStatoPagamento(f.statoPagamento);
+    setRighe(
+      f.righe?.length
+        ? f.righe.map((r) => ({ ...r }))
+        : [{ descrizione: '', quantita: 1, prezzoUnitario: 0, aliquotaIvaPct: 0 }]
+    );
+    setNote(f.note || '');
     setModaleAperta(true);
   };
 
@@ -136,8 +162,7 @@ export default function ModuloTesoreriaFatture({ fatture }: Props) {
     }));
 
     const tot = calcolaTotaliRighe(righeValide);
-
-    await addDoc(collection(db, 'fatture'), {
+    const payload = {
       direzione,
       numeroFattura: numeroFattura.trim(),
       dataEmissione,
@@ -150,12 +175,21 @@ export default function ModuloTesoreriaFatture({ fatture }: Props) {
       imponibile: tot.imponibile,
       ivaTotale: tot.ivaTotale,
       totaleDocumento: tot.totaleDocumento,
-      statoPagamento: 'da_pagare',
-      registrataInPrimaNota: false,
+      statoPagamento,
       note: note.trim() || null,
-    });
+    };
+
+    if (fatturaInModifica) {
+      await updateDoc(doc(db, 'fatture', fatturaInModifica.id), payload);
+    } else {
+      await addDoc(collection(db, 'fatture'), {
+        ...payload,
+        registrataInPrimaNota: false,
+      });
+    }
 
     setModaleAperta(false);
+    setFatturaInModifica(null);
   };
 
   const segnaSaldata = async (f: FatturaTesoriere) => {
@@ -183,8 +217,21 @@ export default function ModuloTesoreriaFatture({ fatture }: Props) {
   };
 
   const eliminaFattura = async (f: FatturaTesoriere) => {
-    if (!window.confirm(`Eliminare la fattura ${f.numeroFattura}?`)) return;
-    await deleteDoc(doc(db, 'fatture', f.id));
+    const ok = await conferma({
+      titolo: 'Elimina Fattura',
+      messaggio: `Eliminare la fattura ${f.numeroFattura}?`,
+    });
+    if (!ok) return;
+    try {
+      await deleteDoc(doc(db, 'fatture', f.id));
+      if (fatturaInModifica?.id === f.id) {
+        setFatturaInModifica(null);
+        setModaleAperta(false);
+      }
+      notifica(`Fattura ${f.numeroFattura} eliminata.`, 'success');
+    } catch (err: any) {
+      notifica(err?.message || "Errore durante l'eliminazione della fattura.", 'error');
+    }
   };
 
   const esportaXmlFatturaElettronica = (f: FatturaTesoriere) => {
@@ -474,6 +521,14 @@ export default function ModuloTesoreriaFatture({ fatture }: Props) {
                         </button>
                         <button
                           type="button"
+                          onClick={() => apriModificaFattura(f)}
+                          className="p-1.5 text-blue-700 hover:bg-blue-50 rounded-lg inline-flex items-center"
+                          title="Modifica fattura"
+                        >
+                          <Edit2 className="w-4 h-4" />
+                        </button>
+                        <button
+                          type="button"
                           onClick={() => eliminaFattura(f)}
                           className="p-1.5 text-red-600 hover:bg-red-50 rounded-lg inline-flex items-center"
                           title="Elimina fattura"
@@ -490,13 +545,17 @@ export default function ModuloTesoreriaFatture({ fatture }: Props) {
         </div>
       </div>
 
-      {/* MODALE NUOVA FATTURA */}
+      {/* MODALE NUOVA / MODIFICA FATTURA */}
       {modaleAperta && (
         <div className="fixed inset-0 bg-black/50 flex items-center justify-center p-4 z-50">
           <div className="bg-white rounded-xl max-w-2xl w-full max-h-[90vh] overflow-y-auto p-6 shadow-xl space-y-4">
             <div className="flex items-center justify-between border-b border-slate-200 pb-2">
               <h3 className="font-bold text-base text-slate-900">
-                {direzione === 'emessa_vs_terzi' ? 'Nuova Fattura Emessa vs Terzi' : 'Registra Fattura Ricevuta da Terzi'}
+                {fatturaInModifica
+                  ? `Modifica Fattura ${fatturaInModifica.numeroFattura}`
+                  : direzione === 'emessa_vs_terzi'
+                    ? 'Nuova Fattura Emessa vs Terzi'
+                    : 'Registra Fattura Ricevuta da Terzi'}
               </h3>
               <button onClick={() => setModaleAperta(false)} className="text-slate-400 hover:text-slate-700">
                 <X className="w-5 h-5" />
@@ -607,12 +666,36 @@ export default function ModuloTesoreriaFatture({ fatture }: Props) {
                 <span>Totale: <strong>{formatEuro(anteprimaTotali.totaleDocumento)}</strong></span>
               </div>
 
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-bold text-slate-600 mb-1">Stato Pagamento</label>
+                  <select
+                    value={statoPagamento}
+                    onChange={(e) => setStatoPagamento(e.target.value as FatturaTesoriere['statoPagamento'])}
+                    className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white text-xs"
+                  >
+                    <option value="da_pagare">Da pagare / incassare</option>
+                    <option value="incassata">Incassata</option>
+                    <option value="pagata">Pagata</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-slate-600 mb-1">Note</label>
+                  <input
+                    type="text"
+                    value={note}
+                    onChange={(e) => setNote(e.target.value)}
+                    className="w-full px-3 py-2 border border-slate-300 rounded-lg text-xs"
+                  />
+                </div>
+              </div>
+
               <div className="flex justify-end gap-2 pt-2">
                 <button type="button" onClick={() => setModaleAperta(false)} className="px-4 py-2 border border-slate-300 rounded-lg text-slate-700">
                   Annulla
                 </button>
                 <button type="submit" style={{ backgroundColor: BRAND.colorePrimarioHex }} className="px-5 py-2 text-white rounded-lg font-semibold">
-                  Salva Fattura
+                  {fatturaInModifica ? 'Salva Modifiche' : 'Salva Fattura'}
                 </button>
               </div>
             </form>

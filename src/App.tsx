@@ -16,7 +16,8 @@ import {
   type VerbaleConsiglio,
   type AttoPresidente,
   type FatturaTesoriere,
-  type RichiestaRimborsoSpese
+  type RichiestaRimborsoSpese,
+  type VoceAlboAutonoma
 } from './types';
 import ModuloSoci from './components/ModuloSoci';
 import ModuloPrimaNota from './components/ModuloPrimaNota';
@@ -30,6 +31,8 @@ import ModuloConsiglioDirettivo from './components/ModuloConsiglioDirettivo';
 import ModuloAttiPresidente from './components/ModuloAttiPresidente';
 import ModuloTesoreriaFatture from './components/ModuloTesoreriaFatture';
 import ModuloAlboProtocollo from './components/ModuloAlboProtocollo';
+import { DialogProvider } from './components/DialogProvider';
+import { PWAInstallButton } from './components/PWAInstallButton';
 import {
   Users, Wallet, HeartHandshake, FileSpreadsheet, CalendarRange,
   Award, Landmark, FileText, Briefcase, Receipt, BookMarked,
@@ -94,6 +97,7 @@ export default function App() {
   const [verbConsigli, setVerbConsigli] = useState<VerbaleConsiglio[]>([]);
   const [attiPresidente, setAttiPresidente] = useState<AttoPresidente[]>([]);
   const [fatture, setFatture] = useState<FatturaTesoriere[]>([]);
+  const [alboAutonomo, setAlboAutonomo] = useState<VoceAlboAutonoma[]>([]);
 
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -131,6 +135,7 @@ export default function App() {
       setVerbConsigli([]);
       setAttiPresidente([]);
       setFatture([]);
+      setAlboAutonomo([]);
       return;
     }
 
@@ -171,6 +176,9 @@ export default function App() {
       onSnapshot(collection(db, 'fatture'), (snap) =>
         setFatture(snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<FatturaTesoriere, 'id'>) })))
       ),
+      onSnapshot(collection(db, 'albo_protocollo'), (snap) =>
+        setAlboAutonomo(snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<VoceAlboAutonoma, 'id'>) })))
+      ),
     ];
 
     return () => unsubs.forEach((u) => u());
@@ -186,8 +194,9 @@ export default function App() {
         attiPresidente,
         cariche,
         soci,
+        alboAutonomo,
       }),
-    [convAssemblee, verbAssemblee, convConsigli, verbConsigli, attiPresidente, cariche, soci]
+    [convAssemblee, verbAssemblee, convConsigli, verbConsigli, attiPresidente, cariche, soci, alboAutonomo]
   );
 
   const protocolliEsistenti = useMemo(
@@ -212,7 +221,7 @@ export default function App() {
     const oggi = new Date().toISOString().split('T')[0];
     const backup = {
       dataEsportazione: new Date().toISOString(),
-      versione: '2.1',
+      versione: '2.2',
       ente: BRAND.nomeEnte,
       soci,
       primanota: movimenti,
@@ -226,6 +235,7 @@ export default function App() {
       verbConsigli,
       attiPresidente,
       fatture,
+      alboProtocollo: alboAutonomo,
     };
     const blob = new Blob([JSON.stringify(backup, null, 2)], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
@@ -290,21 +300,52 @@ export default function App() {
     );
   }
 
-  const navItems: { id: ModuloAttivo; label: string; icon: React.ReactNode }[] = [
-    { id: 'dashboard', label: 'Cruscotto', icon: <LayoutDashboard className="w-4 h-4" /> },
-    { id: 'soci', label: 'Libro Soci', icon: <Users className="w-4 h-4" /> },
-    { id: 'primanota', label: 'Prima Nota', icon: <Wallet className="w-4 h-4" /> },
-    { id: 'rimborsi', label: 'Rimborsi Spese', icon: <ReceiptText className="w-4 h-4" /> },
-    { id: 'tesoreria', label: 'Tesoreria & Fatture', icon: <Receipt className="w-4 h-4" /> },
-    { id: 'eventi', label: 'Eventi & Turni', icon: <CalendarRange className="w-4 h-4" /> },
-    { id: 'cariche', label: 'Cariche', icon: <Award className="w-4 h-4" /> },
-    { id: 'assemblea', label: 'Assemblea Soci', icon: <Landmark className="w-4 h-4" /> },
-    { id: 'consiglio', label: 'Consiglio & Verbali', icon: <FileText className="w-4 h-4" /> },
-    { id: 'presidenza', label: 'Atti Presidente', icon: <Briefcase className="w-4 h-4" /> },
-    { id: 'albo', label: 'Albo & Protocollo', icon: <BookMarked className="w-4 h-4" /> },
-    { id: 'volontari', label: 'Volontari & QR', icon: <HeartHandshake className="w-4 h-4" /> },
-    { id: 'runts', label: 'RUNTS & PDF', icon: <FileSpreadsheet className="w-4 h-4" /> },
+  type NavItem = { id: ModuloAttivo; label: string; icon: React.ReactNode };
+  type NavBlock = { id: string; grouped?: boolean; items: NavItem[] };
+
+  const navBlocks: NavBlock[] = [
+    {
+      id: 'top',
+      items: [{ id: 'dashboard', label: 'Cruscotto', icon: <LayoutDashboard className="w-4 h-4" /> }],
+    },
+    {
+      id: 'soci-organi',
+      grouped: true,
+      items: [
+        { id: 'soci', label: 'Libro Soci', icon: <Users className="w-4 h-4" /> },
+        { id: 'volontari', label: 'Volontari & QR', icon: <HeartHandshake className="w-4 h-4" /> },
+        { id: 'cariche', label: 'Cariche', icon: <Award className="w-4 h-4" /> },
+      ],
+    },
+    {
+      id: 'contabilita',
+      grouped: true,
+      items: [
+        { id: 'primanota', label: 'Prima Nota', icon: <Wallet className="w-4 h-4" /> },
+        { id: 'rimborsi', label: 'Rimborsi Spese', icon: <ReceiptText className="w-4 h-4" /> },
+        { id: 'tesoreria', label: 'Tesoreria & Fatture', icon: <Receipt className="w-4 h-4" /> },
+      ],
+    },
+    {
+      id: 'atti-albo',
+      grouped: true,
+      items: [
+        { id: 'assemblea', label: 'Assemblea Soci', icon: <Landmark className="w-4 h-4" /> },
+        { id: 'consiglio', label: 'Consiglio & Verbali', icon: <FileText className="w-4 h-4" /> },
+        { id: 'presidenza', label: 'Atti Presidente', icon: <Briefcase className="w-4 h-4" /> },
+        { id: 'albo', label: 'Albo & Protocollo', icon: <BookMarked className="w-4 h-4" /> },
+      ],
+    },
+    {
+      id: 'operativita-rendiconto',
+      items: [
+        { id: 'eventi', label: 'Eventi & Turni', icon: <CalendarRange className="w-4 h-4" /> },
+        { id: 'runts', label: 'RUNTS & PDF', icon: <FileSpreadsheet className="w-4 h-4" /> },
+      ],
+    },
   ];
+
+  const navItems: NavItem[] = navBlocks.flatMap((block) => block.items);
 
   const saldoTotale = movimenti.reduce(
     (acc, m) => acc + (m.tipo === 'entrata' ? m.importo : -m.importo),
@@ -312,6 +353,7 @@ export default function App() {
   );
 
   return (
+    <DialogProvider>
     <div className="min-h-screen bg-slate-50 text-slate-800 flex flex-col md:flex-row">
       <aside className="hidden md:flex md:w-64 md:flex-col bg-slate-900 text-slate-200 p-4 justify-between print:hidden">
         <div>
@@ -322,21 +364,40 @@ export default function App() {
               <div className="text-[11px] text-slate-400 truncate">{BRAND.nomeEnte}</div>
             </div>
           </div>
-          <nav className="mt-3 space-y-0.5 max-h-[75vh] overflow-y-auto pr-1">
-            {navItems.map((item) => {
-              const attivo = modulo === item.id;
+          <nav className="mt-3 space-y-2 max-h-[75vh] overflow-y-auto pr-1">
+            {navBlocks.map((block) => {
+              const buttons = block.items.map((item) => {
+                const attivo = modulo === item.id;
+                return (
+                  <button
+                    key={item.id}
+                    onClick={() => setModulo(item.id)}
+                    style={attivo ? { backgroundColor: BRAND.colorePrimarioHex } : undefined}
+                    className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs font-semibold transition ${
+                      attivo ? 'text-white' : 'text-slate-300 hover:bg-slate-800'
+                    }`}
+                  >
+                    {item.icon}
+                    <span className="truncate">{item.label}</span>
+                  </button>
+                );
+              });
+
+              if (block.grouped) {
+                return (
+                  <div
+                    key={block.id}
+                    className="rounded-xl border border-slate-700/80 p-1.5 space-y-0.5"
+                  >
+                    {buttons}
+                  </div>
+                );
+              }
+
               return (
-                <button
-                  key={item.id}
-                  onClick={() => setModulo(item.id)}
-                  style={attivo ? { backgroundColor: BRAND.colorePrimarioHex } : undefined}
-                  className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs font-semibold transition ${
-                    attivo ? 'text-white' : 'text-slate-300 hover:bg-slate-800'
-                  }`}
-                >
-                  {item.icon}
-                  <span className="truncate">{item.label}</span>
-                </button>
+                <div key={block.id} className="space-y-0.5">
+                  {buttons}
+                </div>
               );
             })}
           </nav>
@@ -359,7 +420,8 @@ export default function App() {
               {navItems.find((n) => n.id === modulo)?.label}
             </h2>
           </div>
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-2 sm:gap-3">
+            <PWAInstallButton />
             <span
               className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold ${
                 isOnline
@@ -368,7 +430,10 @@ export default function App() {
               }`}
             >
               {isOnline ? <Wifi className="w-3.5 h-3.5" /> : <WifiOff className="w-3.5 h-3.5" />}
-              {isOnline ? 'Online · Sincronizzato' : 'Offline · Salvataggio Locale'}
+              <span className="hidden sm:inline">
+                {isOnline ? 'Online · Sincronizzato' : 'Offline · Salvataggio Locale'}
+              </span>
+              <span className="sm:hidden">{isOnline ? 'Online' : 'Offline'}</span>
             </span>
             <button onClick={() => signOut(auth)} className="md:hidden text-slate-500">
               <LogOut className="w-5 h-5" />
@@ -465,7 +530,9 @@ export default function App() {
           {modulo === 'presidenza' && (
             <ModuloAttiPresidente atti={attiPresidente} protocolliEsistenti={protocolliEsistenti} />
           )}
-          {modulo === 'albo' && <ModuloAlboProtocollo voci={vociAlbo} />}
+          {modulo === 'albo' && (
+            <ModuloAlboProtocollo voci={vociAlbo} protocolliEsistenti={protocolliEsistenti} />
+          )}
           {modulo === 'volontari' && <ModuloVolontariTessere soci={soci} />}
           {modulo === 'runts' && <ModuloRunts movimenti={movimenti} soci={soci} />}
         </main>
@@ -490,5 +557,6 @@ export default function App() {
         })}
       </nav>
     </div>
+    </DialogProvider>
   );
 }

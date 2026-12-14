@@ -1,0 +1,6 @@
+{
+  "name": "E2S gestionale - easy2speak APS",
+  "description": "Gestionale associativo APS: Libro Soci, Prima Nota, Rimborsi Spese, Tesoreria e Fatture, Eventi e Turni, Cariche, Assemblea, Consiglio Direttivo, Atti Presidente, Albo Protocollo, Volontari QR e RUNTS.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

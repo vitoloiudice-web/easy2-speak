@@ -4,7 +4,8 @@ import { db } from '../firebase';
 import { BRAND } from '../branding';
 import { generaNumeroProtocollo } from '../utils/protocollo';
 import { type Socio, type CaricaAssociativa, type RuoloCarica } from '../types';
-import { Award, Plus, Trash2, CheckCircle2, Clock, AlertCircle, Hash } from 'lucide-react';
+import { Award, Plus, Trash2, CheckCircle2, Clock, AlertCircle, Hash, Edit2 } from 'lucide-react';
+import { useDialog } from './DialogProvider';
 
 interface Props {
   cariche: CaricaAssociativa[];
@@ -22,8 +23,10 @@ const RUOLI_STANDARD: RuoloCarica[] = [
 ];
 
 export default function ModuloCariche({ cariche, soci, protocolliEsistenti }: Props) {
+  const { conferma, notifica } = useDialog();
   const oggi = new Date().toISOString().split('T')[0];
 
+  const [caricaInModifica, setCaricaInModifica] = useState<CaricaAssociativa | null>(null);
   const [socioId, setSocioId] = useState('');
   const [ruolo, setRuolo] = useState<RuoloCarica>('Presidente');
   const [ruoloPersonalizzato, setRuoloPersonalizzato] = useState('');
@@ -31,47 +34,103 @@ export default function ModuloCariche({ cariche, soci, protocolliEsistenti }: Pr
   const [dataScadenza, setDataScadenza] = useState('');
   const [protocolloNomina, setProtocolloNomina] = useState('');
   const [note, setNote] = useState('');
+  const [attiva, setAttiva] = useState(true);
   const [mostraSoloAttive, setMostraSoloAttive] = useState(true);
 
   const assegnaProtocolloAutomatico = () => {
     setProtocolloNomina(generaNumeroProtocollo(dataInizio, protocolliEsistenti));
   };
 
+  const resetForm = () => {
+    setCaricaInModifica(null);
+    setSocioId('');
+    setRuolo('Presidente');
+    setRuoloPersonalizzato('');
+    setDataInizio(oggi);
+    setDataScadenza('');
+    setProtocolloNomina('');
+    setNote('');
+    setAttiva(true);
+  };
+
+  const apriModificaCarica = (c: CaricaAssociativa) => {
+    setCaricaInModifica(c);
+    setSocioId(c.socioId);
+    setRuolo(c.ruolo);
+    setRuoloPersonalizzato(c.ruoloPersonalizzato || '');
+    setDataInizio(c.dataInizio);
+    setDataScadenza(c.dataScadenza || '');
+    setProtocolloNomina(c.protocolloNomina || '');
+    setNote(c.note || '');
+    setAttiva(c.attiva);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
   const salvaCarica = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!socioId) {
-      alert('Seleziona un socio a cui assegnare la carica.');
+      notifica('Seleziona un socio a cui assegnare la carica.', 'error');
       return;
     }
     const ruoloFinale = ruolo === 'Altro' && ruoloPersonalizzato.trim()
       ? ruoloPersonalizzato.trim()
       : undefined;
 
-    await addDoc(collection(db, 'cariche'), {
+    const payload = {
       socioId,
       ruolo,
       ruoloPersonalizzato: ruoloFinale || null,
       dataInizio,
       dataScadenza: dataScadenza || null,
-      attiva: true,
+      attiva,
       protocolloNomina: protocolloNomina.trim() || null,
       note: note.trim() || null,
-    });
+    };
 
-    setSocioId('');
-    setRuoloPersonalizzato('');
-    setDataScadenza('');
-    setProtocolloNomina('');
-    setNote('');
+    try {
+      if (caricaInModifica) {
+        await updateDoc(doc(db, 'cariche', caricaInModifica.id), payload);
+        resetForm();
+        notifica('Carica aggiornata.', 'success');
+      } else {
+        await addDoc(collection(db, 'cariche'), { ...payload, attiva: true });
+        setSocioId('');
+        setRuoloPersonalizzato('');
+        setDataScadenza('');
+        setProtocolloNomina('');
+        setNote('');
+        notifica('Carica assegnata.', 'success');
+      }
+    } catch (err: any) {
+      notifica(`Errore salvataggio carica: ${err?.message || 'operazione non riuscita'}`, 'error');
+    }
   };
 
   const toggleStatoCarica = async (c: CaricaAssociativa) => {
-    await updateDoc(doc(db, 'cariche', c.id), { attiva: !c.attiva });
+    try {
+      await updateDoc(doc(db, 'cariche', c.id), { attiva: !c.attiva });
+    } catch (err: any) {
+      notifica(`Errore aggiornamento stato: ${err?.message || 'operazione non riuscita'}`, 'error');
+    }
   };
 
   const eliminaCarica = async (c: CaricaAssociativa) => {
-    if (!window.confirm('Eliminare questa assegnazione di carica?')) return;
-    await deleteDoc(doc(db, 'cariche', c.id));
+    const ok = await conferma({
+      titolo: 'Elimina carica',
+      messaggio: 'Eliminare questa assegnazione di carica?',
+      testoConferma: 'Elimina',
+    });
+    if (!ok) return;
+
+    try {
+      await deleteDoc(doc(db, 'cariche', c.id));
+      if (caricaInModifica?.id === c.id) {
+        resetForm();
+      }
+      notifica('Carica eliminata dal database.', 'success');
+    } catch (err: any) {
+      notifica(`Errore eliminazione carica: ${err?.message || 'operazione non riuscita'}`, 'error');
+    }
   };
 
   const getSocio = (id: string) => soci.find((s) => s.id === id);
@@ -106,11 +165,35 @@ export default function ModuloCariche({ cariche, soci, protocolliEsistenti }: Pr
         </div>
       </div>
 
-      <form onSubmit={salvaCarica} className="bg-white p-4 md:p-5 rounded-xl border border-slate-200 space-y-4">
-        <h3 className="font-bold text-sm uppercase text-slate-800 flex items-center gap-2 border-b border-slate-100 pb-2">
-          <Award className="w-4 h-4" style={{ color: BRAND.colorePrimarioHex }} />
-          Nomina / Assegna Carica Associativa
-        </h3>
+      <form
+        onSubmit={salvaCarica}
+        className={`bg-white p-4 md:p-5 rounded-xl border space-y-4 ${
+          caricaInModifica ? 'border-blue-500 ring-2 ring-blue-100' : 'border-slate-200'
+        }`}
+      >
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-2">
+          <h3 className="font-bold text-sm uppercase text-slate-800 flex items-center gap-2">
+            {caricaInModifica ? (
+              <>
+                <Edit2 className="w-4 h-4 text-blue-800" /> Modifica Carica Associativa
+              </>
+            ) : (
+              <>
+                <Award className="w-4 h-4" style={{ color: BRAND.colorePrimarioHex }} />
+                Nomina / Assegna Carica Associativa
+              </>
+            )}
+          </h3>
+          {caricaInModifica && (
+            <button
+              type="button"
+              onClick={resetForm}
+              className="px-2.5 py-1 border border-slate-300 hover:bg-slate-50 rounded-md text-xs font-semibold text-slate-700"
+            >
+              Annulla Modifica
+            </button>
+          )}
+        </div>
 
         <div className="grid grid-cols-1 md:grid-cols-5 gap-3 text-sm">
           <div>
@@ -216,13 +299,24 @@ export default function ModuloCariche({ cariche, soci, protocolliEsistenti }: Pr
             />
           </div>
 
-          <button
-            type="submit"
-            style={{ backgroundColor: BRAND.colorePrimarioHex }}
-            className="w-full md:w-auto inline-flex items-center justify-center gap-1.5 px-5 py-2 hover:opacity-95 text-white font-semibold rounded-lg text-sm transition"
-          >
-            <Plus className="w-4 h-4" /> Assegna Carica
-          </button>
+          <div className="flex gap-2 w-full md:w-auto">
+            {caricaInModifica && (
+              <button
+                type="button"
+                onClick={resetForm}
+                className="px-4 py-2 border border-slate-300 hover:bg-slate-50 text-slate-700 font-semibold rounded-lg text-sm"
+              >
+                Annulla
+              </button>
+            )}
+            <button
+              type="submit"
+              style={{ backgroundColor: BRAND.colorePrimarioHex }}
+              className="flex-1 md:w-auto inline-flex items-center justify-center gap-1.5 px-5 py-2 hover:opacity-95 text-white font-semibold rounded-lg text-sm transition"
+            >
+              <Plus className="w-4 h-4" /> {caricaInModifica ? 'Salva Modifiche' : 'Assegna Carica'}
+            </button>
+          </div>
         </div>
       </form>
 
@@ -315,10 +409,19 @@ export default function ModuloCariche({ cariche, soci, protocolliEsistenti }: Pr
                           )}
                         </button>
                       </td>
-                      <td className="py-3 px-4 text-right">
+                      <td className="py-3 px-4 text-right whitespace-nowrap space-x-1">
                         <button
+                          type="button"
+                          onClick={() => apriModificaCarica(c)}
+                          className="p-1.5 text-blue-700 hover:bg-blue-50 rounded-lg inline-flex items-center"
+                          title="Modifica carica"
+                        >
+                          <Edit2 className="w-4 h-4" />
+                        </button>
+                        <button
+                          type="button"
                           onClick={() => eliminaCarica(c)}
-                          className="p-1.5 text-red-600 hover:bg-red-50 rounded-lg"
+                          className="p-1.5 text-red-600 hover:bg-red-50 rounded-lg inline-flex items-center"
                           title="Elimina carica"
                         >
                           <Trash2 className="w-4 h-4" />

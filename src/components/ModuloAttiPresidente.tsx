@@ -9,8 +9,9 @@ import {
   type DirezioneProgettoFormativo
 } from '../types';
 import {
-  Briefcase, Plus, Printer, Trash2, Search, Wallet, X
+  Briefcase, Plus, Printer, Trash2, Search, Wallet, X, Edit2
 } from 'lucide-react';
+import { useDialog } from './DialogProvider';
 
 interface Props {
   atti: AttoPresidente[];
@@ -33,11 +34,13 @@ const DIREZIONI_PROGETTO: { id: DirezioneProgettoFormativo; label: string }[] = 
 ];
 
 export default function ModuloAttiPresidente({ atti, protocolliEsistenti }: Props) {
+  const { conferma, notifica } = useDialog();
   const oggi = new Date().toISOString().split('T')[0];
 
   const [filtroCategoria, setFiltroCategoria] = useState<'tutte' | CategoriaAttoPresidente>('tutte');
   const [ricerca, setRicerca] = useState('');
   const [modaleAperto, setModaleAperto] = useState(false);
+  const [attoInModifica, setAttoInModifica] = useState<AttoPresidente | null>(null);
 
   // Form nuovo atto
   const [protocollo, setProtocollo] = useState('');
@@ -70,6 +73,7 @@ export default function ModuloAttiPresidente({ atti, protocolliEsistenti }: Prop
   }, [atti, filtroCategoria, ricerca]);
 
   const apriNuovoAtto = (catPredefinita?: CategoriaAttoPresidente) => {
+    setAttoInModifica(null);
     const cat = catPredefinita || (filtroCategoria !== 'tutte' ? filtroCategoria : 'lettera_intenti_proposta');
     setProtocollo(generaNumeroProtocollo(dataAtto, protocolliEsistenti));
     setCategoria(cat);
@@ -86,14 +90,30 @@ export default function ModuloAttiPresidente({ atti, protocolliEsistenti }: Prop
     setModaleAperto(true);
   };
 
+  const apriModificaAtto = (a: AttoPresidente) => {
+    setAttoInModifica(a);
+    setProtocollo(a.protocollo);
+    setCategoria(a.categoria);
+    setDataAtto(a.dataAtto);
+    setTitolo(a.titolo);
+    setControparte(a.controparte);
+    setCfPivaControparte(a.cfPivaControparte || '');
+    setImportoEur(a.importoEur !== undefined && a.importoEur !== null ? String(a.importoEur) : '');
+    setScadenzaOrTermini(a.scadenzaOrTermini || '');
+    setDirezioneProgetto(a.direzioneProgetto || 'con_terzi');
+    setDettagli(a.dettagli || '');
+    setStato(a.stato);
+    setRegistraInPrimaNota(false);
+    setModaleAperto(true);
+  };
+
   const salvaAtto = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!titolo.trim() || !controparte.trim()) return;
 
     const prot = protocollo.trim() || generaNumeroProtocollo(dataAtto, protocolliEsistenti);
     const importoNum = importoEur !== '' ? Number(importoEur) : undefined;
-
-    await addDoc(collection(db, 'atti_presidente'), {
+    const payload = {
       protocollo: prot,
       categoria,
       dataAtto,
@@ -105,37 +125,69 @@ export default function ModuloAttiPresidente({ atti, protocolliEsistenti }: Prop
       direzioneProgetto: categoria === 'progetto_formativo' ? direzioneProgetto : null,
       dettagli: dettagli.trim(),
       stato,
-    });
+    };
 
-    // Se è un mandato di pagamento con importo > 0 e l'utente ha spuntato la registrazione in Prima Nota
-    if (
-      categoria === 'mandato_pagamento' &&
-      registraInPrimaNota &&
-      importoNum !== undefined &&
-      importoNum > 0
-    ) {
-      await addDoc(collection(db, 'primanota'), {
-        data: dataAtto,
-        tipo: 'uscita',
-        importo: importoNum,
-        conto: 'banca',
-        categoriaRunts: 'Uscite da attività di interesse generale (Art. 5 CTS)',
-        descrizione: `Mandato ${prot} — ${titolo.trim()} (${controparte.trim()})`,
-        socioId: null,
-        ricevutaEmessa: false,
-      });
+    try {
+      if (attoInModifica) {
+        await updateDoc(doc(db, 'atti_presidente', attoInModifica.id), payload);
+        notifica('Atto aggiornato.', 'success');
+      } else {
+        await addDoc(collection(db, 'atti_presidente'), payload);
+
+        // Se è un mandato di pagamento con importo > 0 e l'utente ha spuntato la registrazione in Prima Nota
+        if (
+          categoria === 'mandato_pagamento' &&
+          registraInPrimaNota &&
+          importoNum !== undefined &&
+          importoNum > 0
+        ) {
+          await addDoc(collection(db, 'primanota'), {
+            data: dataAtto,
+            tipo: 'uscita',
+            importo: importoNum,
+            conto: 'banca',
+            categoriaRunts: 'Uscite da attività di interesse generale (Art. 5 CTS)',
+            descrizione: `Mandato ${prot} — ${titolo.trim()} (${controparte.trim()})`,
+            socioId: null,
+            ricevutaEmessa: false,
+          });
+        }
+        notifica('Atto salvato.', 'success');
+      }
+
+      setAttoInModifica(null);
+      setModaleAperto(false);
+    } catch (err: any) {
+      notifica(`Errore salvataggio atto: ${err?.message || 'operazione non riuscita'}`, 'error');
     }
-
-    setModaleAperto(false);
   };
 
   const aggiornaStato = async (attoId: string, nuovoStato: AttoPresidente['stato']) => {
-    await updateDoc(doc(db, 'atti_presidente', attoId), { stato: nuovoStato });
+    try {
+      await updateDoc(doc(db, 'atti_presidente', attoId), { stato: nuovoStato });
+    } catch (err: any) {
+      notifica(`Errore aggiornamento stato: ${err?.message || 'operazione non riuscita'}`, 'error');
+    }
   };
 
   const eliminaAtto = async (atto: AttoPresidente) => {
-    if (!window.confirm(`Eliminare l'atto ${atto.protocollo} ("${atto.titolo}")?`)) return;
-    await deleteDoc(doc(db, 'atti_presidente', atto.id));
+    const ok = await conferma({
+      titolo: 'Elimina atto',
+      messaggio: `Eliminare l'atto ${atto.protocollo} ("${atto.titolo}")?`,
+      testoConferma: 'Elimina',
+    });
+    if (!ok) return;
+
+    try {
+      await deleteDoc(doc(db, 'atti_presidente', atto.id));
+      if (attoInModifica?.id === atto.id) {
+        setAttoInModifica(null);
+        setModaleAperto(false);
+      }
+      notifica('Atto eliminato dal database.', 'success');
+    } catch (err: any) {
+      notifica(`Errore eliminazione atto: ${err?.message || 'operazione non riuscita'}`, 'error');
+    }
   };
 
   const stampaAtto = (atto: AttoPresidente) => {
@@ -268,6 +320,9 @@ export default function ModuloAttiPresidente({ atti, protocolliEsistenti }: Prop
                     {a.importoEur !== undefined && a.importoEur !== null && (
                       <span> · Importo: <strong className="font-mono">{formatEuro(a.importoEur)}</strong></span>
                     )}
+                    {a.scadenzaOrTermini && (
+                      <span> · Termini: <strong>{a.scadenzaOrTermini}</strong></span>
+                    )}
                   </div>
                 </div>
 
@@ -291,6 +346,14 @@ export default function ModuloAttiPresidente({ atti, protocolliEsistenti }: Prop
                   </button>
                   <button
                     type="button"
+                    onClick={() => apriModificaAtto(a)}
+                    className="p-1.5 text-blue-700 hover:bg-blue-50 rounded-lg"
+                    title="Modifica atto"
+                  >
+                    <Edit2 className="w-4 h-4" />
+                  </button>
+                  <button
+                    type="button"
                     onClick={() => eliminaAtto(a)}
                     className="p-1.5 text-red-600 hover:bg-red-50 rounded-lg"
                     title="Elimina atto"
@@ -310,13 +373,15 @@ export default function ModuloAttiPresidente({ atti, protocolliEsistenti }: Prop
         )}
       </div>
 
-      {/* MODALE NUOVO ATTO DEL PRESIDENTE */}
+      {/* MODALE NUOVO / MODIFICA ATTO DEL PRESIDENTE */}
       {modaleAperto && (
         <div className="fixed inset-0 bg-black/50 flex items-center justify-center p-4 z-50">
           <div className="bg-white rounded-xl max-w-2xl w-full max-h-[90vh] overflow-y-auto p-6 shadow-xl space-y-4">
             <div className="flex items-center justify-between border-b border-slate-200 pb-2">
-              <h3 className="font-bold text-base text-slate-900">Nuovo Atto della Presidenza</h3>
-              <button onClick={() => setModaleAperto(false)} className="text-slate-400 hover:text-slate-700">
+              <h3 className="font-bold text-base text-slate-900">
+                {attoInModifica ? `Modifica Atto ${attoInModifica.protocollo}` : 'Nuovo Atto della Presidenza'}
+              </h3>
+              <button type="button" onClick={() => { setAttoInModifica(null); setModaleAperto(false); }} className="text-slate-400 hover:text-slate-700">
                 <X className="w-5 h-5" />
               </button>
             </div>
@@ -433,7 +498,7 @@ export default function ModuloAttiPresidente({ atti, protocolliEsistenti }: Prop
                 </div>
               </div>
 
-              {categoria === 'mandato_pagamento' && (
+              {!attoInModifica && categoria === 'mandato_pagamento' && (
                 <label className="flex items-center gap-2 p-3 rounded-lg bg-amber-50 border border-amber-200 text-xs font-semibold text-amber-950 cursor-pointer">
                   <input
                     type="checkbox"
@@ -456,11 +521,11 @@ export default function ModuloAttiPresidente({ atti, protocolliEsistenti }: Prop
               </div>
 
               <div className="flex justify-end gap-2 pt-2">
-                <button type="button" onClick={() => setModaleAperto(false)} className="px-4 py-2 border border-slate-300 rounded-lg text-slate-700">
+                <button type="button" onClick={() => { setAttoInModifica(null); setModaleAperto(false); }} className="px-4 py-2 border border-slate-300 rounded-lg text-slate-700">
                   Annulla
                 </button>
                 <button type="submit" style={{ backgroundColor: BRAND.colorePrimarioHex }} className="px-5 py-2 text-white rounded-lg font-semibold">
-                  Salva Atto
+                  {attoInModifica ? 'Salva Modifiche' : 'Salva Atto'}
                 </button>
               </div>
             </form>

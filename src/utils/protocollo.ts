@@ -6,6 +6,7 @@ import {
   type AttoPresidente,
   type CaricaAssociativa,
   type Socio,
+  type VoceAlboAutonoma,
   type VoceAlboProtocollo
 } from '../types';
 
@@ -54,8 +55,25 @@ export function costruisciAlboProtocollo(params: {
   attiPresidente: AttoPresidente[];
   cariche: CaricaAssociativa[];
   soci: Socio[];
+  alboAutonomo?: VoceAlboAutonoma[];
 }): VoceAlboProtocollo[] {
   const voci: VoceAlboProtocollo[] = [];
+
+  for (const aa of params.alboAutonomo || []) {
+    voci.push({
+      id: `albo-${aa.id}`,
+      protocollo: aa.protocollo,
+      data: aa.data,
+      area: 'Protocollo Generale',
+      tipologia: aa.tipologia,
+      oggetto: aa.oggetto,
+      soggettoRiferimento: aa.soggettoRiferimento,
+      direzione: aa.direzione,
+      note: aa.note,
+      sourceCollection: 'albo_protocollo',
+      sourceId: aa.id,
+    });
+  }
 
   for (const c of params.convAssemblee) {
     voci.push({
@@ -66,6 +84,8 @@ export function costruisciAlboProtocollo(params: {
       tipologia: `Convocazione Assemblea (${c.tipoAssemblea}) — 1ª/2ª`,
       oggetto: c.ordineDelGiorno,
       soggettoRiferimento: `1ª: ${c.primaData} ${c.primaOra} · 2ª: ${c.secondaData} ${c.secondaOra}`,
+      sourceCollection: 'conv_assemblee',
+      sourceId: c.id,
     });
   }
 
@@ -78,6 +98,8 @@ export function costruisciAlboProtocollo(params: {
       tipologia: `Verbale Assemblea (${v.numeroVerbale})`,
       oggetto: v.ordineDelGiorno,
       soggettoRiferimento: v.convocazioneRiferimento,
+      sourceCollection: 'verb_assemblee',
+      sourceId: v.id,
     });
   }
 
@@ -90,6 +112,8 @@ export function costruisciAlboProtocollo(params: {
       tipologia: `Convocazione Consiglio (${cc.tipoSeduta})`,
       oggetto: cc.ordineDelGiorno,
       soggettoRiferimento: `Seduta ${cc.dataSeduta} ${cc.oraSeduta}`,
+      sourceCollection: 'conv_consigli',
+      sourceId: cc.id,
     });
   }
 
@@ -102,6 +126,8 @@ export function costruisciAlboProtocollo(params: {
       tipologia: `Verbale Consiglio (${vc.numeroVerbale})`,
       oggetto: vc.ordineDelGiorno,
       soggettoRiferimento: `Delibere: ${vc.delibere?.length || 0}`,
+      sourceCollection: 'verb_consigli',
+      sourceId: vc.id,
     });
   }
 
@@ -114,6 +140,8 @@ export function costruisciAlboProtocollo(params: {
       tipologia: ETICHETTA_CATEGORIA_ATTO[ap.categoria] || ap.categoria,
       oggetto: ap.titolo,
       soggettoRiferimento: ap.controparte,
+      sourceCollection: 'atti_presidente',
+      sourceId: ap.id,
     });
   }
 
@@ -129,6 +157,8 @@ export function costruisciAlboProtocollo(params: {
         tipologia: `Nomina Carica: ${ruoloTxt}`,
         oggetto: `Assegnazione carica ${ruoloTxt}`,
         soggettoRiferimento: socio ? `${socio.cognome} ${socio.nome}` : undefined,
+        sourceCollection: 'cariche',
+        sourceId: ca.id,
       });
     }
   }

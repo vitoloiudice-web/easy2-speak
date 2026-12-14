@@ -20,9 +20,10 @@ import {
   type StatoRichiestaRimborso,
   type AllegatoDocumento,
 } from '../types';
+import { useDialog } from './DialogProvider';
 import {
   ReceiptText, Plus, Printer, Trash2, CheckCircle2, Paperclip,
-  Upload, AlertTriangle, X, ExternalLink, FileCheck2
+  Upload, AlertTriangle, X, ExternalLink, FileCheck2, Edit2
 } from 'lucide-react';
 
 interface Props {
@@ -55,11 +56,13 @@ export default function ModuloRimborsiSpese({
   eventi,
   protocolliEsistenti,
 }: Props) {
+  const { conferma, notifica } = useDialog();
   const oggi = new Date().toISOString().split('T')[0];
 
   const [filtroStato, setFiltroStato] = useState<'tutti' | StatoRichiestaRimborso>('tutti');
   const [modaleAperta, setModaleAperta] = useState(false);
   const [salvataggioInCorso, setSalvataggioInCorso] = useState(false);
+  const [richiestaInModifica, setRichiestaInModifica] = useState<RichiestaRimborsoSpese | null>(null);
 
   // Stato form richiesta rimborso
   const [protocollo, setProtocollo] = useState('');
@@ -88,6 +91,8 @@ export default function ModuloRimborsiSpese({
     },
   ]);
 
+  const [allegatiEsistenti, setAllegatiEsistenti] = useState<AllegatoDocumento[]>([]);
+  const [allegatiDaRimuovere, setAllegatiDaRimuovere] = useState<AllegatoDocumento[]>([]);
   const [fileSelezionati, setFileSelezionati] = useState<File[]>([]);
 
   // Modale liquidazione -> Prima Nota A.5
@@ -96,6 +101,7 @@ export default function ModuloRimborsiSpese({
   const [dataLiquidazione, setDataLiquidazione] = useState(oggi);
 
   const apriNuovaRichiesta = () => {
+    setRichiestaInModifica(null);
     setProtocollo(generaNumeroProtocollo(oggi, protocolliEsistenti));
     setSocioId('');
     setQualificaRichiedente('volontario');
@@ -118,6 +124,42 @@ export default function ModuloRimborsiSpese({
         modalitaGiustificazione: 'documentata',
       },
     ]);
+    setAllegatiEsistenti([]);
+    setAllegatiDaRimuovere([]);
+    setFileSelezionati([]);
+    setModaleAperta(true);
+  };
+
+  const apriModificaRichiesta = (r: RichiestaRimborsoSpese) => {
+    setRichiestaInModifica(r);
+    setProtocollo(r.protocollo);
+    setSocioId(r.socioId);
+    setQualificaRichiedente(r.qualificaRichiedente);
+    setDataRichiesta(r.dataRichiesta);
+    setEventoId(r.eventoId || '');
+    setAttivitaOEventoRiferimento(r.attivitaOEventoRiferimento);
+    setDeliberaAutorizzazioneRif(r.deliberaAutorizzazioneRif || '');
+    setModalitaErogazionePreferita(r.modalitaErogazionePreferita);
+    setIbanAccredito(r.ibanAccredito || '');
+    setIntestatarioConto(r.intestatarioConto || '');
+    setNote(r.note || '');
+    setVociSpesa(
+      r.vociSpesa?.length
+        ? r.vociSpesa.map((v) => ({ ...v }))
+        : [
+            {
+              id: `v_${Date.now()}`,
+              dataSpesa: oggi,
+              tipologia: 'materiale_didattico_consumo',
+              descrizione: '',
+              numeroDocumento: '',
+              importo: 0,
+              modalitaGiustificazione: 'documentata',
+            },
+          ]
+    );
+    setAllegatiEsistenti(r.allegati || []);
+    setAllegatiDaRimuovere([]);
     setFileSelezionati([]);
     setModaleAperta(true);
   };
@@ -176,7 +218,7 @@ export default function ModuloRimborsiSpese({
     for (const f of files) {
       const check = validaFileGiustificativo(f);
       if (!check.valido) {
-        alert(check.errore);
+        notifica(check.errore || 'File non valido.', 'error');
       } else {
         validi.push(f);
       }
@@ -187,6 +229,11 @@ export default function ModuloRimborsiSpese({
 
   const rimuoviFileSelezionato = (idx: number) => {
     setFileSelezionati((prev) => prev.filter((_, i) => i !== idx));
+  };
+
+  const rimuoviAllegatoEsistente = (allegato: AllegatoDocumento) => {
+    setAllegatiEsistenti((prev) => prev.filter((a) => a.id !== allegato.id));
+    setAllegatiDaRimuovere((prev) => [...prev, allegato]);
   };
 
   // Calcoli live e verifiche soglie Art. 17 comma 4 D.Lgs. 117/2017
@@ -225,39 +272,47 @@ export default function ModuloRimborsiSpese({
   const salvaRichiesta = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!socioId) {
-      alert('Seleziona il socio o volontario richiedente.');
+      notifica('Seleziona il socio o volontario richiedente.', 'error');
       return;
     }
     if (!attivitaOEventoRiferimento.trim()) {
-      alert("Indica l'attività o l'evento istituzionale di riferimento.");
+      notifica("Indica l'attività o l'evento istituzionale di riferimento.", 'error');
       return;
     }
     if (riepilogoCalcoli.totaleRimborso <= 0) {
-      alert("Inserisci almeno una voce di spesa con importo superiore a zero.");
+      notifica("Inserisci almeno una voce di spesa con importo superiore a zero.", 'error');
       return;
     }
     if (riepilogoCalcoli.superaLimiteGiornaliero || riepilogoCalcoli.superaLimiteMensile) {
-      alert(
-        "Attenzione (Art. 17 c. 4 D.Lgs. 117/2017): le spese autocertificate senza giustificativo non possono superare € 10,00 giornalieri né € 150,00 mensili."
+      notifica(
+        "Attenzione (Art. 17 c. 4 D.Lgs. 117/2017): le spese autocertificate senza giustificativo non possono superare € 10,00 giornalieri né € 150,00 mensili.",
+        'error'
       );
       return;
     }
-    if (riepilogoCalcoli.totaleDocumentato > 0 && fileSelezionati.length === 0) {
-      alert(
-        'Hai inserito spese documentate: è obbligatorio allegare almeno un giustificativo (jpg, jpeg, png, txt, doc, docx, xls, xlsx, vcf, pdf).'
+    if (
+      riepilogoCalcoli.totaleDocumentato > 0 &&
+      allegatiEsistenti.length + fileSelezionati.length === 0
+    ) {
+      notifica(
+        'Hai inserito spese documentate: è obbligatorio allegare almeno un giustificativo (jpg, jpeg, png, txt, doc, docx, xls, xlsx, vcf, pdf).',
+        'error'
       );
       return;
     }
 
     setSalvataggioInCorso(true);
     try {
-      const allegatiCaricati: AllegatoDocumento[] = await Promise.all(
-        fileSelezionati.map((f) => salvaGiustificativoFirestore(f, 'rimborsi_spese'))
-      );
+      const allegatiCaricati: AllegatoDocumento[] =
+        fileSelezionati.length > 0
+          ? await Promise.all(
+              fileSelezionati.map((f) => salvaGiustificativoFirestore(f, 'rimborsi_spese'))
+            )
+          : [];
 
+      const allegatiFinali = [...allegatiEsistenti, ...allegatiCaricati];
       const prot = protocollo.trim() || generaNumeroProtocollo(dataRichiesta, protocolliEsistenti);
-
-      await addDoc(collection(db, 'rimborsi_spese'), {
+      const basePayload = {
         protocollo: prot,
         socioId,
         qualificaRichiedente,
@@ -277,14 +332,29 @@ export default function ModuloRimborsiSpese({
         modalitaErogazionePreferita,
         ibanAccredito: modalitaErogazionePreferita === 'bonifico' ? ibanAccredito.trim().toUpperCase() : '',
         intestatarioConto: modalitaErogazionePreferita === 'bonifico' ? intestatarioConto.trim() : '',
-        stato: 'presentata',
-        allegati: allegatiCaricati,
+        allegati: allegatiFinali,
         note: note.trim(),
-      });
+      };
+
+      if (richiestaInModifica) {
+        await updateDoc(doc(db, 'rimborsi_spese', richiestaInModifica.id), basePayload);
+        if (allegatiDaRimuovere.length > 0 && !richiestaInModifica.movimentoPrimaNotaId) {
+          await Promise.allSettled(
+            allegatiDaRimuovere.map((a) => eliminaGiustificativoFirestore(a.allegatoDocId))
+          );
+        }
+        notifica(`Richiesta ${prot} aggiornata.`, 'success');
+      } else {
+        await addDoc(collection(db, 'rimborsi_spese'), {
+          ...basePayload,
+          stato: 'presentata',
+        });
+        notifica(`Richiesta ${prot} salvata.`, 'success');
+      }
 
       setModaleAperta(false);
     } catch (err: any) {
-      alert(err?.message || 'Errore durante il salvataggio degli allegati o della richiesta.');
+      notifica(err?.message || 'Errore durante il salvataggio degli allegati o della richiesta.', 'error');
     } finally {
       setSalvataggioInCorso(false);
     }
@@ -335,11 +405,24 @@ export default function ModuloRimborsiSpese({
   };
 
   const eliminaRichiesta = async (r: RichiestaRimborsoSpese) => {
-    if (!window.confirm(`Eliminare la richiesta rimborso ${r.protocollo}?`)) return;
-    if (r.allegati?.length) {
-      await Promise.all(r.allegati.map((a) => eliminaGiustificativoFirestore(a.allegatoDocId)));
+    const ok = await conferma({
+      titolo: 'Elimina Richiesta Rimborso',
+      messaggio: `Eliminare la richiesta rimborso ${r.protocollo}?`,
+    });
+    if (!ok) return;
+    try {
+      if (r.allegati?.length && !r.movimentoPrimaNotaId) {
+        await Promise.allSettled(r.allegati.map((a) => eliminaGiustificativoFirestore(a.allegatoDocId)));
+      }
+      await deleteDoc(doc(db, 'rimborsi_spese', r.id));
+      if (richiestaInModifica?.id === r.id) {
+        setRichiestaInModifica(null);
+        setModaleAperta(false);
+      }
+      notifica(`Richiesta ${r.protocollo} eliminata.`, 'success');
+    } catch (err: any) {
+      notifica(err?.message || "Errore durante l'eliminazione della richiesta.", 'error');
     }
-    await deleteDoc(doc(db, 'rimborsi_spese', r.id));
   };
 
   const stampaModelloRimborsoA4 = (r: RichiestaRimborsoSpese) => {
@@ -581,6 +664,15 @@ export default function ModuloRimborsiSpese({
 
                     <button
                       type="button"
+                      onClick={() => apriModificaRichiesta(r)}
+                      className="p-1.5 text-blue-700 hover:bg-blue-50 rounded-lg"
+                      title="Modifica richiesta"
+                    >
+                      <Edit2 className="w-4 h-4" />
+                    </button>
+
+                    <button
+                      type="button"
                       onClick={() => eliminaRichiesta(r)}
                       className="p-1.5 text-red-600 hover:bg-red-50 rounded-lg"
                       title="Elimina richiesta"
@@ -600,7 +692,13 @@ export default function ModuloRimborsiSpese({
                       <button
                         key={a.id}
                         type="button"
-                        onClick={() => apriScaricaGiustificativo(a)}
+                        onClick={async () => {
+                          try {
+                            await apriScaricaGiustificativo(a);
+                          } catch (err: any) {
+                            notifica(err?.message || 'Errore apertura allegato.', 'error');
+                          }
+                        }}
                         className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-medium cursor-pointer"
                       >
                         <span>{a.nomeFile}</span>
@@ -616,13 +714,16 @@ export default function ModuloRimborsiSpese({
         )}
       </div>
 
-      {/* MODALE NUOVA RICHIESTA RIMBORSO */}
+      {/* MODALE NUOVA / MODIFICA RICHIESTA RIMBORSO */}
       {modaleAperta && (
         <div className="fixed inset-0 bg-black/50 flex items-center justify-center p-4 z-50">
           <div className="bg-white rounded-xl max-w-4xl w-full max-h-[92vh] overflow-y-auto p-6 shadow-xl space-y-4">
             <div className="flex items-center justify-between border-b border-slate-200 pb-2">
               <h3 className="font-bold text-base text-slate-900 flex items-center gap-2">
-                <ReceiptText className="w-4 h-4" /> Richiesta Rimborso Spese Sostenute (Art. 17 D.Lgs. 117/2017)
+                <ReceiptText className="w-4 h-4" />{' '}
+                {richiestaInModifica
+                  ? `Modifica Richiesta Rimborso ${richiestaInModifica.protocollo}`
+                  : 'Richiesta Rimborso Spese Sostenute (Art. 17 D.Lgs. 117/2017)'}
               </h3>
               <button onClick={() => setModaleAperta(false)} className="text-slate-400 hover:text-slate-700">
                 <X className="w-5 h-5" />
@@ -892,6 +993,42 @@ export default function ModuloRimborsiSpese({
                   </label>
                 </div>
 
+                {allegatiEsistenti.length > 0 && (
+                  <div className="space-y-1.5">
+                    <div className="text-[11px] font-semibold text-slate-600">Giustificativi già allegati:</div>
+                    {allegatiEsistenti.map((a) => (
+                      <div
+                        key={a.id}
+                        className="flex items-center justify-between bg-white px-3 py-1.5 rounded border border-blue-200 text-xs"
+                      >
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            try {
+                              await apriScaricaGiustificativo(a);
+                            } catch (err: any) {
+                              notifica(err?.message || 'Errore apertura allegato.', 'error');
+                            }
+                          }}
+                          className="truncate font-medium text-blue-800 hover:underline inline-flex items-center gap-1"
+                        >
+                          <Paperclip className="w-3.5 h-3.5 shrink-0" />
+                          <span className="truncate">{a.nomeFile}</span>
+                          <span className="text-slate-400 font-normal">({formatDimensioneFile(a.dimensioneByte)})</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => rimuoviAllegatoEsistente(a)}
+                          className="text-red-600 hover:bg-red-50 p-1 rounded"
+                          title="Rimuovi allegato"
+                        >
+                          <X className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+
                 {fileSelezionati.length > 0 && (
                   <div className="space-y-1.5">
                     {fileSelezionati.map((f, i) => (
@@ -954,6 +1091,16 @@ export default function ModuloRimborsiSpese({
                 )}
               </div>
 
+              <div>
+                <label className="block text-xs font-bold text-slate-600 mb-1">Note</label>
+                <textarea
+                  rows={2}
+                  value={note}
+                  onChange={(e) => setNote(e.target.value)}
+                  className="w-full px-3 py-2 border border-slate-300 rounded-lg"
+                />
+              </div>
+
               <div className="flex justify-end gap-2 pt-2 border-t border-slate-200">
                 <button
                   type="button"
@@ -969,7 +1116,11 @@ export default function ModuloRimborsiSpese({
                   style={{ backgroundColor: BRAND.colorePrimarioHex }}
                   className="px-5 py-2 text-white rounded-lg font-semibold disabled:opacity-60"
                 >
-                  {salvataggioInCorso ? 'Compressione e salvataggio...' : 'Registra Richiesta Rimborso'}
+                  {salvataggioInCorso
+                    ? 'Compressione e salvataggio...'
+                    : richiestaInModifica
+                      ? 'Salva Modifiche'
+                      : 'Registra Richiesta Rimborso'}
                 </button>
               </div>
             </form>
