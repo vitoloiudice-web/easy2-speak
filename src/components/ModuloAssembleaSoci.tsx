@@ -9,9 +9,16 @@ import {
   type VerbaleAssemblea
 } from '../types';
 import {
-  Users, Calendar, Printer, Trash2, FileText, Megaphone, X, Edit2
+  Users, Calendar, Printer, Trash2, FileText, Megaphone, X, Edit2,
+  MessageCircle, Copy, RotateCcw, Check
 } from 'lucide-react';
 import { useDialog } from './DialogProvider';
+import {
+  buildTitoloCorpoAssemblea,
+  buildWhatsAppUrl,
+  componiMessaggioWhatsApp,
+  normalizzaTelefonoWhatsApp,
+} from '../utils/whatsapp';
 
 interface Props {
   convAssemblee: ConvocazioneAssemblea[];
@@ -35,6 +42,13 @@ export default function ModuloAssembleaSoci({
   const [verbaleSelezionatoId, setVerbaleSelezionatoId] = useState('');
   const [convInModifica, setConvInModifica] = useState<ConvocazioneAssemblea | null>(null);
   const [verbInModifica, setVerbInModifica] = useState<VerbaleAssemblea | null>(null);
+  const [convWhatsApp, setConvWhatsApp] = useState<ConvocazioneAssemblea | null>(null);
+  const [waSessione, setWaSessione] = useState<'1' | '2'>('1');
+  const [waTarget, setWaTarget] = useState<'ordinari' | 'fondatori' | 'entrambi'>('entrambi');
+  const [waTitolo, setWaTitolo] = useState('');
+  const [waCorpo, setWaCorpo] = useState('');
+  const [waTestoPersonalizzato, setWaTestoPersonalizzato] = useState(false);
+  const [waApertiIds, setWaApertiIds] = useState<string[]>([]);
 
   // Stato form Convocazione Assemblea (1ª e 2ª)
   const [protocolloConv, setProtocolloConv] = useState('');
@@ -78,6 +92,63 @@ export default function ModuloAssembleaSoci({
     }
     return verbaliOrdinati[0] || null;
   }, [verbaleSelezionatoId, verbAssemblee, verbaliOrdinati]);
+
+  const destinatariWhatsApp = useMemo(() => {
+    return [...soci]
+      .filter((s) => {
+        if (s.stato === 'cessato' || s.stato === 'sospeso') return false;
+        if (waTarget === 'ordinari') return s.qualifica === 'ordinario';
+        if (waTarget === 'fondatori') return s.qualifica === 'fondatore';
+        return s.qualifica === 'ordinario' || s.qualifica === 'fondatore';
+      })
+      .sort((a, b) => `${a.cognome} ${a.nome}`.localeCompare(`${b.cognome} ${b.nome}`))
+      .map((s) => ({
+        socio: s,
+        telNorm: normalizzaTelefonoWhatsApp(s.telefono),
+      }));
+  }, [soci, waTarget]);
+
+  const messaggioFinaleWa = useMemo(
+    () => componiMessaggioWhatsApp(waTitolo, waCorpo),
+    [waTitolo, waCorpo]
+  );
+
+  const apriModaleWhatsApp = (c: ConvocazioneAssemblea) => {
+    const base = buildTitoloCorpoAssemblea(c, '1');
+    setConvWhatsApp(c);
+    setWaSessione('1');
+    setWaTarget('entrambi');
+    setWaTitolo(base.titolo);
+    setWaCorpo(base.corpo);
+    setWaTestoPersonalizzato(false);
+    setWaApertiIds([]);
+  };
+
+  const cambiaSessioneWa = (sessione: '1' | '2') => {
+    setWaSessione(sessione);
+    if (convWhatsApp && !waTestoPersonalizzato) {
+      const base = buildTitoloCorpoAssemblea(convWhatsApp, sessione);
+      setWaTitolo(base.titolo);
+      setWaCorpo(base.corpo);
+    }
+  };
+
+  const ripristinaTestoWa = () => {
+    if (!convWhatsApp) return;
+    const base = buildTitoloCorpoAssemblea(convWhatsApp, waSessione);
+    setWaTitolo(base.titolo);
+    setWaCorpo(base.corpo);
+    setWaTestoPersonalizzato(false);
+  };
+
+  const copiaMessaggioWa = async () => {
+    try {
+      await navigator.clipboard.writeText(messaggioFinaleWa);
+      notifica('Messaggio convocazione copiato negli appunti.', 'success');
+    } catch {
+      notifica('Copia automatica non disponibile sul browser.', 'error');
+    }
+  };
 
   const apriNuovaConvocazione = () => {
     setConvInModifica(null);
@@ -159,6 +230,9 @@ export default function ModuloAssembleaSoci({
       if (convInModifica?.id === c.id) {
         setConvInModifica(null);
         setModaleConvAperto(false);
+      }
+      if (convWhatsApp?.id === c.id) {
+        setConvWhatsApp(null);
       }
       notifica('Convocazione eliminata dal database.', 'success');
     } catch (err: any) {
@@ -424,7 +498,15 @@ export default function ModuloAssembleaSoci({
                     <div className="text-xs text-slate-500 mt-1">Data avviso: {c.dataConvocazione}</div>
                   </div>
 
-                  <div className="flex items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => apriModaleWhatsApp(c)}
+                      className="inline-flex items-center gap-1 px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-semibold"
+                      title="Invia convocazione via WhatsApp"
+                    >
+                      <MessageCircle className="w-3.5 h-3.5" /> WhatsApp
+                    </button>
                     <button
                       type="button"
                       onClick={() => apriNuovoVerbale(c)}
@@ -780,6 +862,231 @@ export default function ModuloAssembleaSoci({
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+      {/* MODALE INVIO CONVOCAZIONE WHATSAPP */}
+      {convWhatsApp && (
+        <div
+          className="fixed inset-0 bg-black/50 flex items-center justify-center p-4 z-50"
+          onClick={() => setConvWhatsApp(null)}
+        >
+          <div
+            className="bg-white rounded-xl max-w-2xl w-full max-h-[92vh] overflow-y-auto p-6 shadow-xl space-y-4"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between border-b border-slate-200 pb-2">
+              <div className="flex items-center gap-2">
+                <MessageCircle className="w-5 h-5 text-emerald-600" />
+                <h3 className="font-bold text-base text-slate-900">
+                  Convocazione WhatsApp — {convWhatsApp.protocollo}
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setConvWhatsApp(null)}
+                className="text-slate-400 hover:text-slate-700"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+              <div className="space-y-1.5">
+                <span className="block font-bold uppercase text-slate-600">Convocazione da inviare</span>
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => cambiaSessioneWa('1')}
+                    style={waSessione === '1' ? { backgroundColor: BRAND.colorePrimarioHex } : undefined}
+                    className={`px-3 py-2 rounded-lg font-semibold border text-left transition ${
+                      waSessione === '1'
+                        ? 'text-white border-transparent'
+                        : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+                    }`}
+                  >
+                    <div>1ª Convocazione</div>
+                    <div className="text-[11px] opacity-85 font-mono">
+                      {convWhatsApp.primaData} · {convWhatsApp.primaOra}
+                    </div>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => cambiaSessioneWa('2')}
+                    style={waSessione === '2' ? { backgroundColor: BRAND.colorePrimarioHex } : undefined}
+                    className={`px-3 py-2 rounded-lg font-semibold border text-left transition ${
+                      waSessione === '2'
+                        ? 'text-white border-transparent'
+                        : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+                    }`}
+                  >
+                    <div>2ª Convocazione</div>
+                    <div className="text-[11px] opacity-85 font-mono">
+                      {convWhatsApp.secondaData} · {convWhatsApp.secondaOra}
+                    </div>
+                  </button>
+                </div>
+              </div>
+
+              <div className="space-y-1.5">
+                <span className="block font-bold uppercase text-slate-600">Destinatari selettivi</span>
+                <div className="grid grid-cols-1 gap-1.5">
+                  <select
+                    value={waTarget}
+                    onChange={(e) => setWaTarget(e.target.value as 'ordinari' | 'fondatori' | 'entrambi')}
+                    className="w-full px-3 py-2.5 border border-slate-300 rounded-lg bg-white font-semibold text-slate-800"
+                  >
+                    <option value="ordinari">Solo Soci Ordinari</option>
+                    <option value="fondatori">Solo Soci Fondatori</option>
+                    <option value="entrambi">Soci Ordinari e Soci Fondatori</option>
+                  </select>
+                  <div className="text-[11px] text-slate-500">
+                    Trovati {destinatariWhatsApp.length} soci attivi (con telefono:{' '}
+                    <strong>{destinatariWhatsApp.filter((d) => Boolean(d.telNorm)).length}</strong>)
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 space-y-2.5 text-sm">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-bold uppercase text-slate-700">
+                  Personalizza Titolo e Corpo Messaggio
+                </span>
+                <button
+                  type="button"
+                  onClick={ripristinaTestoWa}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-semibold text-slate-600 hover:text-slate-900 bg-white border border-slate-300 rounded-lg"
+                >
+                  <RotateCcw className="w-3.5 h-3.5" /> Ripristina predefinito
+                </button>
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-slate-600 mb-1">
+                  Titolo (inviato in grassetto WhatsApp)
+                </label>
+                <input
+                  type="text"
+                  value={waTitolo}
+                  onChange={(e) => {
+                    setWaTitolo(e.target.value);
+                    setWaTestoPersonalizzato(true);
+                  }}
+                  className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white font-bold"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-slate-600 mb-1">
+                  Corpo del testo
+                </label>
+                <textarea
+                  rows={5}
+                  value={waCorpo}
+                  onChange={(e) => {
+                    setWaCorpo(e.target.value);
+                    setWaTestoPersonalizzato(true);
+                  }}
+                  className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white text-xs leading-relaxed"
+                />
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={copiaMessaggioWa}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 border border-slate-300 bg-white hover:bg-slate-100 text-slate-700 rounded-lg text-xs font-semibold"
+                >
+                  <Copy className="w-3.5 h-3.5" /> Copia testo
+                </button>
+                <a
+                  href={buildWhatsAppUrl('', messaggioFinaleWa)}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1.5 px-3.5 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-semibold"
+                >
+                  <MessageCircle className="w-3.5 h-3.5" /> Apri WhatsApp (scegli chat)
+                </a>
+              </div>
+            </div>
+
+            <div className="space-y-2">
+              <div className="text-xs font-bold uppercase text-slate-600">
+                Invio individuale destinatari ({destinatariWhatsApp.length})
+              </div>
+              {destinatariWhatsApp.length === 0 ? (
+                <div className="p-4 rounded-lg border border-slate-200 text-center text-xs text-slate-400">
+                  Nessun socio attivo presente per la qualifica selezionata.
+                </div>
+              ) : (
+                <div className="max-h-56 overflow-y-auto border border-slate-200 rounded-xl divide-y divide-slate-100">
+                  {destinatariWhatsApp.map(({ socio, telNorm }) => {
+                    const aperto = waApertiIds.includes(socio.id);
+                    return (
+                      <div
+                        key={socio.id}
+                        className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 text-xs hover:bg-slate-50"
+                      >
+                        <div>
+                          <span className="font-bold text-slate-900">
+                            {socio.cognome} {socio.nome}
+                          </span>{' '}
+                          <span className="px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 text-[10px] uppercase font-bold">
+                            {socio.qualifica}
+                          </span>
+                          <div className="text-[11px] font-mono text-slate-500 mt-0.5">
+                            {telNorm ? `+${telNorm}` : 'Telefono mancante'}
+                          </div>
+                        </div>
+
+                        {telNorm ? (
+                          <a
+                            href={buildWhatsAppUrl(telNorm, messaggioFinaleWa)}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            onClick={() =>
+                              setWaApertiIds((prev) =>
+                                prev.includes(socio.id) ? prev : [...prev, socio.id]
+                              )
+                            }
+                            className={`inline-flex items-center gap-1 px-3 py-1.5 rounded-lg font-semibold transition ${
+                              aperto
+                                ? 'bg-emerald-50 text-emerald-800 border border-emerald-200'
+                                : 'bg-emerald-600 hover:bg-emerald-700 text-white'
+                            }`}
+                          >
+                            {aperto ? (
+                              <>
+                                <Check className="w-3.5 h-3.5" /> Aperto
+                              </>
+                            ) : (
+                              <>
+                                <MessageCircle className="w-3.5 h-3.5" /> Invia WhatsApp
+                              </>
+                            )}
+                          </a>
+                        ) : (
+                          <span className="text-[11px] text-amber-700 font-semibold">
+                            Numero assente
+                          </span>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+
+            <div className="flex justify-end pt-1">
+              <button
+                type="button"
+                onClick={() => setConvWhatsApp(null)}
+                className="px-4 py-2 border border-slate-300 rounded-lg text-xs font-semibold text-slate-700 hover:bg-slate-50"
+              >
+                Chiudi
+              </button>
+            </div>
           </div>
         </div>
       )}
