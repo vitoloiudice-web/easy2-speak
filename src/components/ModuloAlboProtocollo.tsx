@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import { collection, addDoc, updateDoc, deleteDoc, doc } from 'firebase/firestore';
 import { db } from '../firebase';
 import { BRAND } from '../branding';
@@ -23,6 +23,8 @@ interface Props {
   voci: VoceAlboProtocollo[];
   protocolliEsistenti: string[];
   verbConsigli?: VerbaleConsiglio[];
+  protocolloFocus?: string | null;
+  onConsumaFocus?: () => void;
 }
 
 const ETICHETTA_DIREZIONE: Record<DirezioneProtocollo, string> = {
@@ -44,7 +46,13 @@ const CLASSE_ACRONIMO: Record<AcronimoProtocollo, string> = {
   TE: 'bg-emerald-50 text-emerald-800 border-emerald-200',
 };
 
-export default function ModuloAlboProtocollo({ voci, protocolliEsistenti, verbConsigli = [] }: Props) {
+export default function ModuloAlboProtocollo({
+  voci,
+  protocolliEsistenti,
+  verbConsigli = [],
+  protocolloFocus = null,
+  onConsumaFocus,
+}: Props) {
   const { conferma, notifica } = useDialog();
   const oggi = new Date().toISOString().split('T')[0];
   const annoCorrente = oggi.slice(0, 4);
@@ -53,6 +61,17 @@ export default function ModuloAlboProtocollo({ voci, protocolliEsistenti, verbCo
   const [filtroAcronimo, setFiltroAcronimo] = useState<'tutti' | AcronimoProtocollo>('tutti');
   const [filtroAnno, setFiltroAnno] = useState<string>('tutti');
   const [ricerca, setRicerca] = useState('');
+  const [protocolloEvidenziato, setProtocolloEvidenziato] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!protocolloFocus) return;
+    setFiltroArea('tutte');
+    setFiltroAcronimo('tutti');
+    setFiltroAnno('tutti');
+    setRicerca(protocolloFocus);
+    setProtocolloEvidenziato(protocolloFocus.trim().toUpperCase());
+    onConsumaFocus?.();
+  }, [protocolloFocus, onConsumaFocus]);
 
   // Stato modale CRUD
   const [modaleAperto, setModaleAperto] = useState(false);
@@ -264,6 +283,23 @@ export default function ModuloAlboProtocollo({ voci, protocolliEsistenti, verbCo
               descrizione: oggetto.trim(),
             });
             break;
+          case 'accantonamenti_riserve':
+            if (!oggetto.trim()) return;
+            await updateDoc(doc(db, 'accantonamenti_riserve', voceInModifica.sourceId), {
+              protocollo: prot,
+              dataCostituzione: data,
+              titolo: oggetto.trim(),
+            });
+            break;
+          case 'documenti_statutari':
+            if (!oggetto.trim()) return;
+            await updateDoc(doc(db, 'documenti_statutari', voceInModifica.sourceId), {
+              protocollo: prot,
+              acronimoProtocollo: parseProtocollo(prot).acronimo || acronimoForm,
+              dataDocumento: data,
+              titolo: oggetto.trim(),
+            });
+            break;
         }
         notifica('Protocollo aggiornato.', 'success');
       }
@@ -310,6 +346,29 @@ export default function ModuloAlboProtocollo({ voci, protocolliEsistenti, verbCo
           setModaleAperto(false);
         }
         notifica('Protocollo rimosso dalla carica.', 'success');
+      } catch (err: any) {
+        notifica(`Errore rimozione protocollo: ${err?.message || 'operazione non riuscita'}`, 'error');
+      }
+      return;
+    }
+
+    if (v.sourceCollection === 'documenti_statutari') {
+      const ok = await conferma({
+        titolo: "Rimuovi protocollo dall'Albo",
+        messaggio: `Rimuovere il protocollo ${v.protocollo} dal documento in Costituzione & Statuto? (Il documento e i file archiviati resteranno salvati senza numero di protocollo)`,
+        testoConferma: 'Rimuovi protocollo',
+      });
+      if (!ok) return;
+      try {
+        await updateDoc(doc(db, 'documenti_statutari', v.sourceId), {
+          protocollo: null,
+          acronimoProtocollo: null,
+        });
+        if (voceInModifica?.id === v.id) {
+          setVoceInModifica(null);
+          setModaleAperto(false);
+        }
+        notifica('Protocollo rimosso dal documento statutario.', 'success');
       } catch (err: any) {
         notifica(`Errore rimozione protocollo: ${err?.message || 'operazione non riuscita'}`, 'error');
       }
@@ -517,10 +576,30 @@ export default function ModuloAlboProtocollo({ voci, protocolliEsistenti, verbCo
               <option value="Tesoreria">Tesoreria</option>
               <option value="Rimborsi Spese">Rimborsi Spese</option>
               <option value="Prima Nota">Prima Nota</option>
+              <option value="Riserve & Accantonamenti">Riserve &amp; Accantonamenti</option>
               <option value="Cariche">Cariche</option>
+              <option value="Costituzione & Statuto">Costituzione &amp; Statuto</option>
             </select>
           </div>
         </div>
+
+        {protocolloEvidenziato && (
+          <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-lg bg-blue-50 border border-blue-200 text-xs text-blue-950">
+            <span>
+              Focus attivo sul protocollo collegato: <strong className="font-mono">{protocolloEvidenziato}</strong>
+            </span>
+            <button
+              type="button"
+              onClick={() => {
+                setProtocolloEvidenziato(null);
+                setRicerca('');
+              }}
+              className="px-2.5 py-1 bg-white border border-blue-300 hover:bg-blue-100 rounded font-semibold text-blue-900 whitespace-nowrap"
+            >
+              Mostra tutti i protocolli
+            </button>
+          </div>
+        )}
       </div>
 
       <div className="bg-white rounded-xl border border-slate-200 overflow-hidden shadow-xs">
@@ -545,11 +624,25 @@ export default function ModuloAlboProtocollo({ voci, protocolliEsistenti, verbCo
               ) : (
                 vociFiltrate.map((v) => {
                   const isDup = protocolliDuplicati.has(v.protocollo.trim().toUpperCase());
+                  const isFocus =
+                    Boolean(protocolloEvidenziato) &&
+                    v.protocollo.trim().toUpperCase() === protocolloEvidenziato;
                   const acr = v.acronimo || parseProtocollo(v.protocollo).acronimo;
                   return (
-                    <tr key={v.id} className="hover:bg-slate-50">
+                    <tr
+                      key={v.id}
+                      className={isFocus ? 'bg-blue-50/80 hover:bg-blue-50' : 'hover:bg-slate-50'}
+                    >
                       <td className="py-3 px-4 font-mono text-xs font-bold whitespace-nowrap">
-                        <span className={isDup ? 'text-amber-800 bg-amber-100 px-2 py-0.5 rounded' : 'text-slate-900'}>
+                        <span
+                          className={
+                            isDup
+                              ? 'text-amber-800 bg-amber-100 px-2 py-0.5 rounded'
+                              : isFocus
+                                ? 'text-[#012169] underline decoration-2 underline-offset-4'
+                                : 'text-slate-900'
+                          }
+                        >
                           {v.protocollo}
                         </span>
                       </td>
@@ -601,9 +694,11 @@ export default function ModuloAlboProtocollo({ voci, protocolliEsistenti, verbCo
                           title={
                             v.sourceCollection === 'cariche'
                               ? 'Rimuovi protocollo dalla carica'
-                              : v.deliberaId
-                                ? 'Rimuovi protocollo dalla delibera'
-                                : 'Elimina registrazione'
+                              : v.sourceCollection === 'documenti_statutari'
+                                ? 'Rimuovi protocollo dal documento statutario'
+                                : v.deliberaId
+                                  ? 'Rimuovi protocollo dalla delibera'
+                                  : 'Elimina registrazione'
                           }
                         >
                           <Trash2 className="w-4 h-4" />

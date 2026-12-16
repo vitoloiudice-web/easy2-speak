@@ -32,7 +32,7 @@ export interface AllegatoDocumento {
 }
 
 export type CanaleContabile = 'cassa' | 'banca';
-export type TipoMovimento = 'entrata' | 'uscita';
+export type TipoMovimento = 'entrata' | 'uscita' | 'giroconto';
 export type AcronimoProtocollo = 'AS' | 'CD' | 'PR' | 'TE';
 export type OrganoEmittenteProtocollo = 'PR' | 'TE';
 
@@ -42,16 +42,43 @@ export interface MovimentoPrimaNota {
   organoEmittente?: OrganoEmittenteProtocollo;
   data: string; // YYYY-MM-DD
   tipo: TipoMovimento;
-  canale: CanaleContabile;
+  canale: CanaleContabile; // Per giroconto indica il canale di origine (uscente)
+  canaleDestinazione?: CanaleContabile; // Solo per giroconto: canale di destinazione (entrante)
   importo: number;
   descrizione: string;
-  categoriaRunts: string; // Mappatura su Modello D RUNTS
+  categoriaRunts: string; // Mappatura su Modello D RUNTS ('GIROCONTO' se tipo === 'giroconto')
   socioId?: string; // Collegamento opzionale al socio (es. quota o erogazione)
   numeroRicevuta?: string;
   allegati?: AllegatoDocumento[];
   richiestaRimborsoId?: string;
   fatturaId?: string;
   attoPresidenteId?: string;
+  accantonamentoId?: string; // Collegamento opzionale su uscita per scalare residuo riserva vincolata
+}
+
+export type TipologiaRiserva =
+  | '5_per_mille'
+  | 'progetto_finanziato'
+  | 'riserva_statutaria'
+  | 'fondo_emergenza'
+  | 'altro';
+
+export type StatoRiserva = 'attiva' | 'esaurita' | 'svincolata';
+
+export interface RiservaAccantonamento {
+  id: string;
+  protocollo?: string;
+  organoEmittente?: OrganoEmittenteProtocollo;
+  titolo: string;
+  tipologia: TipologiaRiserva;
+  canale: CanaleContabile | 'entrambi';
+  importoAccantonato: number;
+  importoSvincolatoManuale?: number;
+  dataCostituzione: string; // YYYY-MM-DD
+  dataScadenzaVincolo?: string; // YYYY-MM-DD
+  riferimentoAtto?: string;
+  stato: StatoRiserva;
+  note?: string;
 }
 
 // Voci ufficiali Rendiconto per Cassa (Modello D - D.M. 05/03/2020)
@@ -448,7 +475,32 @@ export type CollezioneSorgenteAlbo =
   | 'cariche'
   | 'rimborsi_spese'
   | 'fatture'
-  | 'primanota';
+  | 'primanota'
+  | 'accantonamenti_riserve'
+  | 'documenti_statutari';
+
+export type CategoriaDocumentoStatutario =
+  | 'atto_costitutivo'
+  | 'statuto'
+  | 'nascita_associazione'
+  | 'agenzia_entrate_inviato'
+  | 'agenzia_entrate_ricevuto'
+  | 'altro_atto_fondativo';
+
+export interface DocumentoStatutario {
+  id: string;
+  titolo: string;
+  categoria: CategoriaDocumentoStatutario;
+  dataDocumento: string; // YYYY-MM-DD
+  enteRiferimento?: string;
+  numeroRiferimento?: string;
+  protocollo?: string;
+  acronimoProtocollo?: AcronimoProtocollo;
+  note?: string;
+  allegati: AllegatoDocumento[];
+  creatoIl: string;
+  aggiornatoIl?: string;
+}
 
 export interface VoceAlboAutonoma {
   id: string;
@@ -473,7 +525,9 @@ export interface VoceAlboProtocollo {
     | 'Tesoreria'
     | 'Rimborsi Spese'
     | 'Prima Nota'
+    | 'Riserve & Accantonamenti'
     | 'Cariche'
+    | 'Costituzione & Statuto'
     | 'Protocollo Generale';
   acronimo?: AcronimoProtocollo;
   tipologia: string;

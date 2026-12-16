@@ -1,12 +1,19 @@
-import { useState, useEffect, useMemo } from 'react';
+import { useState, useEffect, useMemo, useCallback } from 'react';
 import { onAuthStateChanged, signInWithEmailAndPassword, signOut, type User } from 'firebase/auth';
 import { collection, onSnapshot } from 'firebase/firestore';
 import { auth, db } from './firebase';
 import { BRAND } from './branding';
 import { costruisciAlboProtocollo, formatEuro } from './utils/protocollo';
+import { calcolaSaldiLiquidita } from './utils/contabilita';
+import {
+  caricaAllegatiPerBackup,
+  costruisciPayloadBackupIntegrale,
+  estraiAllegatoDocIdsAttesi,
+} from './utils/backup';
 import {
   type Socio,
   type MovimentoPrimaNota,
+  type RiservaAccantonamento,
   type EventoAssocia,
   type TurnoEvento,
   type CaricaAssociativa,
@@ -17,7 +24,8 @@ import {
   type AttoPresidente,
   type FatturaTesoriere,
   type RichiestaRimborsoSpese,
-  type VoceAlboAutonoma
+  type VoceAlboAutonoma,
+  type DocumentoStatutario,
 } from './types';
 import ModuloSoci from './components/ModuloSoci';
 import ModuloPrimaNota from './components/ModuloPrimaNota';
@@ -25,6 +33,7 @@ import ModuloRimborsiSpese from './components/ModuloRimborsiSpese';
 import ModuloRunts from './components/ModuloRunts';
 import ModuloVolontariTessere from './components/ModuloVolontariTessere';
 import ModuloEventiTurni from './components/ModuloEventiTurni';
+import ModuloCostituzioneStatuto from './components/ModuloCostituzioneStatuto';
 import ModuloCariche from './components/ModuloCariche';
 import ModuloAssembleaSoci from './components/ModuloAssembleaSoci';
 import ModuloConsiglioDirettivo from './components/ModuloConsiglioDirettivo';
@@ -37,7 +46,7 @@ import {
   Users, Wallet, HeartHandshake, FileSpreadsheet, CalendarRange,
   Award, Landmark, FileText, Briefcase, Receipt, BookMarked,
   LogOut, Wifi, WifiOff, ShieldCheck, LayoutDashboard, DatabaseBackup,
-  ReceiptText
+  ReceiptText, Scale
 } from 'lucide-react';
 
 type ModuloAttivo =
@@ -47,6 +56,7 @@ type ModuloAttivo =
   | 'rimborsi'
   | 'tesoreria'
   | 'eventi'
+  | 'costituzione'
   | 'cariche'
   | 'assemblea'
   | 'consiglio'
@@ -87,6 +97,7 @@ export default function App() {
 
   const [soci, setSoci] = useState<Socio[]>([]);
   const [movimenti, setMovimenti] = useState<MovimentoPrimaNota[]>([]);
+  const [accantonamenti, setAccantonamenti] = useState<RiservaAccantonamento[]>([]);
   const [rimborsi, setRimborsi] = useState<RichiestaRimborsoSpese[]>([]);
   const [eventi, setEventi] = useState<EventoAssocia[]>([]);
   const [turni, setTurni] = useState<TurnoEvento[]>([]);
@@ -98,6 +109,10 @@ export default function App() {
   const [attiPresidente, setAttiPresidente] = useState<AttoPresidente[]>([]);
   const [fatture, setFatture] = useState<FatturaTesoriere[]>([]);
   const [alboAutonomo, setAlboAutonomo] = useState<VoceAlboAutonoma[]>([]);
+  const [documentiStatutari, setDocumentiStatutari] = useState<DocumentoStatutario[]>([]);
+  const [protocolloFocusAlbo, setProtocolloFocusAlbo] = useState<string | null>(null);
+  const [backupInCorso, setBackupInCorso] = useState(false);
+  const [esitoBackup, setEsitoBackup] = useState<{ tipo: 'ok' | 'errore'; testo: string } | null>(null);
 
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -125,6 +140,7 @@ export default function App() {
     if (!user) {
       setSoci([]);
       setMovimenti([]);
+      setAccantonamenti([]);
       setRimborsi([]);
       setEventi([]);
       setTurni([]);
@@ -136,6 +152,7 @@ export default function App() {
       setAttiPresidente([]);
       setFatture([]);
       setAlboAutonomo([]);
+      setDocumentiStatutari([]);
       return;
     }
 
@@ -145,6 +162,9 @@ export default function App() {
       ),
       onSnapshot(collection(db, 'primanota'), (snap) =>
         setMovimenti(snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<MovimentoPrimaNota, 'id'>) })))
+      ),
+      onSnapshot(collection(db, 'accantonamenti_riserve'), (snap) =>
+        setAccantonamenti(snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<RiservaAccantonamento, 'id'>) })))
       ),
       onSnapshot(collection(db, 'rimborsi_spese'), (snap) =>
         setRimborsi(snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<RichiestaRimborsoSpese, 'id'>) })))
@@ -179,6 +199,11 @@ export default function App() {
       onSnapshot(collection(db, 'albo_protocollo'), (snap) =>
         setAlboAutonomo(snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<VoceAlboAutonoma, 'id'>) })))
       ),
+      onSnapshot(collection(db, 'documenti_statutari'), (snap) =>
+        setDocumentiStatutari(
+          snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<DocumentoStatutario, 'id'>) }))
+        )
+      ),
     ];
 
     return () => unsubs.forEach((u) => u());
@@ -198,6 +223,8 @@ export default function App() {
         rimborsi,
         fatture,
         movimenti,
+        accantonamenti,
+        documentiStatutari,
       }),
     [
       convAssemblee,
@@ -211,6 +238,8 @@ export default function App() {
       rimborsi,
       fatture,
       movimenti,
+      accantonamenti,
+      documentiStatutari,
     ]
   );
 
@@ -220,8 +249,10 @@ export default function App() {
       ...rimborsi.map((r) => r.protocollo),
       ...fatture.map((f) => f.protocollo || ''),
       ...movimenti.map((m) => m.protocollo || ''),
+      ...accantonamenti.map((a) => a.protocollo || ''),
+      ...documentiStatutari.map((d) => d.protocollo || ''),
     ].filter(Boolean),
-    [vociAlbo, rimborsi, fatture, movimenti]
+    [vociAlbo, rimborsi, fatture, movimenti, accantonamenti, documentiStatutari]
   );
 
   const handleLogin = async (e: React.FormEvent) => {
@@ -234,34 +265,82 @@ export default function App() {
     }
   };
 
-  const scaricaBackupIntegrale = () => {
-    const oggi = new Date().toISOString().split('T')[0];
-    const backup = {
-      dataEsportazione: new Date().toISOString(),
-      versione: '2.2',
-      ente: BRAND.nomeEnte,
-      soci,
-      primanota: movimenti,
-      rimborsiSpese: rimborsi,
-      eventi,
-      turni,
-      cariche,
-      convAssemblee,
-      verbAssemblee,
-      convConsigli,
-      verbConsigli,
-      attiPresidente,
-      fatture,
-      alboProtocollo: alboAutonomo,
-    };
-    const blob = new Blob([JSON.stringify(backup, null, 2)], { type: 'application/json' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `backup_gestionale_aps_${oggi}.json`;
-    a.click();
-    URL.revokeObjectURL(url);
+  const scaricaBackupIntegrale = async () => {
+    if (backupInCorso) return;
+    setBackupInCorso(true);
+    setEsitoBackup(null);
+
+    try {
+      const oggi = new Date().toISOString().split('T')[0];
+      const allegatiIdsAttesi = estraiAllegatoDocIdsAttesi({
+        primanota: movimenti,
+        rimborsiSpese: rimborsi,
+        documentiStatutari,
+      });
+      const { allegati, idMancanti } = await caricaAllegatiPerBackup(allegatiIdsAttesi);
+
+      const backup = costruisciPayloadBackupIntegrale({
+        soci,
+        primanota: movimenti,
+        accantonamentiRiserve: accantonamenti,
+        rimborsiSpese: rimborsi,
+        fatture,
+        eventi,
+        turni,
+        documentiStatutari,
+        cariche,
+        convAssemblee,
+        verbAssemblee,
+        convConsigli,
+        verbConsigli,
+        attiPresidente,
+        alboProtocollo: alboAutonomo,
+        alboProtocolloUnificato: vociAlbo,
+        allegatiDocumenti: allegati,
+        allegatiNonTrovati: idMancanti,
+      });
+
+      const blob = new Blob([JSON.stringify(backup, null, 2)], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `backup_gestionale_aps_${oggi}.json`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      setTimeout(() => URL.revokeObjectURL(url), 10_000);
+
+      setEsitoBackup({
+        tipo: idMancanti.length > 0 ? 'errore' : 'ok',
+        testo:
+          idMancanti.length > 0
+            ? `Backup v2.5 scaricato con ${allegati.length} file allegati (${idMancanti.length} allegati offline non raggiungibili).`
+            : `Backup integrale v2.5 scaricato (${allegati.length} file allegati inclusi).`,
+      });
+    } catch (err: any) {
+      setEsitoBackup({
+        tipo: 'errore',
+        testo: `Errore esportazione backup: ${err?.message || 'impossibile leggere tutti gli allegati'}.`,
+      });
+    } finally {
+      setBackupInCorso(false);
+    }
   };
+
+  const saldiDashboard = useMemo(
+    () => calcolaSaldiLiquidita(movimenti, accantonamenti),
+    [movimenti, accantonamenti]
+  );
+  const saldoTotale = saldiDashboard.totale;
+
+  const apriProtocolloInAlbo = useCallback((prot: string) => {
+    setProtocolloFocusAlbo(prot);
+    setModulo('albo');
+  }, []);
+
+  const consumaFocusAlbo = useCallback(() => {
+    setProtocolloFocusAlbo(null);
+  }, []);
 
   if (loading) {
     return (
@@ -357,17 +436,13 @@ export default function App() {
       id: 'operativita-rendiconto',
       items: [
         { id: 'eventi', label: 'Eventi & Turni', icon: <CalendarRange className="w-4 h-4" /> },
+        { id: 'costituzione', label: 'Costituzione & Statuto', icon: <Scale className="w-4 h-4" /> },
         { id: 'runts', label: 'RUNTS & PDF', icon: <FileSpreadsheet className="w-4 h-4" /> },
       ],
     },
   ];
 
   const navItems: NavItem[] = navBlocks.flatMap((block) => block.items);
-
-  const saldoTotale = movimenti.reduce(
-    (acc, m) => acc + (m.tipo === 'entrata' ? m.importo : -m.importo),
-    0
-  );
 
   return (
     <DialogProvider>
@@ -474,9 +549,15 @@ export default function App() {
                   <div className="text-3xl font-bold text-emerald-700 mt-1">
                     {formatEuro(saldoTotale)}
                   </div>
-                  <div className="text-xs font-semibold mt-2" style={{ color: BRAND.colorePrimarioHex }}>
-                    Registra movimenti →
-                  </div>
+                  {saldiDashboard.totaleVincolato > 0 ? (
+                    <div className="text-[11px] text-slate-500 mt-1">
+                      Libera: <strong className="text-slate-700">{formatEuro(saldiDashboard.disponibilitaLibera)}</strong> · Vincolata: <strong className="text-amber-700">{formatEuro(saldiDashboard.totaleVincolato)}</strong>
+                    </div>
+                  ) : (
+                    <div className="text-xs font-semibold mt-2" style={{ color: BRAND.colorePrimarioHex }}>
+                      Registra movimenti e giroconti →
+                    </div>
+                  )}
                 </div>
                 <div onClick={() => setModulo('rimborsi')} className="bg-white p-5 rounded-xl border border-slate-200 cursor-pointer hover:border-slate-400 transition">
                   <div className="text-xs font-bold uppercase text-slate-500">Rimborsi Spese</div>
@@ -500,14 +581,26 @@ export default function App() {
                 <div>
                   <h3 className="font-bold text-sm text-slate-800">Sicurezza e Portabilità Dati</h3>
                   <p className="text-xs text-slate-500 mt-0.5">
-                    Scarica una copia integrale del database (Soci, Prima Nota, Rimborsi Spese, Fatture, Eventi, Turni, Cariche, Assemblea, Consiglio, Atti Presidenza) in formato JSON.
+                    Scarica una copia integrale del database in formato JSON (Soci, Volontari, Prima Nota, Riserve &amp; Accantonamenti, Rimborsi Spese, Fatture, Eventi, Turni, Costituzione &amp; Statuto, Cariche, Assemblea, Consiglio, Atti Presidenza, Albo &amp; Protocollo e File Allegati).
                   </p>
+                  {esitoBackup && (
+                    <p
+                      className={`text-xs font-medium mt-1.5 ${
+                        esitoBackup.tipo === 'ok' ? 'text-emerald-700' : 'text-amber-700'
+                      }`}
+                    >
+                      {esitoBackup.testo}
+                    </p>
+                  )}
                 </div>
                 <button
+                  type="button"
+                  disabled={backupInCorso}
                   onClick={scaricaBackupIntegrale}
-                  className="inline-flex items-center gap-2 px-4 py-2 bg-slate-800 hover:bg-slate-700 text-white rounded-lg text-xs font-semibold"
+                  className="inline-flex items-center gap-2 px-4 py-2 bg-slate-800 hover:bg-slate-700 disabled:opacity-60 text-white rounded-lg text-xs font-semibold whitespace-nowrap shrink-0"
                 >
-                  <DatabaseBackup className="w-4 h-4" /> Scarica Backup JSON
+                  <DatabaseBackup className="w-4 h-4" />
+                  {backupInCorso ? 'Esportazione in corso...' : 'Scarica Backup JSON'}
                 </button>
               </div>
             </>
@@ -517,6 +610,7 @@ export default function App() {
           {modulo === 'primanota' && (
             <ModuloPrimaNota
               movimenti={movimenti}
+              accantonamenti={accantonamenti}
               soci={soci}
               protocolliEsistenti={protocolliEsistenti}
             />
@@ -536,6 +630,14 @@ export default function App() {
             />
           )}
           {modulo === 'eventi' && <ModuloEventiTurni eventi={eventi} turni={turni} soci={soci} />}
+          {modulo === 'costituzione' && (
+            <ModuloCostituzioneStatuto
+              documenti={documentiStatutari}
+              vociAlbo={vociAlbo}
+              protocolliEsistenti={protocolliEsistenti}
+              onApriProtocolloInAlbo={apriProtocolloInAlbo}
+            />
+          )}
           {modulo === 'cariche' && (
             <ModuloCariche cariche={cariche} soci={soci} protocolliEsistenti={protocolliEsistenti} />
           )}
@@ -564,10 +666,14 @@ export default function App() {
               voci={vociAlbo}
               protocolliEsistenti={protocolliEsistenti}
               verbConsigli={verbConsigli}
+              protocolloFocus={protocolloFocusAlbo}
+              onConsumaFocus={consumaFocusAlbo}
             />
           )}
           {modulo === 'volontari' && <ModuloVolontariTessere soci={soci} />}
-          {modulo === 'runts' && <ModuloRunts movimenti={movimenti} soci={soci} />}
+          {modulo === 'runts' && (
+            <ModuloRunts movimenti={movimenti} accantonamenti={accantonamenti} soci={soci} />
+          )}
         </main>
       </div>
 

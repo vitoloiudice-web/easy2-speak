@@ -12,7 +12,14 @@ import {
   type RichiestaRimborsoSpese,
   type FatturaTesoriere,
   type MovimentoPrimaNota,
+  type RiservaAccantonamento,
+  type CategoriaDocumentoStatutario,
+  type DocumentoStatutario,
 } from '../types';
+import {
+  ETICHETTE_TIPOLOGIA_RISERVA,
+  getCanaleDestinazioneGiroconto,
+} from './contabilita';
 
 export const ACRONIMI_PROTOCOLLO: { id: AcronimoProtocollo; label: string; descrizione: string }[] = [
   { id: 'AS', label: 'AS — Assemblea Soci', descrizione: 'Convocazioni, verbali e delibere Assemblea' },
@@ -175,6 +182,15 @@ const ETICHETTA_CATEGORIA_ATTO: Record<AttoPresidente['categoria'], string> = {
   progetto_formativo: 'Progetto Formativo',
 };
 
+export const ETICHETTA_CATEGORIA_STATUTARIO: Record<CategoriaDocumentoStatutario, string> = {
+  atto_costitutivo: 'Atto Costitutivo',
+  statuto: 'Statuto Associativo',
+  nascita_associazione: 'Atti Nascita Associazione',
+  agenzia_entrate_inviato: 'Agenzia Entrate — Inviato',
+  agenzia_entrate_ricevuto: 'Agenzia Entrate — Ricevuto',
+  altro_atto_fondativo: 'Altro Atto Fondativo / Ente',
+};
+
 export function costruisciAlboProtocollo(params: {
   convAssemblee: ConvocazioneAssemblea[];
   verbAssemblee: VerbaleAssemblea[];
@@ -187,6 +203,8 @@ export function costruisciAlboProtocollo(params: {
   rimborsi?: RichiestaRimborsoSpese[];
   fatture?: FatturaTesoriere[];
   movimenti?: MovimentoPrimaNota[];
+  accantonamenti?: RiservaAccantonamento[];
+  documentiStatutari?: DocumentoStatutario[];
 }): VoceAlboProtocollo[] {
   const voci: VoceAlboProtocollo[] = [];
 
@@ -373,18 +391,70 @@ export function costruisciAlboProtocollo(params: {
     const parsed = parseProtocollo(mov.protocollo);
     const acr = mov.organoEmittente || parsed.acronimo || 'TE';
     const socio = mov.socioId ? params.soci.find((s) => s.id === mov.socioId) : undefined;
+    const isGiroconto = mov.tipo === 'giroconto';
+    const destGiroconto = isGiroconto ? getCanaleDestinazioneGiroconto(mov) : null;
     voci.push({
       id: `primanota-${mov.id}`,
       protocollo: mov.protocollo,
       data: mov.data,
       area: acr === 'PR' ? 'Presidenza' : 'Prima Nota',
       acronimo: acr,
-      tipologia: `Prima Nota (${mov.tipo.toUpperCase()} · ${mov.canale.toUpperCase()} · RUNTS ${mov.categoriaRunts})`,
+      tipologia: isGiroconto
+        ? `Giroconto Interno (${mov.canale.toUpperCase()} → ${destGiroconto?.toUpperCase()} · Escluso RUNTS)`
+        : `Prima Nota (${mov.tipo.toUpperCase()} · ${mov.canale.toUpperCase()} · RUNTS ${mov.categoriaRunts})`,
       oggetto: mov.descrizione,
       soggettoRiferimento: `${formatEuro(mov.importo)}${socio ? ` · ${socio.cognome} ${socio.nome}` : ''}${mov.numeroRicevuta ? ` · Rif: ${mov.numeroRicevuta}` : ''}`,
-      direzione: mov.tipo === 'entrata' ? 'entrata' : 'uscita',
+      direzione: isGiroconto ? 'interno' : mov.tipo === 'entrata' ? 'entrata' : 'uscita',
       sourceCollection: 'primanota',
       sourceId: mov.id,
+    });
+  }
+
+  for (const acc of params.accantonamenti || []) {
+    if (!acc.protocollo) continue;
+    const parsed = parseProtocollo(acc.protocollo);
+    const acr = acc.organoEmittente || parsed.acronimo || 'TE';
+    voci.push({
+      id: `accantonamento-${acc.id}`,
+      protocollo: acc.protocollo,
+      data: acc.dataCostituzione,
+      area: acr === 'PR' ? 'Presidenza' : 'Riserve & Accantonamenti',
+      acronimo: acr,
+      tipologia: `Riserva Vincolata (${ETICHETTE_TIPOLOGIA_RISERVA[acc.tipologia] || acc.tipologia})`,
+      oggetto: `${acc.titolo} — ${formatEuro(acc.importoAccantonato)}`,
+      soggettoRiferimento: `${acc.canale.toUpperCase()} · ${acc.stato.toUpperCase()}${acc.riferimentoAtto ? ` · Rif: ${acc.riferimentoAtto}` : ''}`,
+      direzione: 'interno',
+      sourceCollection: 'accantonamenti_riserve',
+      sourceId: acc.id,
+    });
+  }
+
+  const protocolliGiaPresenti = new Set(
+    voci.map((v) => v.protocollo.trim().toUpperCase()).filter(Boolean)
+  );
+
+  for (const docStat of params.documentiStatutari || []) {
+    const protTrim = (docStat.protocollo || '').trim();
+    if (!protTrim) continue;
+    // Se il documento è collegato a un protocollo già registrato da altro atto/modulo, non crea duplicato in Albo
+    if (protocolliGiaPresenti.has(protTrim.toUpperCase())) continue;
+    const parsed = parseProtocollo(protTrim);
+    const acr = docStat.acronimoProtocollo || parsed.acronimo || 'AS';
+    const refParts = [docStat.enteRiferimento, docStat.numeroRiferimento]
+      .map((x) => (x || '').trim())
+      .filter(Boolean);
+    voci.push({
+      id: `doc-stat-${docStat.id}`,
+      protocollo: protTrim,
+      data: docStat.dataDocumento,
+      area: 'Costituzione & Statuto',
+      acronimo: acr,
+      tipologia: ETICHETTA_CATEGORIA_STATUTARIO[docStat.categoria] || docStat.categoria,
+      oggetto: docStat.titolo,
+      soggettoRiferimento: refParts.length > 0 ? refParts.join(' · ') : undefined,
+      note: docStat.note,
+      sourceCollection: 'documenti_statutari',
+      sourceId: docStat.id,
     });
   }
 

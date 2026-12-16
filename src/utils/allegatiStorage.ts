@@ -15,8 +15,24 @@ export const ESTENSIONI_AMMESSE = [
   'pdf',
 ] as const;
 
+export const ESTENSIONI_COSTITUZIONE_STATUTO = [
+  'doc',
+  'docx',
+  'xls',
+  'xlsx',
+  'vcf',
+  'txt',
+  'pdf',
+  'jpg',
+  'jpeg',
+  'png',
+] as const;
+
 export const ACCEPT_ATTRIBUTO_INPUT =
   '.jpg,.jpeg,.png,.txt,.doc,.docx,.xls,.xlsx,.vcf,.pdf,image/jpeg,image/png,text/plain,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/vcard,text/x-vcard';
+
+export const ACCEPT_COSTITUZIONE_STATUTO =
+  '.doc,.docx,.xls,.xlsx,.vcf,.txt,.pdf,.jpg,.jpeg,.png,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/vcard,text/x-vcard,text/plain,application/pdf,image/jpeg,image/png';
 
 const ESTENSIONI_IMMAGINE = ['jpg', 'jpeg', 'png'];
 const MAX_DOCUMENTO_NON_IMMAGINE_BYTES = 700 * 1024; // 700 KB binari -> ~933 KB Base64 (< 1 MiB limite Firestore)
@@ -33,12 +49,15 @@ export function formatDimensioneFile(bytes: number): string {
   return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
 }
 
-export function validaFileGiustificativo(file: File): { valido: boolean; errore?: string } {
+export function validaFileGiustificativo(
+  file: File,
+  estensioniConsentite: readonly string[] = ESTENSIONI_AMMESSE
+): { valido: boolean; errore?: string } {
   const ext = estraiEstensione(file.name);
-  if (!ESTENSIONI_AMMESSE.includes(ext as (typeof ESTENSIONI_AMMESSE)[number])) {
+  if (!estensioniConsentite.includes(ext)) {
     return {
       valido: false,
-      errore: `Formato ".${ext || 'sconosciuto'}" non consentito per "${file.name}". Formati ammessi: ${ESTENSIONI_AMMESSE.join(', ')}.`,
+      errore: `Formato ".${ext || 'sconosciuto'}" non consentito per "${file.name}". Formati ammessi: ${estensioniConsentite.join(', ')}.`,
     };
   }
   if (file.size <= 0) {
@@ -131,9 +150,10 @@ function comprimiImmagineDataUrl(
 
 export async function salvaGiustificativoFirestore(
   file: File,
-  origine = 'rimborsi_spese'
+  origine = 'rimborsi_spese',
+  estensioniConsentite: readonly string[] = ESTENSIONI_AMMESSE
 ): Promise<AllegatoDocumento> {
-  const check = validaFileGiustificativo(file);
+  const check = validaFileGiustificativo(file, estensioniConsentite);
   if (!check.valido) {
     throw new Error(check.errore);
   }
