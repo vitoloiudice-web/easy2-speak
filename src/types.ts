@@ -442,14 +442,21 @@ export interface RigaFattura {
   aliquotaIvaPct: number; // es. 0 per esente/fuori campo, 22 per ordinario
 }
 
+export type TipoDocumentoFattura = 'fattura' | 'proforma' | 'nota_credito';
+
 export interface FatturaTesoriere {
   id: string;
+  tipoDocumento?: TipoDocumentoFattura; // default 'fattura' per retrocompatibilità Firestore
   protocollo?: string;
   organoEmittente?: OrganoEmittenteProtocollo;
   direzione: 'emessa_vs_terzi' | 'ricevuta_da_terzi';
   numeroFattura: string;
   dataEmissione: string;
   dataScadenza?: string;
+  dataSaldoEffettivo?: string;
+  proformaOrigineId?: string;
+  numeroFatturaDefinitiva?: string;
+  riferimentoFatturaStornataId?: string;
   soggettoTerzo: string;
   cfPivaTerzo?: string;
   codiceDestinatarioSdi?: string;
@@ -458,7 +465,7 @@ export interface FatturaTesoriere {
   imponibile: number;
   ivaTotale: number;
   totaleDocumento: number;
-  statoPagamento: 'da_pagare' | 'pagata' | 'incassata';
+  statoPagamento: 'da_pagare' | 'parzialmente_saldata' | 'pagata' | 'incassata' | 'annullata';
   registrataInPrimaNota?: boolean;
   note?: string;
 }
@@ -556,6 +563,11 @@ export interface VoceSpesaRimborso {
   numeroDocumento?: string; // scontrino, ricevuta, fattura, tratta km/targa
   importo: number;
   modalitaGiustificazione: 'documentata' | 'autocertificata_art17_c4';
+  // Campi analitici opzionali per rimborsi chilometrici (divieto forfait Art. 17 c.3 CTS)
+  kmPercorsi?: number;
+  tariffaKm?: number;
+  tratta?: string;
+  veicoloTarga?: string;
 }
 
 export type StatoRichiestaRimborso =

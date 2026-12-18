@@ -621,11 +621,13 @@ export default function App() {
               soci={soci}
               eventi={eventi}
               protocolliEsistenti={protocolliEsistenti}
+              verbConsigli={verbConsigli}
             />
           )}
           {modulo === 'tesoreria' && (
             <ModuloTesoreriaFatture
               fatture={fatture}
+              movimenti={movimenti}
               protocolliEsistenti={protocolliEsistenti}
             />
           )}
@@ -672,7 +674,7 @@ export default function App() {
           )}
           {modulo === 'volontari' && <ModuloVolontariTessere soci={soci} />}
           {modulo === 'runts' && (
-            <ModuloRunts movimenti={movimenti} accantonamenti={accantonamenti} soci={soci} />
+            <ModuloRunts movimenti={movimenti} accantonamenti={accantonamenti} fatture={fatture} soci={soci} />
           )}
         </main>
       </div>

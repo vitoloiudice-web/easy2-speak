@@ -1,4 +1,4 @@
-import { useState, useMemo } from 'react';
+import React, { useState, useMemo } from 'react';
 import { collection, addDoc, updateDoc, deleteDoc, doc } from 'firebase/firestore';
 import { db } from '../firebase';
 import { BRAND } from '../branding';
@@ -17,6 +17,12 @@ import {
   formatDimensioneFile,
 } from '../utils/allegatiStorage';
 import {
+  LIMITE_AUTOCERT_GIORNO,
+  LIMITE_AUTOCERT_MESE,
+  TARIFFA_KM_PRUDENZIALE_DEFAULT,
+  calcolaPlafondRimborsiSocio,
+} from '../utils/rimborsi';
+import {
   type Socio,
   type EventoAssocia,
   type RichiestaRimborsoSpese,
@@ -25,11 +31,27 @@ import {
   type StatoRichiestaRimborso,
   type AllegatoDocumento,
   type OrganoEmittenteProtocollo,
+  type VerbaleConsiglio,
 } from '../types';
 import { useDialog } from './DialogProvider';
 import {
-  ReceiptText, Plus, Printer, Trash2, CheckCircle2, Paperclip,
-  Upload, AlertTriangle, X, ExternalLink, FileCheck2, Edit2, Search
+  ReceiptText,
+  Plus,
+  Printer,
+  Trash2,
+  CheckCircle2,
+  Paperclip,
+  Upload,
+  AlertTriangle,
+  X,
+  ExternalLink,
+  FileCheck2,
+  Edit2,
+  Search,
+  ShieldCheck,
+  ShieldAlert,
+  HelpCircle,
+  Car,
 } from 'lucide-react';
 
 interface Props {
@@ -37,6 +59,7 @@ interface Props {
   soci: Socio[];
   eventi: EventoAssocia[];
   protocolliEsistenti: string[];
+  verbConsigli?: VerbaleConsiglio[];
 }
 
 const LABELS_TIPOLOGIA: Record<TipologiaSpesaRimborso, string> = {
@@ -52,23 +75,31 @@ const LABELS_STATO: Record<StatoRichiestaRimborso, { label: string; cls: string 
   bozza: { label: 'Bozza', cls: 'bg-slate-100 text-slate-700 border-slate-300' },
   presentata: { label: 'Presentata', cls: 'bg-amber-50 text-amber-800 border-amber-200' },
   approvata: { label: 'Approvata', cls: 'bg-blue-50 text-blue-800 border-blue-200' },
-  liquidata: { label: 'Liquidata (A.5)', cls: 'bg-emerald-50 text-emerald-800 border-emerald-200' },
+  liquidata: { label: 'Liquidata (Prima Nota)', cls: 'bg-emerald-50 text-emerald-800 border-emerald-200' },
   respinta: { label: 'Respinta', cls: 'bg-red-50 text-red-800 border-red-200' },
 };
+
+function round2(n: number): number {
+  return Number((Number.isFinite(n) ? n : 0).toFixed(2));
+}
 
 export default function ModuloRimborsiSpese({
   rimborsi,
   soci,
   eventi,
   protocolliEsistenti,
+  verbConsigli = [],
 }: Props) {
   const { conferma, notifica } = useDialog();
   const oggi = new Date().toISOString().split('T')[0];
+  const annoCorrente = oggi.slice(0, 4);
 
   const [filtroStato, setFiltroStato] = useState<'tutti' | StatoRichiestaRimborso>('tutti');
   const [filtroAnno, setFiltroAnno] = useState<string>('tutti');
   const [filtroAcronimo, setFiltroAcronimo] = useState<'tutti' | OrganoEmittenteProtocollo>('tutti');
   const [ricerca, setRicerca] = useState('');
+  const [mostraGuidaNormativa, setMostraGuidaNormativa] = useState(false);
+
   const [modaleAperta, setModaleAperta] = useState(false);
   const [salvataggioInCorso, setSalvataggioInCorso] = useState(false);
   const [richiestaInModifica, setRichiestaInModifica] = useState<RichiestaRimborsoSpese | null>(null);
@@ -105,10 +136,78 @@ export default function ModuloRimborsiSpese({
   const [allegatiDaRimuovere, setAllegatiDaRimuovere] = useState<AllegatoDocumento[]>([]);
   const [fileSelezionati, setFileSelezionati] = useState<File[]>([]);
 
-  // Modale liquidazione -> Prima Nota A.5
+  // Modale liquidazione -> Prima Nota
   const [richiestaDaLiquidare, setRichiestaDaLiquidare] = useState<RichiestaRimborsoSpese | null>(null);
   const [canaleLiquidazione, setCanaleLiquidazione] = useState<'banca' | 'cassa'>('banca');
   const [dataLiquidazione, setDataLiquidazione] = useState(oggi);
+  const [categoriaRuntsLiquidazione, setCategoriaRuntsLiquidazione] = useState<'A.5' | 'E.2'>('A.5');
+  const [liquidazioneInCorso, setLiquidazioneInCorso] = useState(false);
+
+  // Elenco delibere CD disponibili per collegamento rapido
+  const delibereDisponibili = useMemo(() => {
+    const elenco: { chiave: string; label: string }[] = [];
+    for (const vc of verbConsigli) {
+      for (const del of vc.delibere || []) {
+        if (del.esito === 'respinta') continue;
+        const rif = `${del.protocollo ? `${del.protocollo} — ` : ''}${del.numero} (${vc.dataSeduta}): ${del.oggetto}`;
+        elenco.push({
+          chiave: `${vc.id}_${del.id}`,
+          label: rif,
+        });
+      }
+    }
+    return elenco;
+  }, [verbConsigli]);
+
+  const socioSelezionato = useMemo(
+    () => soci.find((s) => s.id === socioId),
+    [soci, socioId]
+  );
+
+  // Calcolo live cumulativo (storico + bozza corrente) per socio/volontario
+  const plafondSocio = useMemo(
+    () =>
+      calcolaPlafondRimborsiSocio({
+        socio: socioSelezionato,
+        socioId,
+        richiesteEsistenti: rimborsi,
+        vociBozza: vociSpesa,
+        richiestaInModificaId: richiestaInModifica?.id || null,
+        dataRichiesta,
+      }),
+    [socioSelezionato, socioId, rimborsi, vociSpesa, richiestaInModifica, dataRichiesta]
+  );
+
+  const autocertificazioneAmmessa =
+    qualificaRichiedente === 'volontario' && Boolean(socioSelezionato?.isVolontario);
+
+  // KPI riepilogativi modulo
+  const kpiModulo = useMemo(() => {
+    let totAnnoDoc = 0;
+    let totAnnoAuto = 0;
+    let daValutareOLiquidareCount = 0;
+    let daLiquidareImporto = 0;
+
+    for (const r of rimborsi) {
+      if (r.stato === 'respinta') continue;
+      if (r.dataRichiesta?.startsWith(annoCorrente)) {
+        totAnnoDoc += Number(r.totaleDocumentato) || 0;
+        totAnnoAuto += Number(r.totaleAutocertificato) || 0;
+      }
+      if (r.stato === 'presentata' || r.stato === 'approvata') {
+        daValutareOLiquidareCount += 1;
+        daLiquidareImporto += Number(r.totaleRimborso) || 0;
+      }
+    }
+
+    return {
+      totAnnoDoc: round2(totAnnoDoc),
+      totAnnoAuto: round2(totAnnoAuto),
+      totAnnoGenerale: round2(totAnnoDoc + totAnnoAuto),
+      daValutareOLiquidareCount,
+      daLiquidareImporto: round2(daLiquidareImporto),
+    };
+  }, [rimborsi, annoCorrente]);
 
   const apriNuovaRichiesta = () => {
     setRichiestaInModifica(null);
@@ -191,7 +290,30 @@ export default function ModuloRimborsiSpese({
     const s = soci.find((item) => item.id === id);
     if (s) {
       setIntestatarioConto(`${s.nome} ${s.cognome}`);
-      setQualificaRichiedente(s.isVolontario ? 'volontario' : 'socio');
+      const nuovaQualifica = s.isVolontario ? 'volontario' : 'socio';
+      setQualificaRichiedente(nuovaQualifica);
+      if (!s.isVolontario) {
+        setVociSpesa((prev) =>
+          prev.map((v) =>
+            v.modalitaGiustificazione === 'autocertificata_art17_c4'
+              ? { ...v, modalitaGiustificazione: 'documentata' }
+              : v
+          )
+        );
+      }
+    }
+  };
+
+  const handleCambioQualifica = (nuovaQualifica: RichiestaRimborsoSpese['qualificaRichiedente']) => {
+    setQualificaRichiedente(nuovaQualifica);
+    if (nuovaQualifica !== 'volontario') {
+      setVociSpesa((prev) =>
+        prev.map((v) =>
+          v.modalitaGiustificazione === 'autocertificata_art17_c4'
+            ? { ...v, modalitaGiustificazione: 'documentata' }
+            : v
+        )
+      );
     }
   };
 
@@ -208,7 +330,7 @@ export default function ModuloRimborsiSpese({
       ...prev,
       {
         id: `v_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`,
-        dataSpesa: oggi,
+        dataSpesa: dataRichiesta || oggi,
         tipologia: 'materiale_didattico_consumo',
         descrizione: '',
         numeroDocumento: '',
@@ -224,7 +346,26 @@ export default function ModuloRimborsiSpese({
     valore: VoceSpesaRimborso[K]
   ) => {
     setVociSpesa((prev) =>
-      prev.map((v) => (v.id === id ? { ...v, [campo]: valore } : v))
+      prev.map((v) => {
+        if (v.id !== id) return v;
+        const aggiornata: VoceSpesaRimborso = { ...v, [campo]: valore };
+
+        if (campo === 'tipologia' && valore === 'chilometrico_mezzo_proprio') {
+          aggiornata.tariffaKm = aggiornata.tariffaKm ?? TARIFFA_KM_PRUDENZIALE_DEFAULT;
+        }
+
+        if (
+          (campo === 'kmPercorsi' || campo === 'tariffaKm') &&
+          aggiornata.tipologia === 'chilometrico_mezzo_proprio'
+        ) {
+          const km = Number(aggiornata.kmPercorsi) || 0;
+          const tar = Number(aggiornata.tariffaKm ?? TARIFFA_KM_PRUDENZIALE_DEFAULT) || 0;
+          if (km > 0 && tar > 0) {
+            aggiornata.importo = round2(km * tar);
+          }
+        }
+        return aggiornata;
+      })
     );
   };
 
@@ -258,41 +399,10 @@ export default function ModuloRimborsiSpese({
     setAllegatiDaRimuovere((prev) => [...prev, allegato]);
   };
 
-  // Calcoli live e verifiche soglie Art. 17 comma 4 D.Lgs. 117/2017
-  const riepilogoCalcoli = useMemo(() => {
-    let docTot = 0;
-    let autoTot = 0;
-    const perGiornoAuto: Record<string, number> = {};
-    const perMeseAuto: Record<string, number> = {};
-
-    vociSpesa.forEach((v) => {
-      const imp = Number(v.importo) || 0;
-      if (v.modalitaGiustificazione === 'documentata') {
-        docTot += imp;
-      } else {
-        autoTot += imp;
-        if (v.dataSpesa) {
-          perGiornoAuto[v.dataSpesa] = (perGiornoAuto[v.dataSpesa] || 0) + imp;
-          const mese = v.dataSpesa.slice(0, 7);
-          perMeseAuto[mese] = (perMeseAuto[mese] || 0) + imp;
-        }
-      }
-    });
-
-    const superaLimiteGiornaliero = Object.values(perGiornoAuto).some((val) => val > 10.0001);
-    const superaLimiteMensile = Object.values(perMeseAuto).some((val) => val > 150.0001);
-
-    return {
-      totaleDocumentato: Number(docTot.toFixed(2)),
-      totaleAutocertificato: Number(autoTot.toFixed(2)),
-      totaleRimborso: Number((docTot + autoTot).toFixed(2)),
-      superaLimiteGiornaliero,
-      superaLimiteMensile,
-    };
-  }, [vociSpesa]);
-
   const salvaRichiesta = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (salvataggioInCorso) return;
+
     if (!socioId) {
       notifica('Seleziona il socio o volontario richiedente.', 'error');
       return;
@@ -301,19 +411,48 @@ export default function ModuloRimborsiSpese({
       notifica("Indica l'attività o l'evento istituzionale di riferimento.", 'error');
       return;
     }
-    if (riepilogoCalcoli.totaleRimborso <= 0) {
-      notifica("Inserisci almeno una voce di spesa con importo superiore a zero.", 'error');
+    if (plafondSocio.bozzaTotale <= 0) {
+      notifica('Inserisci almeno una voce di spesa con importo superiore a zero.', 'error');
       return;
     }
-    if (riepilogoCalcoli.superaLimiteGiornaliero || riepilogoCalcoli.superaLimiteMensile) {
+
+    if (plafondSocio.bozzaAutocertificato > 0) {
+      if (!autocertificazioneAmmessa) {
+        notifica(
+          "Art. 17 c. 4 D.Lgs. 117/2017: l'autocertificazione (10 €/gg, 150 €/mese) è riservata esclusivamente ai Volontari iscritti al Registro Volontari. I soci non volontari possono chiedere solo rimborsi analitici documentati.",
+          'error'
+        );
+        return;
+      }
+      if (!deliberaAutorizzazioneRif.trim()) {
+        notifica(
+          'Art. 17 c. 4 CTS richiede una Delibera preventiva del Consiglio Direttivo per le spese autocertificate: indica o seleziona la delibera autorizzativa.',
+          'error'
+        );
+        return;
+      }
+    }
+
+    if (plafondSocio.superaLimiteGiornalieroCumulativo) {
+      const g = plafondSocio.giorniViolazione[0];
       notifica(
-        "Attenzione (Art. 17 c. 4 D.Lgs. 117/2017): le spese autocertificate senza giustificativo non possono superare € 10,00 giornalieri né € 150,00 mensili.",
+        `Limite cumulativo giornaliero Art. 17 c. 4 superato il ${g.chiave}: già presenti ${formatEuro(g.storico)} + bozza ${formatEuro(g.bozza)} = ${formatEuro(g.totale)} (max ${formatEuro(LIMITE_AUTOCERT_GIORNO)}/giorno).`,
         'error'
       );
       return;
     }
+
+    if (plafondSocio.superaLimiteMensileCumulativo) {
+      const m = plafondSocio.mesiViolazione[0];
+      notifica(
+        `Limite cumulativo mensile Art. 17 c. 4 superato per ${m.chiave}: già presenti ${formatEuro(m.storico)} + bozza ${formatEuro(m.bozza)} = ${formatEuro(m.totale)} (max ${formatEuro(LIMITE_AUTOCERT_MESE)}/mese).`,
+        'error'
+      );
+      return;
+    }
+
     if (
-      riepilogoCalcoli.totaleDocumentato > 0 &&
+      plafondSocio.bozzaDocumentato > 0 &&
       allegatiEsistenti.length + fileSelezionati.length === 0
     ) {
       notifica(
@@ -321,6 +460,16 @@ export default function ModuloRimborsiSpese({
         'error'
       );
       return;
+    }
+
+    // Validazione analitica chilometri se impostata tipologia chilometrica con km/tratta parziali
+    for (const v of vociSpesa) {
+      if (v.tipologia === 'chilometrico_mezzo_proprio') {
+        if ((v.kmPercorsi || 0) > 0 && !v.tratta?.trim()) {
+          notifica('Per i rimborsi chilometrici analitici indica anche la tratta (Da → A).', 'error');
+          return;
+        }
+      }
     }
 
     setSalvataggioInCorso(true);
@@ -336,6 +485,7 @@ export default function ModuloRimborsiSpese({
       const prot =
         protocollo.trim() ||
         generaNumeroProtocollo(dataRichiesta, protocolliEsistenti, organoEmittente);
+
       const basePayload = {
         protocollo: prot,
         organoEmittente,
@@ -345,18 +495,33 @@ export default function ModuloRimborsiSpese({
         attivitaOEventoRiferimento: attivitaOEventoRiferimento.trim(),
         eventoId: eventoId || null,
         deliberaAutorizzazioneRif: deliberaAutorizzazioneRif.trim() || null,
-        vociSpesa: vociSpesa.map((v) => ({
-          ...v,
-          descrizione: v.descrizione.trim(),
-          numeroDocumento: v.numeroDocumento?.trim() || '',
-          importo: Number((Number(v.importo) || 0).toFixed(2)),
-        })),
-        totaleDocumentato: riepilogoCalcoli.totaleDocumentato,
-        totaleAutocertificato: riepilogoCalcoli.totaleAutocertificato,
-        totaleRimborso: riepilogoCalcoli.totaleRimborso,
+        vociSpesa: vociSpesa.map((v) => {
+          const isKm = v.tipologia === 'chilometrico_mezzo_proprio';
+          const docLabel =
+            v.numeroDocumento?.trim() ||
+            (isKm && v.tratta?.trim() ? `${v.tratta.trim()} (${v.kmPercorsi || 0} km)` : '');
+          return {
+            id: v.id,
+            dataSpesa: v.dataSpesa,
+            tipologia: v.tipologia,
+            descrizione: v.descrizione.trim(),
+            numeroDocumento: docLabel,
+            importo: round2(Number(v.importo) || 0),
+            modalitaGiustificazione: v.modalitaGiustificazione,
+            kmPercorsi: isKm && v.kmPercorsi ? round2(Number(v.kmPercorsi)) : null,
+            tariffaKm: isKm && v.tariffaKm ? round2(Number(v.tariffaKm)) : null,
+            tratta: isKm && v.tratta?.trim() ? v.tratta.trim() : null,
+            veicoloTarga: isKm && v.veicoloTarga?.trim() ? v.veicoloTarga.trim().toUpperCase() : null,
+          };
+        }),
+        totaleDocumentato: plafondSocio.bozzaDocumentato,
+        totaleAutocertificato: plafondSocio.bozzaAutocertificato,
+        totaleRimborso: plafondSocio.bozzaTotale,
         modalitaErogazionePreferita,
-        ibanAccredito: modalitaErogazionePreferita === 'bonifico' ? ibanAccredito.trim().toUpperCase() : '',
-        intestatarioConto: modalitaErogazionePreferita === 'bonifico' ? intestatarioConto.trim() : '',
+        ibanAccredito:
+          modalitaErogazionePreferita === 'bonifico' ? ibanAccredito.trim().toUpperCase() : '',
+        intestatarioConto:
+          modalitaErogazionePreferita === 'bonifico' ? intestatarioConto.trim() : '',
         allegati: allegatiFinali,
         note: note.trim(),
       };
@@ -386,58 +551,83 @@ export default function ModuloRimborsiSpese({
   };
 
   const aggiornaStato = async (r: RichiestaRimborsoSpese, nuovoStato: StatoRichiestaRimborso) => {
-    const patch: Record<string, any> = { stato: nuovoStato };
-    if (nuovoStato === 'approvata') patch.dataApprovazione = oggi;
-    await updateDoc(doc(db, 'rimborsi_spese', r.id), patch);
+    try {
+      const patch: Record<string, any> = { stato: nuovoStato };
+      if (nuovoStato === 'approvata') patch.dataApprovazione = oggi;
+      await updateDoc(doc(db, 'rimborsi_spese', r.id), patch);
+      notifica(`Richiesta ${r.protocollo} impostata su "${nuovoStato}".`, 'success');
+    } catch (err: any) {
+      notifica(err?.message || 'Errore aggiornamento stato richiesta.', 'error');
+    }
   };
 
   const apriModaleLiquidazione = (r: RichiestaRimborsoSpese) => {
     setRichiestaDaLiquidare(r);
     setCanaleLiquidazione(r.modalitaErogazionePreferita === 'cassa' ? 'cassa' : 'banca');
     setDataLiquidazione(oggi);
+    setCategoriaRuntsLiquidazione(
+      r.qualificaRichiedente === 'componente_organo_sociale' ? 'E.2' : 'A.5'
+    );
   };
 
   const confermaLiquidazioneInPrimaNota = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!richiestaDaLiquidare) return;
+    if (!richiestaDaLiquidare || liquidazioneInCorso) return;
+    if (richiestaDaLiquidare.stato === 'liquidata' || richiestaDaLiquidare.movimentoPrimaNotaId) {
+      notifica('Richiesta già liquidata in Prima Nota.', 'error');
+      setRichiestaDaLiquidare(null);
+      return;
+    }
 
-    const socio = soci.find((s) => s.id === richiestaDaLiquidare.socioId);
-    const nomeSocio = socio ? `${socio.cognome} ${socio.nome}` : 'Socio/Volontario';
-    const acrOrigine =
-      richiestaDaLiquidare.organoEmittente ||
-      (parseProtocollo(richiestaDaLiquidare.protocollo).acronimo === 'PR' ? 'PR' : 'TE');
+    setLiquidazioneInCorso(true);
+    try {
+      const socio = soci.find((s) => s.id === richiestaDaLiquidare.socioId);
+      const nomeSocio = socio ? `${socio.cognome} ${socio.nome}` : 'Socio/Volontario';
+      const acrOrigine =
+        richiestaDaLiquidare.organoEmittente ||
+        (parseProtocollo(richiestaDaLiquidare.protocollo).acronimo === 'PR' ? 'PR' : 'TE');
 
-    // 1. Crea movimento Uscita A.5 in Prima Nota mantenendo il collegamento al protocollo d'origine
-    const movRef = await addDoc(collection(db, 'primanota'), {
-      protocollo: richiestaDaLiquidare.protocollo,
-      organoEmittente: acrOrigine,
-      data: dataLiquidazione,
-      tipo: 'uscita',
-      canale: canaleLiquidazione,
-      importo: richiestaDaLiquidare.totaleRimborso,
-      descrizione: `Rimborso spese Art. 17 CTS (${richiestaDaLiquidare.protocollo}) - ${nomeSocio} - ${richiestaDaLiquidare.attivitaOEventoRiferimento}`,
-      categoriaRunts: 'A.5',
-      socioId: richiestaDaLiquidare.socioId,
-      numeroRicevuta: richiestaDaLiquidare.protocollo,
-      allegati: richiestaDaLiquidare.allegati || [],
-      richiestaRimborsoId: richiestaDaLiquidare.id,
-    });
+      const movRef = await addDoc(collection(db, 'primanota'), {
+        protocollo: richiestaDaLiquidare.protocollo,
+        organoEmittente: acrOrigine,
+        data: dataLiquidazione,
+        tipo: 'uscita',
+        canale: canaleLiquidazione,
+        importo: round2(richiestaDaLiquidare.totaleRimborso),
+        descrizione: `Rimborso spese (${richiestaDaLiquidare.qualificaRichiedente === 'volontario' ? 'Art. 17 CTS' : 'Spese documentate'}) ${richiestaDaLiquidare.protocollo} - ${nomeSocio} - ${richiestaDaLiquidare.attivitaOEventoRiferimento}`,
+        categoriaRunts: categoriaRuntsLiquidazione,
+        socioId: richiestaDaLiquidare.socioId,
+        numeroRicevuta: richiestaDaLiquidare.protocollo,
+        allegati: richiestaDaLiquidare.allegati || [],
+        richiestaRimborsoId: richiestaDaLiquidare.id,
+      });
 
-    // 2. Aggiorna stato richiesta rimborso
-    await updateDoc(doc(db, 'rimborsi_spese', richiestaDaLiquidare.id), {
-      stato: 'liquidata',
-      dataApprovazione: richiestaDaLiquidare.dataApprovazione || dataLiquidazione,
-      dataLiquidazione,
-      movimentoPrimaNotaId: movRef.id,
-    });
+      await updateDoc(doc(db, 'rimborsi_spese', richiestaDaLiquidare.id), {
+        stato: 'liquidata',
+        dataApprovazione: richiestaDaLiquidare.dataApprovazione || dataLiquidazione,
+        dataLiquidazione,
+        movimentoPrimaNotaId: movRef.id,
+      });
 
-    setRichiestaDaLiquidare(null);
+      setRichiestaDaLiquidare(null);
+      notifica(
+        `Rimborso ${richiestaDaLiquidare.protocollo} liquidato in Prima Nota (${categoriaRuntsLiquidazione}) al ${dataLiquidazione}.`,
+        'success'
+      );
+    } catch (err: any) {
+      notifica(err?.message || 'Errore durante la liquidazione in Prima Nota.', 'error');
+    } finally {
+      setLiquidazioneInCorso(false);
+    }
   };
 
   const eliminaRichiesta = async (r: RichiestaRimborsoSpese) => {
+    const avvisoMov = r.movimentoPrimaNotaId
+      ? ' Attenzione: la liquidazione in Prima Nota resterà registrata per preservare i saldi Cassa/Banca.'
+      : '';
     const ok = await conferma({
       titolo: 'Elimina Richiesta Rimborso',
-      messaggio: `Eliminare la richiesta rimborso ${r.protocollo}?`,
+      messaggio: `Eliminare la richiesta rimborso ${r.protocollo}?${avvisoMov}`,
     });
     if (!ok) return;
     try {
@@ -460,18 +650,24 @@ export default function ModuloRimborsiSpese({
     if (!w) return;
 
     const s = soci.find((item) => item.id === r.socioId);
+    const isVol = r.qualificaRichiedente === 'volontario';
+
     const righeHtml = r.vociSpesa
-      .map(
-        (v, idx) => `
+      .map((v, idx) => {
+        const dettaglioKm =
+          v.tipologia === 'chilometrico_mezzo_proprio' && (v.kmPercorsi || v.tratta)
+            ? `<br/><small>Tratta: ${v.tratta || '-'} · ${v.kmPercorsi || 0} km × € ${(v.tariffaKm || 0).toFixed(2)}/km${v.veicoloTarga ? ` · Veicolo: ${v.veicoloTarga}` : ''}</small>`
+            : '';
+        return `
         <tr>
           <td style="border:1px solid #cbd5e1;padding:5px;text-align:center;">${idx + 1}</td>
           <td style="border:1px solid #cbd5e1;padding:5px;white-space:nowrap;">${v.dataSpesa}</td>
           <td style="border:1px solid #cbd5e1;padding:5px;">${LABELS_TIPOLOGIA[v.tipologia]}</td>
-          <td style="border:1px solid #cbd5e1;padding:5px;">${v.descrizione}${v.numeroDocumento ? ` <br/><small>(Doc: ${v.numeroDocumento})</small>` : ''}</td>
+          <td style="border:1px solid #cbd5e1;padding:5px;">${v.descrizione}${v.numeroDocumento ? ` <br/><small>(Doc: ${v.numeroDocumento})</small>` : ''}${dettaglioKm}</td>
           <td style="border:1px solid #cbd5e1;padding:5px;">${v.modalitaGiustificazione === 'documentata' ? 'Documentata' : 'Autocertificata Art. 17 c.4'}</td>
           <td style="border:1px solid #cbd5e1;padding:5px;text-align:right;font-weight:bold;">€ ${v.importo.toFixed(2)}</td>
-        </tr>`
-      )
+        </tr>`;
+      })
       .join('');
 
     const elencoAllegatiHtml = r.allegati?.length
@@ -499,7 +695,8 @@ export default function ModuloRimborsiSpese({
         <body>
           <h1>${BRAND.nomeEnte}</h1>
           <div class="sub">
-            <strong>RICHIESTA DI RIMBORSO SPESE EFFETTIVAMENTE SOSTENUTE (ART. 17 D.LGS. 117/2017)</strong><br/>
+            ${BRAND.codiceFiscaleEnte ? `C.F. Ente: <strong>${BRAND.codiceFiscaleEnte}</strong> · ` : ''}
+            <strong>RICHIESTA DI RIMBORSO SPESE EFFETTIVAMENTE SOSTENUTE (${isVol ? 'ART. 17 D.LGS. 117/2017' : 'RIMBORSO ANALITICO DOCUMENTATO'})</strong><br/>
             Protocollo: <strong>${r.protocollo}</strong> · Data presentazione: <strong>${r.dataRichiesta}</strong> · Stato: <strong>${r.stato.toUpperCase()}</strong>
           </div>
 
@@ -511,14 +708,15 @@ export default function ModuloRimborsiSpese({
               C.F. <strong>${s?.codiceFiscale || '____________________'}</strong>,
               residente in <strong>${s?.indirizzo || '________________________________________'}</strong>,
               in qualità di <strong>${r.qualificaRichiedente.replace(/_/g, ' ').toUpperCase()}</strong>
-              ${s?.numeroTessera ? `(Tessera n. ${s.numeroTessera})` : ''}.
+              ${s?.numeroTessera ? `(Tessera n. ${s.numeroTessera})` : ''}
+              ${s?.isVolontario ? `· <strong>Iscritto al Registro Volontari (Polizza Art. 18 scad. ${s.scadenzaAssicurazioneVolontario || 'n.d.'})</strong>` : ''}.
             </div>
           </div>
 
           <div class="box">
             <div class="sec">2. Attività Istituzionale e Autorizzazione</div>
             <div><strong>Attività / Evento di riferimento:</strong> ${r.attivitaOEventoRiferimento}</div>
-            <div><strong>Delibera autorizzativa del Consiglio Direttivo:</strong> ${r.deliberaAutorizzazioneRif || 'Conforme ai criteri generali approvati dall’Organo di Amministrazione'}</div>
+            <div><strong>Delibera autorizzativa dell'Organo Competente:</strong> ${r.deliberaAutorizzazioneRif || 'Conforme ai criteri generali approvati dal Consiglio Direttivo'}</div>
           </div>
 
           <div class="sec">3. Distinta Analitica delle Spese Sostenute</div>
@@ -550,9 +748,13 @@ export default function ModuloRimborsiSpese({
             <div class="sec">4. Dichiarazione Sostitutiva di Atto di Notorietà (Artt. 46, 47 e 76 D.P.R. 28/12/2000, n. 445)</div>
             Il/La sottoscritto/a, consapevole delle sanzioni penali previste dall'art. 76 del D.P.R. 445/2000 in caso di dichiarazioni mendaci o falsità in atti, <strong>DICHIARA</strong> sotto la propria personale responsabilità:
             <ul style="margin:4px 0 4px 16px;padding:0;">
-              <li>che tutte le spese sopra elencate sono state effettivamente sostenute in nome e/o per conto dell’Associazione esclusivamente per lo svolgimento dell’attività istituzionale indicata al punto 2;</li>
+              <li>che tutte le spese sopra elencate sono state effettivamente sostenute in nome e per conto dell’Associazione esclusivamente per lo svolgimento dell’attività istituzionale indicata al punto 2 (escluso ogni rimborso forfettario);</li>
               <li>che per tali spese non è stato né sarà richiesto o percepito alcun rimborso da altri enti o soggetti terzi;</li>
-              <li>che gli eventuali importi autocertificati rientrano nei limiti massimi di € 10,00 giornalieri e € 150,00 mensili stabiliti dall’art. 17, comma 4, del D.Lgs. 117/2017 e dalle condizioni deliberate dall’Organo di Amministrazione;</li>
+              ${
+                isVol || r.totaleAutocertificato > 0
+                  ? `<li>che gli importi eventualmente autocertificati rientrano nei limiti cumulativi di € 10,00 giornalieri e € 150,00 mensili stabiliti dall’art. 17, comma 4, del D.Lgs. 117/2017 e dalle tipologie/attività deliberate preventivamente dall’Organo di Amministrazione;</li>`
+                  : `<li>che tutte le spese richieste sono integralmente documentate da idonei giustificativi fiscali allegati;</li>`
+              }
               <li>che l’attività prestata ha carattere gratuito e non costituisce rapporto di lavoro subordinato o autonomo.</li>
             </ul>
             <div><strong>Modalità di erogazione richiesta:</strong> ${
@@ -621,6 +823,84 @@ export default function ModuloRimborsiSpese({
 
   return (
     <div className="space-y-5">
+      {/* KPI E CRUSCOTTO SINTETICO NORMATIVA */}
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+        <div className="bg-white p-4 rounded-xl border border-slate-200">
+          <div className="text-xs font-bold uppercase text-slate-500">
+            Rimborsi Anno {annoCorrente} (Escl. respinte)
+          </div>
+          <div className="text-2xl font-bold text-slate-900 mt-1 tabular-nums">
+            {formatEuro(kpiModulo.totAnnoGenerale)}
+          </div>
+          <div className="text-xs text-slate-500 mt-1 tabular-nums">
+            Documentati: <strong>{formatEuro(kpiModulo.totAnnoDoc)}</strong> · Autocert.:{' '}
+            <strong>{formatEuro(kpiModulo.totAnnoAuto)}</strong>
+          </div>
+        </div>
+
+        <div className="bg-white p-4 rounded-xl border border-slate-200">
+          <div className="text-xs font-bold uppercase text-slate-500">In Attesa di Liquidazione</div>
+          <div className="text-2xl font-bold text-amber-700 mt-1 tabular-nums">
+            {formatEuro(kpiModulo.daLiquidareImporto)}
+          </div>
+          <div className="text-xs text-slate-500 mt-1 tabular-nums">
+            {kpiModulo.daValutareOLiquidareCount} richieste presentate o approvate
+          </div>
+        </div>
+
+        <div className="bg-white p-4 rounded-xl border border-blue-200 bg-blue-50/30 flex flex-col justify-between">
+          <div>
+            <div className="text-xs font-bold uppercase text-blue-950 flex items-center justify-between gap-2">
+              <span>Limiti Art. 17 D.Lgs. 117/2017</span>
+              <button
+                type="button"
+                onClick={() => setMostraGuidaNormativa((v) => !v)}
+                className="inline-flex items-center gap-1 text-[11px] font-semibold text-blue-800 hover:underline"
+              >
+                <HelpCircle className="w-3.5 h-3.5" />
+                {mostraGuidaNormativa ? 'Nascondi guida' : 'Vedi regole e limiti'}
+              </button>
+            </div>
+            <div className="text-xs text-slate-700 mt-1.5 leading-snug">
+              <strong>Documentate:</strong> nessun tetto di legge ·{' '}
+              <strong>Autocertificate (solo Volontari):</strong> max <strong>10 €/gg</strong> e{' '}
+              <strong>150 €/mese</strong> cumulativi con delibera CD. <strong>Forfettari vietati.</strong>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {mostraGuidaNormativa && (
+        <div className="bg-blue-50/70 border border-blue-200 rounded-xl p-4 text-xs text-slate-800 space-y-2">
+          <div className="font-bold text-blue-950 uppercase flex items-center gap-1.5">
+            <ShieldCheck className="w-4 h-4 text-blue-800" />
+            Prontuario Compliance RUNTS — Volontari vs Soci vs Limiti (Una tantum / Mensili / Annuali)
+          </div>
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+            <div className="bg-white p-3 rounded-lg border border-blue-100 space-y-1">
+              <div className="font-bold text-slate-900">1. Spese Documentate (Piè di lista)</div>
+              <p className="text-slate-600 leading-relaxed">
+                Ammesse per <strong>Volontari, Soci e Organi Sociali</strong> a fronte di scontrino, fattura o biglietto allegato.{' '}
+                <strong>Non hanno limite legale giornaliero, mensile o annuale</strong> (salvo eventuale tetto interno deciso dal Consiglio Direttivo).
+              </p>
+            </div>
+            <div className="bg-white p-3 rounded-lg border border-blue-100 space-y-1">
+              <div className="font-bold text-slate-900">2. Autocertificate (Art. 17 c. 4 CTS)</div>
+              <p className="text-slate-600 leading-relaxed">
+                Valide <strong>solo per Volontari iscritti</strong> al Registro e coperti da polizza Art. 18, previa <strong>Delibera CD</strong>. Limite <strong>cumulativo</strong> per persona: max{' '}
+                <strong>10,00 €/giorno</strong> e <strong>150,00 €/mese</strong> (max teorico 1.800 €/anno).
+              </p>
+            </div>
+            <div className="bg-white p-3 rounded-lg border border-blue-100 space-y-1">
+              <div className="font-bold text-slate-900">3. Rimborsi Una Tantum / Chilometrici</div>
+              <p className="text-slate-600 leading-relaxed">
+                Negli ETS i rimborsi <strong>forfettari / una tantum fissi sono sempre vietati</strong> (il tetto 400 €/mese riguarda solo ASD sportive ex D.Lgs. 36/2021). I rimborsi km vanno sempre calcolati su <strong>Km × Tariffa ACI</strong> con tratta e targa.
+              </p>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* BARRA SUPERIORE */}
       <div className="bg-white p-4 rounded-xl border border-slate-200 space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-3">
@@ -704,16 +984,30 @@ export default function ModuloRimborsiSpese({
                       <span className={`text-xs font-bold px-2.5 py-0.5 rounded-full border ${st.cls}`}>
                         {st.label}
                       </span>
+                      <span
+                        className={`text-[11px] font-semibold px-2 py-0.5 rounded border ${
+                          r.qualificaRichiedente === 'volontario'
+                            ? 'bg-indigo-50 text-indigo-800 border-indigo-200'
+                            : 'bg-slate-50 text-slate-700 border-slate-200'
+                        }`}
+                      >
+                        {r.qualificaRichiedente === 'volontario'
+                          ? 'Volontario Art. 17'
+                          : r.qualificaRichiedente === 'componente_organo_sociale'
+                            ? 'Organo Sociale'
+                            : 'Socio (Solo documentato)'}
+                      </span>
                       <span className="text-xs text-slate-500">Data: {r.dataRichiesta}</span>
                     </div>
                     <div className="text-sm font-bold text-slate-900 mt-1.5">
                       {socio ? `${socio.cognome} ${socio.nome} (#${socio.numeroTessera})` : 'Socio non trovato'} ·{' '}
                       <span className="font-normal text-slate-600">{r.attivitaOEventoRiferimento}</span>
                     </div>
-                    <div className="text-xs text-slate-600 mt-1">
+                    <div className="text-xs text-slate-600 mt-1 tabular-nums">
                       Documentato: <strong>{formatEuro(r.totaleDocumentato)}</strong> · Autocertificato:{' '}
                       <strong>{formatEuro(r.totaleAutocertificato)}</strong> · Totale:{' '}
                       <strong className="text-slate-900">{formatEuro(r.totaleRimborso)}</strong>
+                      {r.dataLiquidazione ? ` · Liquidato il ${r.dataLiquidazione}` : ''}
                     </div>
                   </div>
 
@@ -743,7 +1037,7 @@ export default function ModuloRimborsiSpese({
                         onClick={() => apriModaleLiquidazione(r)}
                         className="inline-flex items-center gap-1 px-2.5 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-semibold"
                       >
-                        <CheckCircle2 className="w-3.5 h-3.5" /> Liquida in Prima Nota (A.5)
+                        <CheckCircle2 className="w-3.5 h-3.5" /> Liquida in Prima Nota
                       </button>
                     )}
 
@@ -859,7 +1153,7 @@ export default function ModuloRimborsiSpese({
                       .sort((a, b) => a.cognome.localeCompare(b.cognome))
                       .map((s) => (
                         <option key={s.id} value={s.id}>
-                          {s.cognome} {s.nome} (#{s.numeroTessera})
+                          {s.cognome} {s.nome} (#{s.numeroTessera}) · {s.isVolontario ? 'Volontario' : 'Solo Socio'}
                         </option>
                       ))}
                   </select>
@@ -868,15 +1162,123 @@ export default function ModuloRimborsiSpese({
                   <label className="block text-xs font-bold text-slate-600 mb-1">Qualifica nel contesto</label>
                   <select
                     value={qualificaRichiedente}
-                    onChange={(e) => setQualificaRichiedente(e.target.value as any)}
+                    onChange={(e) => handleCambioQualifica(e.target.value as any)}
                     className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white"
                   >
                     <option value="volontario">Volontario (Art. 17 CTS)</option>
-                    <option value="socio">Socio Ordinario / Fondatore</option>
-                    <option value="componente_organo_sociale">Componente Organo Sociale</option>
+                    <option value="socio">Socio Ordinario / Fondatore (solo documentate)</option>
+                    <option value="componente_organo_sociale">Componente Organo Sociale (solo documentate)</option>
                   </select>
                 </div>
               </div>
+
+              {/* BOX LIVE PLAFOND CUMULATIVO & COMPLIANCE VOLONTARIO */}
+              {socioSelezionato && (
+                <div className="p-3.5 rounded-xl border border-slate-200 bg-slate-50/80 space-y-2.5 text-xs">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="font-bold text-slate-900 flex items-center gap-1.5">
+                      {socioSelezionato.isVolontario ? (
+                        <ShieldCheck className="w-4 h-4 text-emerald-700" />
+                      ) : (
+                        <ShieldAlert className="w-4 h-4 text-amber-700" />
+                      )}
+                      Plafond Cumulativo &amp; Idoneità: {socioSelezionato.cognome} {socioSelezionato.nome}
+                    </div>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span
+                        className={`px-2 py-0.5 rounded font-semibold border ${
+                          socioSelezionato.isVolontario
+                            ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                            : 'bg-amber-50 text-amber-900 border-amber-200'
+                        }`}
+                      >
+                        {socioSelezionato.isVolontario
+                          ? 'Iscritto Registro Volontari (Art. 17)'
+                          : 'Socio NON iscritto al Registro Volontari'}
+                      </span>
+                      {socioSelezionato.isVolontario && (
+                        <span
+                          className={`px-2 py-0.5 rounded font-semibold border ${
+                            plafondSocio.polizzaArt18.stato === 'valida'
+                              ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                              : 'bg-red-50 text-red-800 border-red-200'
+                          }`}
+                        >
+                          {plafondSocio.polizzaArt18.stato === 'valida'
+                            ? `Polizza Art. 18 OK (fino al ${plafondSocio.polizzaArt18.scadenza})`
+                            : plafondSocio.polizzaArt18.stato === 'scaduta'
+                              ? `Polizza Art. 18 SCADUTA (${plafondSocio.polizzaArt18.scadenza})`
+                              : 'Polizza Art. 18 NON registrata'}
+                        </span>
+                      )}
+                    </div>
+                  </div>
+
+                  {qualificaRichiedente === 'volontario' && !socioSelezionato.isVolontario && (
+                    <div className="p-2 rounded bg-amber-50 border border-amber-300 text-amber-900">
+                      <strong>Attenzione Registro Volontari:</strong> in anagrafica questo socio non è contrassegnato come Volontario (Art. 17 c. 1 CTS). Per usare l&apos;autocertificazione (10 €/gg – 150 €/mese) abilita prima la qualifica Volontario e la polizza Art. 18 nel modulo <em>Libro Soci</em>.
+                    </div>
+                  )}
+
+                  {socioSelezionato.isVolontario && plafondSocio.polizzaArt18.stato !== 'valida' && (
+                    <div className="p-2 rounded bg-red-50 border border-red-300 text-red-800">
+                      <strong>Alert Copertura Assicurativa (Art. 18 CTS):</strong> la polizza volontari risulta{' '}
+                      {plafondSocio.polizzaArt18.stato === 'scaduta' ? 'scaduta rispetto alla data spesa' : 'assente'}. Aggiorna la scadenza assicurazione in <em>Libro Soci</em> prima della missione.
+                    </div>
+                  )}
+
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                    <div className="bg-white p-2.5 rounded-lg border border-slate-200">
+                      <div className="text-[11px] text-slate-500 font-semibold">
+                        Autocertificato Mese {plafondSocio.meseRiferimento}
+                      </div>
+                      <div className="font-mono font-bold text-slate-900 mt-0.5 tabular-nums">
+                        {formatEuro(plafondSocio.autoMeseTotale)} / {formatEuro(LIMITE_AUTOCERT_MESE)}
+                      </div>
+                      <div className="w-full h-1.5 bg-slate-100 rounded-full overflow-hidden mt-1">
+                        <div
+                          className={`h-full ${
+                            plafondSocio.autoMeseTotale > LIMITE_AUTOCERT_MESE ? 'bg-red-600' : 'bg-blue-700'
+                          }`}
+                          style={{
+                            width: `${Math.min(100, (plafondSocio.autoMeseTotale / LIMITE_AUTOCERT_MESE) * 100)}%`,
+                          }}
+                        />
+                      </div>
+                      <div className="text-[10px] text-slate-500 mt-1 tabular-nums">
+                        Storico: {formatEuro(plafondSocio.autoMeseStorico)} · Residuo mese:{' '}
+                        <strong>{formatEuro(plafondSocio.residuoAutoMese)}</strong>
+                      </div>
+                    </div>
+
+                    <div className="bg-white p-2.5 rounded-lg border border-slate-200">
+                      <div className="text-[11px] text-slate-500 font-semibold">
+                        Soglia Giornaliera Autocert.
+                      </div>
+                      <div className="font-mono font-bold text-slate-900 mt-0.5 tabular-nums">
+                        Max {formatEuro(LIMITE_AUTOCERT_GIORNO)} / giorno
+                      </div>
+                      <div className="text-[10px] text-slate-500 mt-1">
+                        {plafondSocio.superaLimiteGiornalieroCumulativo
+                          ? `Superata in data ${plafondSocio.giorniViolazione.map((g) => g.chiave).join(', ')}`
+                          : 'Controllo cumulativo su tutte le richieste dello stesso giorno'}
+                      </div>
+                    </div>
+
+                    <div className="bg-white p-2.5 rounded-lg border border-slate-200">
+                      <div className="text-[11px] text-slate-500 font-semibold">
+                        Cumulo Anno {plafondSocio.annoRiferimento} (Richieste: {plafondSocio.numeroRichiesteStoricheValide})
+                      </div>
+                      <div className="font-mono font-bold text-slate-900 mt-0.5 tabular-nums">
+                        {formatEuro(plafondSocio.totaleAnnoGenerale)}
+                      </div>
+                      <div className="text-[10px] text-slate-500 mt-1 tabular-nums">
+                        Doc. {formatEuro(plafondSocio.docAnnoTotale)} (no tetto legge) · Autocert. {formatEuro(plafondSocio.autoAnnoTotale)}
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              )}
 
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <div>
@@ -905,14 +1307,35 @@ export default function ModuloRimborsiSpese({
                   </select>
                 </div>
                 <div>
-                  <label className="block text-xs font-bold text-slate-600 mb-1">Rif. Delibera CD Autorizzativa</label>
+                  <label className="block text-xs font-bold text-slate-600 mb-1">
+                    Rif. Delibera CD Autorizzativa{' '}
+                    {plafondSocio.bozzaAutocertificato > 0 && (
+                      <span className="text-red-600">* (Obblig. Art. 17 c.4)</span>
+                    )}
+                  </label>
                   <input
                     type="text"
-                    placeholder="es. Delibera CD n. 4 del 15/10/2026"
+                    placeholder="es. P.2026_CD_0004 — Delibera n. 4"
                     value={deliberaAutorizzazioneRif}
                     onChange={(e) => setDeliberaAutorizzazioneRif(e.target.value)}
                     className="w-full px-3 py-2 border border-slate-300 rounded-lg"
                   />
+                  {delibereDisponibili.length > 0 && (
+                    <select
+                      value=""
+                      onChange={(e) => {
+                        if (e.target.value) setDeliberaAutorizzazioneRif(e.target.value);
+                      }}
+                      className="mt-1 w-full px-2 py-1 border border-slate-200 rounded bg-slate-50 text-[11px] text-slate-700"
+                    >
+                      <option value="">+ Seleziona delibera dal Consiglio Direttivo...</option>
+                      {delibereDisponibili.map((d) => (
+                        <option key={d.chiave} value={d.label}>
+                          {d.label}
+                        </option>
+                      ))}
+                    </select>
+                  )}
                 </div>
               </div>
 
@@ -946,126 +1369,200 @@ export default function ModuloRimborsiSpese({
                 </div>
 
                 <div className="space-y-2.5">
-                  {vociSpesa.map((v, idx) => (
-                    <div key={v.id} className="p-3 rounded-lg bg-white border border-slate-200 space-y-2">
-                      <div className="grid grid-cols-1 sm:grid-cols-4 gap-2">
-                        <div>
-                          <label className="block text-[11px] font-bold text-slate-500">Data Spesa #{idx + 1}</label>
-                          <input
-                            type="date"
-                            required
-                            value={v.dataSpesa}
-                            onChange={(e) => aggiornaRigaSpesa(v.id, 'dataSpesa', e.target.value)}
-                            className="w-full px-2.5 py-1.5 border border-slate-300 rounded text-xs"
-                          />
-                        </div>
-                        <div className="sm:col-span-2">
-                          <label className="block text-[11px] font-bold text-slate-500">Tipologia Spesa</label>
-                          <select
-                            value={v.tipologia}
-                            onChange={(e) =>
-                              aggiornaRigaSpesa(v.id, 'tipologia', e.target.value as TipologiaSpesaRimborso)
-                            }
-                            className="w-full px-2.5 py-1.5 border border-slate-300 rounded text-xs bg-white"
-                          >
-                            {Object.entries(LABELS_TIPOLOGIA).map(([k, lbl]) => (
-                              <option key={k} value={k}>
-                                {lbl}
-                              </option>
-                            ))}
-                          </select>
-                        </div>
-                        <div>
-                          <label className="block text-[11px] font-bold text-slate-500">Giustificazione</label>
-                          <select
-                            value={v.modalitaGiustificazione}
-                            onChange={(e) =>
-                              aggiornaRigaSpesa(
-                                v.id,
-                                'modalitaGiustificazione',
-                                e.target.value as VoceSpesaRimborso['modalitaGiustificazione']
-                              )
-                            }
-                            className="w-full px-2.5 py-1.5 border border-slate-300 rounded text-xs bg-white font-semibold"
-                          >
-                            <option value="documentata">Documentata (con allegato)</option>
-                            <option value="autocertificata_art17_c4">Autocertificata (Art. 17 c.4)</option>
-                          </select>
-                        </div>
-                      </div>
-
-                      <div className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-end">
-                        <div className="sm:col-span-6">
-                          <label className="block text-[11px] font-bold text-slate-500">Descrizione Spesa *</label>
-                          <input
-                            type="text"
-                            required
-                            placeholder="es. Cartoncini colorati e tempere atossiche"
-                            value={v.descrizione}
-                            onChange={(e) => aggiornaRigaSpesa(v.id, 'descrizione', e.target.value)}
-                            className="w-full px-2.5 py-1.5 border border-slate-300 rounded text-xs"
-                          />
-                        </div>
-                        <div className="sm:col-span-3">
-                          <label className="block text-[11px] font-bold text-slate-500">N. Scontrino / Rif. Doc.</label>
-                          <input
-                            type="text"
-                            placeholder="es. Scontr. 0042"
-                            value={v.numeroDocumento || ''}
-                            onChange={(e) => aggiornaRigaSpesa(v.id, 'numeroDocumento', e.target.value)}
-                            className="w-full px-2.5 py-1.5 border border-slate-300 rounded text-xs"
-                          />
-                        </div>
-                        <div className="sm:col-span-2">
-                          <label className="block text-[11px] font-bold text-slate-500">Importo (€) *</label>
-                          <input
-                            type="number"
-                            step="0.01"
-                            min="0.01"
-                            required
-                            value={v.importo || ''}
-                            onChange={(e) =>
-                              aggiornaRigaSpesa(v.id, 'importo', parseFloat(e.target.value) || 0)
-                            }
-                            className="w-full px-2.5 py-1.5 border border-slate-300 rounded text-xs font-mono font-bold"
-                          />
-                        </div>
-                        <div className="sm:col-span-1 text-right">
-                          {vociSpesa.length > 1 && (
-                            <button
-                              type="button"
-                              onClick={() => rimuoviRigaSpesa(v.id)}
-                              className="p-1.5 text-red-600 hover:bg-red-50 rounded"
+                  {vociSpesa.map((v, idx) => {
+                    const isKm = v.tipologia === 'chilometrico_mezzo_proprio';
+                    return (
+                      <div key={v.id} className="p-3 rounded-lg bg-white border border-slate-200 space-y-2.5">
+                        <div className="grid grid-cols-1 sm:grid-cols-4 gap-2">
+                          <div>
+                            <label className="block text-[11px] font-bold text-slate-500">Data Spesa #{idx + 1}</label>
+                            <input
+                              type="date"
+                              required
+                              value={v.dataSpesa}
+                              onChange={(e) => aggiornaRigaSpesa(v.id, 'dataSpesa', e.target.value)}
+                              className="w-full px-2.5 py-1.5 border border-slate-300 rounded text-xs"
+                            />
+                          </div>
+                          <div className="sm:col-span-2">
+                            <label className="block text-[11px] font-bold text-slate-500">Tipologia Spesa</label>
+                            <select
+                              value={v.tipologia}
+                              onChange={(e) =>
+                                aggiornaRigaSpesa(v.id, 'tipologia', e.target.value as TipologiaSpesaRimborso)
+                              }
+                              className="w-full px-2.5 py-1.5 border border-slate-300 rounded text-xs bg-white"
                             >
-                              <Trash2 className="w-4 h-4" />
-                            </button>
-                          )}
+                              {Object.entries(LABELS_TIPOLOGIA).map(([k, lbl]) => (
+                                <option key={k} value={k}>
+                                  {lbl}
+                                </option>
+                              ))}
+                            </select>
+                          </div>
+                          <div>
+                            <label className="block text-[11px] font-bold text-slate-500">Giustificazione</label>
+                            <select
+                              value={v.modalitaGiustificazione}
+                              onChange={(e) =>
+                                aggiornaRigaSpesa(
+                                  v.id,
+                                  'modalitaGiustificazione',
+                                  e.target.value as VoceSpesaRimborso['modalitaGiustificazione']
+                                )
+                              }
+                              className="w-full px-2.5 py-1.5 border border-slate-300 rounded text-xs bg-white font-semibold"
+                            >
+                              <option value="documentata">Documentata (con allegato)</option>
+                              <option value="autocertificata_art17_c4" disabled={!autocertificazioneAmmessa}>
+                                {autocertificazioneAmmessa
+                                  ? 'Autocertificata (Art. 17 c.4)'
+                                  : 'Autocertificata (solo Volontari Registro)'}
+                              </option>
+                            </select>
+                          </div>
+                        </div>
+
+                        {isKm && (
+                          <div className="p-2.5 rounded-lg bg-blue-50/60 border border-blue-200 grid grid-cols-1 sm:grid-cols-4 gap-2 text-xs">
+                            <div className="sm:col-span-2">
+                              <label className="block text-[11px] font-bold text-blue-950 flex items-center gap-1">
+                                <Car className="w-3.5 h-3.5" /> Tratta (Da → A) *
+                              </label>
+                              <input
+                                type="text"
+                                placeholder="es. Adelfia ↔ Bari A/R"
+                                value={v.tratta || ''}
+                                onChange={(e) => aggiornaRigaSpesa(v.id, 'tratta', e.target.value)}
+                                className="w-full px-2.5 py-1 border border-blue-200 rounded bg-white text-xs mt-0.5"
+                              />
+                            </div>
+                            <div>
+                              <label className="block text-[11px] font-bold text-blue-950">Km Percorsi</label>
+                              <input
+                                type="number"
+                                step="0.1"
+                                min="0"
+                                placeholder="es. 32"
+                                value={v.kmPercorsi || ''}
+                                onChange={(e) =>
+                                  aggiornaRigaSpesa(v.id, 'kmPercorsi', parseFloat(e.target.value) || 0)
+                                }
+                                className="w-full px-2.5 py-1 border border-blue-200 rounded bg-white text-xs font-mono mt-0.5"
+                              />
+                            </div>
+                            <div className="grid grid-cols-2 gap-1.5">
+                              <div>
+                                <label className="block text-[11px] font-bold text-blue-950">€/km (ACI)</label>
+                                <input
+                                  type="number"
+                                  step="0.01"
+                                  min="0"
+                                  value={v.tariffaKm ?? TARIFFA_KM_PRUDENZIALE_DEFAULT}
+                                  onChange={(e) =>
+                                    aggiornaRigaSpesa(v.id, 'tariffaKm', parseFloat(e.target.value) || 0)
+                                  }
+                                  className="w-full px-2 py-1 border border-blue-200 rounded bg-white text-xs font-mono mt-0.5"
+                                />
+                              </div>
+                              <div>
+                                <label className="block text-[11px] font-bold text-blue-950">Targa</label>
+                                <input
+                                  type="text"
+                                  placeholder="AA000BB"
+                                  value={v.veicoloTarga || ''}
+                                  onChange={(e) => aggiornaRigaSpesa(v.id, 'veicoloTarga', e.target.value)}
+                                  className="w-full px-2 py-1 border border-blue-200 rounded bg-white text-xs font-mono uppercase mt-0.5"
+                                />
+                              </div>
+                            </div>
+                          </div>
+                        )}
+
+                        <div className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-end">
+                          <div className="sm:col-span-6">
+                            <label className="block text-[11px] font-bold text-slate-500">Descrizione Spesa *</label>
+                            <input
+                              type="text"
+                              required
+                              placeholder="es. Cartoncini colorati e tempere atossiche"
+                              value={v.descrizione}
+                              onChange={(e) => aggiornaRigaSpesa(v.id, 'descrizione', e.target.value)}
+                              className="w-full px-2.5 py-1.5 border border-slate-300 rounded text-xs"
+                            />
+                          </div>
+                          <div className="sm:col-span-3">
+                            <label className="block text-[11px] font-bold text-slate-500">N. Scontrino / Rif. Doc.</label>
+                            <input
+                              type="text"
+                              placeholder="es. Scontr. 0042"
+                              value={v.numeroDocumento || ''}
+                              onChange={(e) => aggiornaRigaSpesa(v.id, 'numeroDocumento', e.target.value)}
+                              className="w-full px-2.5 py-1.5 border border-slate-300 rounded text-xs"
+                            />
+                          </div>
+                          <div className="sm:col-span-2">
+                            <label className="block text-[11px] font-bold text-slate-500">Importo (€) *</label>
+                            <input
+                              type="number"
+                              step="0.01"
+                              min="0.01"
+                              required
+                              value={v.importo || ''}
+                              onChange={(e) =>
+                                aggiornaRigaSpesa(v.id, 'importo', parseFloat(e.target.value) || 0)
+                              }
+                              className="w-full px-2.5 py-1.5 border border-slate-300 rounded text-xs font-mono font-bold"
+                            />
+                          </div>
+                          <div className="sm:col-span-1 text-right">
+                            {vociSpesa.length > 1 && (
+                              <button
+                                type="button"
+                                onClick={() => rimuoviRigaSpesa(v.id)}
+                                className="p-1.5 text-red-600 hover:bg-red-50 rounded"
+                              >
+                                <Trash2 className="w-4 h-4" />
+                              </button>
+                            )}
+                          </div>
                         </div>
                       </div>
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
 
-                {/* AVVISO SOGLIE ART. 17 COMMA 4 */}
-                {(riepilogoCalcoli.superaLimiteGiornaliero || riepilogoCalcoli.superaLimiteMensile) && (
+                {/* AVVISO SOGLIE CUMULATIVE ART. 17 COMMA 4 */}
+                {(plafondSocio.superaLimiteGiornalieroCumulativo ||
+                  plafondSocio.superaLimiteMensileCumulativo) && (
                   <div className="p-2.5 rounded-lg bg-red-50 border border-red-300 text-red-800 text-xs flex items-start gap-2">
                     <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
-                    <div>
-                      <strong>Limite normativo superato (Art. 17, comma 4, D.Lgs. 117/2017):</strong> le spese
-                      autocertificate senza pezza d'appoggio non possono superare <strong>10,00 €/giorno</strong> né{' '}
-                      <strong>150,00 €/mese</strong>. Riduci l'importo autocertificato o allega il giustificativo
-                      fiscale.
+                    <div className="space-y-0.5">
+                      <div>
+                        <strong>Limite cumulativo superato (Art. 17, comma 4, D.Lgs. 117/2017):</strong> le spese autocertificate del volontario (sommate alle richieste precedenti) non possono superare{' '}
+                        <strong>10,00 €/giorno</strong> né <strong>150,00 €/mese</strong>.
+                      </div>
+                      {plafondSocio.giorniViolazione.map((g) => (
+                        <div key={g.chiave} className="font-mono text-[11px]">
+                          • Giorno {g.chiave}: storico {formatEuro(g.storico)} + bozza {formatEuro(g.bozza)} = {formatEuro(g.totale)}
+                        </div>
+                      ))}
+                      {plafondSocio.mesiViolazione.map((m) => (
+                        <div key={m.chiave} className="font-mono text-[11px]">
+                          • Mese {m.chiave}: storico {formatEuro(m.storico)} + bozza {formatEuro(m.bozza)} = {formatEuro(m.totale)}
+                        </div>
+                      ))}
                     </div>
                   </div>
                 )}
 
                 <div className="flex flex-wrap justify-between items-center pt-2 border-t border-slate-200 text-xs">
                   <div>
-                    Documentato: <strong>{formatEuro(riepilogoCalcoli.totaleDocumentato)}</strong> · Autocertificato:{' '}
-                    <strong>{formatEuro(riepilogoCalcoli.totaleAutocertificato)}</strong>
+                    Documentato: <strong>{formatEuro(plafondSocio.bozzaDocumentato)}</strong> · Autocertificato:{' '}
+                    <strong>{formatEuro(plafondSocio.bozzaAutocertificato)}</strong>
                   </div>
                   <div className="text-sm font-bold text-slate-900">
-                    Totale Rimborso: {formatEuro(riepilogoCalcoli.totaleRimborso)}
+                    Totale Rimborso: {formatEuro(plafondSocio.bozzaTotale)}
                   </div>
                 </div>
               </div>
@@ -1077,7 +1574,7 @@ export default function ModuloRimborsiSpese({
                     <div className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
                       <FileCheck2 className="w-4 h-4 text-blue-800" />
                       Giustificativi di Spesa Allegati{' '}
-                      {riepilogoCalcoli.totaleDocumentato > 0 && (
+                      {plafondSocio.bozzaDocumentato > 0 && (
                         <span className="text-red-600">* (Obbligatori per spese documentate)</span>
                       )}
                     </div>
@@ -1232,13 +1729,18 @@ export default function ModuloRimborsiSpese({
         </div>
       )}
 
-      {/* MODALE LIQUIDAZIONE IN PRIMA NOTA A.5 */}
+      {/* MODALE LIQUIDAZIONE IN PRIMA NOTA */}
       {richiestaDaLiquidare && (
         <div className="fixed inset-0 bg-black/50 flex items-center justify-center p-4 z-50">
           <div className="bg-white rounded-xl max-w-md w-full p-6 shadow-xl space-y-4">
             <div className="flex items-center justify-between border-b border-slate-200 pb-2">
-              <h3 className="font-bold text-base text-slate-900">Liquida Rimborso in Prima Nota (A.5)</h3>
-              <button onClick={() => setRichiestaDaLiquidare(null)} className="text-slate-400 hover:text-slate-700">
+              <h3 className="font-bold text-base text-slate-900">Liquida Rimborso in Prima Nota</h3>
+              <button
+                type="button"
+                disabled={liquidazioneInCorso}
+                onClick={() => setRichiestaDaLiquidare(null)}
+                className="text-slate-400 hover:text-slate-700"
+              >
                 <X className="w-5 h-5" />
               </button>
             </div>
@@ -1247,8 +1749,19 @@ export default function ModuloRimborsiSpese({
               <div className="p-3 rounded-lg bg-slate-50 border border-slate-200 text-xs space-y-1">
                 <div>Protocollo: <strong>{richiestaDaLiquidare.protocollo}</strong></div>
                 <div>Importo da liquidare: <strong>{formatEuro(richiestaDaLiquidare.totaleRimborso)}</strong></div>
-                <div>Voce RUNTS: <strong>A.5) Uscite diverse di gestione (rimborsi Art. 17)</strong></div>
                 <div>Allegati trasferiti automaticamente: <strong>{richiestaDaLiquidare.allegati?.length || 0}</strong></div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-slate-600 mb-1">Voce Modello D RUNTS *</label>
+                <select
+                  value={categoriaRuntsLiquidazione}
+                  onChange={(e) => setCategoriaRuntsLiquidazione(e.target.value as 'A.5' | 'E.2')}
+                  className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white text-xs font-semibold"
+                >
+                  <option value="A.5">A.5) Uscite diverse di gestione (Rimborsi volontari Art. 17 / attività)</option>
+                  <option value="E.2">E.2) Supporto generale (Spese organi sociali / amministrazione)</option>
+                </select>
               </div>
 
               <div>
@@ -1277,6 +1790,7 @@ export default function ModuloRimborsiSpese({
               <div className="flex justify-end gap-2 pt-2">
                 <button
                   type="button"
+                  disabled={liquidazioneInCorso}
                   onClick={() => setRichiestaDaLiquidare(null)}
                   className="px-4 py-2 border border-slate-300 rounded-lg text-slate-700"
                 >
@@ -1284,9 +1798,10 @@ export default function ModuloRimborsiSpese({
                 </button>
                 <button
                   type="submit"
-                  className="px-5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg font-semibold"
+                  disabled={liquidazioneInCorso}
+                  className="px-5 py-2 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white rounded-lg font-semibold"
                 >
-                  Conferma e Registra Uscita
+                  {liquidazioneInCorso ? 'Registrazione...' : 'Conferma e Registra Uscita'}
                 </button>
               </div>
             </form>

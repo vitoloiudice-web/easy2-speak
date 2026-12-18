@@ -1,4 +1,4 @@
-import { useState, useMemo } from 'react';
+import React, { useState, useMemo } from 'react';
 import { collection, addDoc, updateDoc, deleteDoc, doc } from 'firebase/firestore';
 import { db } from '../firebase';
 import { BRAND } from '../branding';
@@ -9,19 +9,43 @@ import {
   parseProtocollo,
 } from '../utils/protocollo';
 import {
+  calcolaStatoFattura,
+  getTipoDocumentoFattura,
+  type StatoFatturaCalcolato,
+} from '../utils/contabilita';
+import {
+  VOCI_RUNTS_ENTRATE,
+  VOCI_RUNTS_USCITE,
   type FatturaTesoriere,
+  type MovimentoPrimaNota,
   type OrganoEmittenteProtocollo,
-  type RigaFattura
+  type RigaFattura,
+  type TipoDocumentoFattura,
 } from '../types';
 import { useDialog } from './DialogProvider';
 import {
-  Receipt, Plus, Printer, Download, Trash2, CheckCircle2, Wallet, X, Edit2, Search
+  Receipt,
+  Plus,
+  Printer,
+  Download,
+  Trash2,
+  CheckCircle2,
+  Wallet,
+  X,
+  Edit2,
+  Search,
+  AlertTriangle,
+  ArrowRightLeft,
+  CalendarClock,
 } from 'lucide-react';
 
 interface Props {
   fatture: FatturaTesoriere[];
+  movimenti?: MovimentoPrimaNota[];
   protocolliEsistenti: string[];
 }
+
+type FiltroStatoScadenzario = 'tutti' | 'aperte' | 'scadute' | 'proforma' | 'saldate';
 
 function escapeXml(str: string): string {
   return (str || '')
@@ -53,24 +77,52 @@ function calcolaTotaliRighe(righe: RigaFattura[]) {
   };
 }
 
-export default function ModuloTesoreriaFatture({ fatture, protocolliEsistenti }: Props) {
+function suggerisciNumeroDocumento(
+  fatture: FatturaTesoriere[],
+  dir: FatturaTesoriere['direzione'],
+  tipo: TipoDocumentoFattura,
+  anno: string
+): string {
+  const prog = String(
+    fatture.filter((f) => f.direzione === dir && getTipoDocumentoFattura(f) === tipo).length + 1
+  ).padStart(3, '0');
+  if (tipo === 'proforma') {
+    return dir === 'emessa_vs_terzi' ? `PF-${anno}-${prog}` : `PFR-${anno}-${prog}`;
+  }
+  if (tipo === 'nota_credito') {
+    return dir === 'emessa_vs_terzi' ? `NC-${anno}-${prog}` : `NCR-${anno}-${prog}`;
+  }
+  return dir === 'emessa_vs_terzi' ? `FE-${anno}-${prog}` : `FR-${anno}-${prog}`;
+}
+
+export default function ModuloTesoreriaFatture({
+  fatture,
+  movimenti = [],
+  protocolliEsistenti,
+}: Props) {
   const { conferma, notifica } = useDialog();
   const oggi = new Date().toISOString().split('T')[0];
 
   const [filtroDirezione, setFiltroDirezione] = useState<'tutte' | FatturaTesoriere['direzione']>('tutte');
+  const [filtroStato, setFiltroStato] = useState<FiltroStatoScadenzario>('tutti');
   const [filtroAnno, setFiltroAnno] = useState<string>('tutti');
   const [filtroAcronimo, setFiltroAcronimo] = useState<'tutti' | OrganoEmittenteProtocollo>('tutti');
   const [ricerca, setRicerca] = useState('');
+
   const [modaleAperta, setModaleAperta] = useState(false);
+  const [salvataggioInCorso, setSalvataggioInCorso] = useState(false);
   const [fatturaInModifica, setFatturaInModifica] = useState<FatturaTesoriere | null>(null);
 
   // Form fattura (nuova / modifica)
+  const [tipoDocumento, setTipoDocumento] = useState<TipoDocumentoFattura>('fattura');
   const [organoEmittente, setOrganoEmittente] = useState<OrganoEmittenteProtocollo>('TE');
   const [protocollo, setProtocollo] = useState('');
   const [direzione, setDirezione] = useState<FatturaTesoriere['direzione']>('emessa_vs_terzi');
   const [numeroFattura, setNumeroFattura] = useState('');
+  const [numeroToccatoManualmente, setNumeroToccatoManualmente] = useState(false);
   const [dataEmissione, setDataEmissione] = useState(oggi);
   const [dataScadenza, setDataScadenza] = useState('');
+  const [riferimentoFatturaStornataId, setRiferimentoFatturaStornataId] = useState('');
   const [soggettoTerzo, setSoggettoTerzo] = useState('');
   const [cfPivaTerzo, setCfPivaTerzo] = useState('');
   const [codiceDestinatarioSdi, setCodiceDestinatarioSdi] = useState('0000000');
@@ -81,7 +133,30 @@ export default function ModuloTesoreriaFatture({ fatture, protocolliEsistenti }:
   ]);
   const [note, setNote] = useState('');
 
+  // Modale Registrazione Incasso / Pagamento Reale (Principio di Cassa RUNTS)
+  const [fatturaMovimento, setFatturaMovimento] = useState<{
+    fattura: FatturaTesoriere;
+    stato: StatoFatturaCalcolato;
+  } | null>(null);
+  const [dataMovimento, setDataMovimento] = useState(oggi);
+  const [importoMovimento, setImportoMovimento] = useState('');
+  const [canaleMovimento, setCanaleMovimento] = useState<'banca' | 'cassa'>('banca');
+  const [categoriaRuntsMovimento, setCategoriaRuntsMovimento] = useState('A.7');
+  const [interessiMoraEur, setInteressiMoraEur] = useState('');
+  const [descrizioneExtraMov, setDescrizioneExtraMov] = useState('');
+
   const anteprimaTotali = useMemo(() => calcolaTotaliRighe(righe), [righe]);
+
+  const statiFatture = useMemo(() => {
+    const map = new Map<string, StatoFatturaCalcolato>();
+    for (const f of fatture) {
+      map.set(
+        f.id,
+        calcolaStatoFattura(f, movimenti, fatture, { dataRiferimentoOggi: oggi })
+      );
+    }
+    return map;
+  }, [fatture, movimenti, oggi]);
 
   const anniDisponibili = useMemo(() => {
     const s = new Set<string>([oggi.slice(0, 4)]);
@@ -96,6 +171,24 @@ export default function ModuloTesoreriaFatture({ fatture, protocolliEsistenti }:
     return [...fatture]
       .filter((f) => {
         if (filtroDirezione !== 'tutte' && f.direzione !== filtroDirezione) return false;
+        const statoCalc = statiFatture.get(f.id);
+        if (filtroStato === 'aperte') {
+          if (
+            !statoCalc ||
+            (statoCalc.statoScadenza !== 'da_pagare' &&
+              statoCalc.statoScadenza !== 'parziale' &&
+              statoCalc.statoScadenza !== 'scaduta')
+          ) {
+            return false;
+          }
+        } else if (filtroStato === 'scadute') {
+          if (!statoCalc || statoCalc.statoScadenza !== 'scaduta') return false;
+        } else if (filtroStato === 'proforma') {
+          if (!statoCalc || statoCalc.tipoDocumento !== 'proforma') return false;
+        } else if (filtroStato === 'saldate') {
+          if (!statoCalc || statoCalc.statoScadenza !== 'saldata') return false;
+        }
+
         const acr = f.organoEmittente || parseProtocollo(f.protocollo).acronimo || 'TE';
         return matchRicercaProtocollo({
           protocollo: f.protocollo,
@@ -104,38 +197,79 @@ export default function ModuloTesoreriaFatture({ fatture, protocolliEsistenti }:
           filtroAnno,
           filtroAcronimo,
           query: ricerca,
-          altriCampi: [f.numeroFattura, f.soggettoTerzo, f.cfPivaTerzo, f.note],
+          altriCampi: [f.numeroFattura, f.soggettoTerzo, f.cfPivaTerzo, f.note, f.numeroFatturaDefinitiva],
         });
       })
-      .sort((a, b) => b.dataEmissione.localeCompare(a.dataEmissione));
-  }, [fatture, filtroDirezione, filtroAnno, filtroAcronimo, ricerca]);
+      .sort((a, b) => (b.dataEmissione || '').localeCompare(a.dataEmissione || ''));
+  }, [fatture, statiFatture, filtroDirezione, filtroStato, filtroAnno, filtroAcronimo, ricerca]);
 
-  const totaleEmesso = useMemo(
+  const riepilogoKpi = useMemo(() => {
+    let totaleEmesso = 0;
+    let totaleRicevuto = 0;
+    let creditiAperti = 0;
+    let debitiAperti = 0;
+    let scaduteCount = 0;
+    let proformaAperteCount = 0;
+
+    for (const f of fatture) {
+      const calc = statiFatture.get(f.id);
+      if (!calc) continue;
+      if (calc.statoScadenza === 'annullata') continue;
+
+      if (calc.tipoDocumento === 'proforma') {
+        if (calc.statoScadenza === 'proforma_aperta') proformaAperteCount += 1;
+        continue;
+      }
+
+      if (calc.statoScadenza === 'scaduta') scaduteCount += 1;
+
+      const segno = calc.tipoDocumento === 'nota_credito' ? -1 : 1;
+      if (f.direzione === 'emessa_vs_terzi') {
+        totaleEmesso += segno * (f.totaleDocumento || 0);
+        if (calc.tipoDocumento === 'fattura') creditiAperti += calc.residuoAperto;
+      } else {
+        totaleRicevuto += segno * (f.totaleDocumento || 0);
+        if (calc.tipoDocumento === 'fattura') debitiAperti += calc.residuoAperto;
+      }
+    }
+
+    return {
+      totaleEmesso: Number(totaleEmesso.toFixed(2)),
+      totaleRicevuto: Number(totaleRicevuto.toFixed(2)),
+      creditiAperti: Number(creditiAperti.toFixed(2)),
+      debitiAperti: Number(debitiAperti.toFixed(2)),
+      scaduteCount,
+      proformaAperteCount,
+    };
+  }, [fatture, statiFatture]);
+
+  const candidatiStorno = useMemo(
     () =>
-      fatture
-        .filter((f) => f.direzione === 'emessa_vs_terzi')
-        .reduce((acc, f) => acc + (f.totaleDocumento || 0), 0),
-    [fatture]
+      fatture.filter(
+        (f) =>
+          f.id !== fatturaInModifica?.id &&
+          f.direzione === direzione &&
+          getTipoDocumentoFattura(f) === 'fattura' &&
+          f.statoPagamento !== 'annullata'
+      ),
+    [fatture, fatturaInModifica, direzione]
   );
 
-  const totaleRicevuto = useMemo(
-    () =>
-      fatture
-        .filter((f) => f.direzione === 'ricevuta_da_terzi')
-        .reduce((acc, f) => acc + (f.totaleDocumento || 0), 0),
-    [fatture]
-  );
-
-  const apriNuovaFattura = (dir: FatturaTesoriere['direzione']) => {
-    const prog = String(fatture.filter((f) => f.direzione === dir).length + 1).padStart(3, '0');
+  const apriNuovaFattura = (
+    dir: FatturaTesoriere['direzione'],
+    tipoIniziale: TipoDocumentoFattura = 'fattura'
+  ) => {
     const anno = oggi.slice(0, 4);
     setFatturaInModifica(null);
+    setTipoDocumento(tipoIniziale);
     setOrganoEmittente('TE');
     setProtocollo(generaNumeroProtocollo(oggi, protocolliEsistenti, 'TE'));
     setDirezione(dir);
-    setNumeroFattura(dir === 'emessa_vs_terzi' ? `FE-${anno}-${prog}` : `FR-${anno}-${prog}`);
+    setNumeroFattura(suggerisciNumeroDocumento(fatture, dir, tipoIniziale, anno));
+    setNumeroToccatoManualmente(false);
     setDataEmissione(oggi);
     setDataScadenza('');
+    setRiferimentoFatturaStornataId('');
     setSoggettoTerzo('');
     setCfPivaTerzo('');
     setCodiceDestinatarioSdi('0000000');
@@ -144,6 +278,14 @@ export default function ModuloTesoreriaFatture({ fatture, protocolliEsistenti }:
     setRighe([{ descrizione: '', quantita: 1, prezzoUnitario: 0, aliquotaIvaPct: 0 }]);
     setNote('');
     setModaleAperta(true);
+  };
+
+  const handleCambioTipoDocumento = (nuovoTipo: TipoDocumentoFattura) => {
+    setTipoDocumento(nuovoTipo);
+    if (!fatturaInModifica && !numeroToccatoManualmente) {
+      const anno = (dataEmissione || oggi).slice(0, 4);
+      setNumeroFattura(suggerisciNumeroDocumento(fatture, direzione, nuovoTipo, anno));
+    }
   };
 
   const handleCambioOrganoNuovo = (nuovoOrgano: OrganoEmittenteProtocollo) => {
@@ -158,12 +300,15 @@ export default function ModuloTesoreriaFatture({ fatture, protocolliEsistenti }:
     const org: OrganoEmittenteProtocollo =
       f.organoEmittente || (acrParsed === 'PR' ? 'PR' : 'TE');
     setFatturaInModifica(f);
+    setTipoDocumento(getTipoDocumentoFattura(f));
     setOrganoEmittente(org);
-    setProtocollo(f.protocollo || generaNumeroProtocollo(f.dataEmissione, protocolliEsistenti, org));
+    setProtocollo(f.protocollo || generaNumeroProtocollo(f.dataEmissione || oggi, protocolliEsistenti, org));
     setDirezione(f.direzione);
     setNumeroFattura(f.numeroFattura);
+    setNumeroToccatoManualmente(true);
     setDataEmissione(f.dataEmissione);
     setDataScadenza(f.dataScadenza || '');
+    setRiferimentoFatturaStornataId(f.riferimentoFatturaStornataId || '');
     setSoggettoTerzo(f.soggettoTerzo);
     setCfPivaTerzo(f.cfPivaTerzo || '');
     setCodiceDestinatarioSdi(f.codiceDestinatarioSdi || '0000000');
@@ -199,26 +344,32 @@ export default function ModuloTesoreriaFatture({ fatture, protocolliEsistenti }:
 
   const salvaFattura = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!soggettoTerzo.trim() || !numeroFattura.trim()) return;
+    if (salvataggioInCorso || !soggettoTerzo.trim() || !numeroFattura.trim()) return;
 
     const righeValide = righe.map((r) => ({
       descrizione: r.descrizione.trim() || 'Prestazione / Servizio',
       quantita: Math.max(0.01, Number(r.quantita) || 1),
-      prezzoUnitario: Number(r.prezzoUnitario) || 0,
-      aliquotaIvaPct: Number(r.aliquotaIvaPct) || 0,
+      prezzoUnitario: Math.max(0, Number(r.prezzoUnitario) || 0),
+      aliquotaIvaPct: Math.max(0, Number(r.aliquotaIvaPct) || 0),
     }));
 
     const tot = calcolaTotaliRighe(righeValide);
     const prot =
       protocollo.trim() ||
       generaNumeroProtocollo(dataEmissione, protocolliEsistenti, organoEmittente);
+
     const payload = {
+      tipoDocumento,
       protocollo: prot,
       organoEmittente,
       direzione,
       numeroFattura: numeroFattura.trim(),
       dataEmissione,
-      dataScadenza: dataScadenza || null,
+      dataScadenza: dataScadenza.trim() || null,
+      riferimentoFatturaStornataId:
+        tipoDocumento === 'nota_credito' && riferimentoFatturaStornataId
+          ? riferimentoFatturaStornataId
+          : null,
       soggettoTerzo: soggettoTerzo.trim(),
       cfPivaTerzo: cfPivaTerzo.trim() || null,
       codiceDestinatarioSdi: codiceDestinatarioSdi.trim() || '0000000',
@@ -227,62 +378,231 @@ export default function ModuloTesoreriaFatture({ fatture, protocolliEsistenti }:
       imponibile: tot.imponibile,
       ivaTotale: tot.ivaTotale,
       totaleDocumento: tot.totaleDocumento,
-      statoPagamento,
+      statoPagamento: tipoDocumento === 'proforma' && statoPagamento !== 'annullata' ? 'da_pagare' : statoPagamento,
       note: note.trim() || null,
     };
 
-    if (fatturaInModifica) {
-      await updateDoc(doc(db, 'fatture', fatturaInModifica.id), payload);
-    } else {
+    setSalvataggioInCorso(true);
+    try {
+      if (fatturaInModifica) {
+        await updateDoc(doc(db, 'fatture', fatturaInModifica.id), payload);
+        notifica('Documento aggiornato.', 'success');
+      } else {
+        await addDoc(collection(db, 'fatture'), {
+          ...payload,
+          dataSaldoEffettivo: null,
+          proformaOrigineId: null,
+          numeroFatturaDefinitiva: null,
+          registrataInPrimaNota: false,
+        });
+        notifica(
+          tipoDocumento === 'proforma'
+            ? 'Pro-Forma registrata (non fiscale).'
+            : tipoDocumento === 'nota_credito'
+              ? 'Nota di Credito registrata.'
+              : 'Fattura salvata.',
+          'success'
+        );
+      }
+
+      setModaleAperta(false);
+      setFatturaInModifica(null);
+    } catch (err: any) {
+      notifica(`Errore salvataggio documento: ${err?.message || 'operazione non riuscita'}`, 'error');
+    } finally {
+      setSalvataggioInCorso(false);
+    }
+  };
+
+  const convertiProformaInFattura = async (pf: FatturaTesoriere) => {
+    if (salvataggioInCorso) return;
+    const anno = oggi.slice(0, 4);
+    const org: OrganoEmittenteProtocollo =
+      pf.organoEmittente || (parseProtocollo(pf.protocollo).acronimo === 'PR' ? 'PR' : 'TE');
+    const nuovoNum = suggerisciNumeroDocumento(fatture, pf.direzione, 'fattura', anno);
+    const nuovoProt = generaNumeroProtocollo(oggi, protocolliEsistenti, org);
+
+    const ok = await conferma({
+      titolo: 'Converti Pro-Forma in Fattura Definitiva',
+      messaggio: `Emettere fattura definitiva ${nuovoNum} (${nuovoProt}) datata ${oggi} dalla pro-forma ${pf.numeroFattura}? (Art. 21 DPR 633/72 — invio SdI entro 12 giorni dall'incasso)`,
+      testoConferma: 'Converti in Fattura',
+    });
+    if (!ok) return;
+
+    setSalvataggioInCorso(true);
+    try {
       await addDoc(collection(db, 'fatture'), {
-        ...payload,
+        tipoDocumento: 'fattura',
+        protocollo: nuovoProt,
+        organoEmittente: org,
+        direzione: pf.direzione,
+        numeroFattura: nuovoNum,
+        dataEmissione: oggi,
+        dataScadenza: pf.dataScadenza || oggi,
+        dataSaldoEffettivo: null,
+        proformaOrigineId: pf.id,
+        numeroFatturaDefinitiva: null,
+        riferimentoFatturaStornataId: null,
+        soggettoTerzo: pf.soggettoTerzo,
+        cfPivaTerzo: pf.cfPivaTerzo || null,
+        codiceDestinatarioSdi: pf.codiceDestinatarioSdi || '0000000',
+        pecTerzo: pf.pecTerzo || null,
+        righe: pf.righe || [],
+        imponibile: pf.imponibile || 0,
+        ivaTotale: pf.ivaTotale || 0,
+        totaleDocumento: pf.totaleDocumento || 0,
+        statoPagamento: 'da_pagare',
         registrataInPrimaNota: false,
+        note: [pf.note, `Generata da Pro-Forma ${pf.numeroFattura} del ${pf.dataEmissione}`]
+          .filter(Boolean)
+          .join(' · '),
       });
+
+      await updateDoc(doc(db, 'fatture', pf.id), {
+        statoPagamento: 'annullata',
+        numeroFatturaDefinitiva: nuovoNum,
+      });
+
+      notifica(`Fattura definitiva ${nuovoNum} creata dalla Pro-Forma.`, 'success');
+    } catch (err: any) {
+      notifica(`Errore conversione Pro-Forma: ${err?.message || 'operazione non riuscita'}`, 'error');
+    } finally {
+      setSalvataggioInCorso(false);
+    }
+  };
+
+  const apriModaleRegistraMovimento = (f: FatturaTesoriere, stato: StatoFatturaCalcolato) => {
+    const isEmessa = f.direzione === 'emessa_vs_terzi';
+    const baseResiduo = stato.residuoAperto > 0 ? stato.residuoAperto : f.totaleDocumento || 0;
+    setFatturaMovimento({ fattura: f, stato });
+    setDataMovimento(oggi);
+    setImportoMovimento(baseResiduo.toFixed(2));
+    setCanaleMovimento('banca');
+    setCategoriaRuntsMovimento(isEmessa ? 'A.7' : 'A.2');
+    setInteressiMoraEur('');
+    setDescrizioneExtraMov('');
+  };
+
+  const confermaMovimentoPrimaNota = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!fatturaMovimento || salvataggioInCorso) return;
+
+    const { fattura, stato } = fatturaMovimento;
+    const importoNum = Number(importoMovimento);
+    const moraNum = interessiMoraEur.trim() ? Number(interessiMoraEur) : 0;
+
+    if (!Number.isFinite(importoNum) || importoNum <= 0) {
+      notifica("Inserisci un importo valido maggiore di 0.", 'error');
+      return;
+    }
+    if (!Number.isFinite(moraNum) || moraNum < 0) {
+      notifica('Gli interessi di mora non possono essere negativi.', 'error');
+      return;
+    }
+    if (!dataMovimento) {
+      notifica('Seleziona la data effettiva di incasso/pagamento.', 'error');
+      return;
     }
 
-    setModaleAperta(false);
-    setFatturaInModifica(null);
-  };
-
-  const segnaSaldata = async (f: FatturaTesoriere) => {
-    const nuovoStato: FatturaTesoriere['statoPagamento'] =
-      f.direzione === 'emessa_vs_terzi' ? 'incassata' : 'pagata';
-    await updateDoc(doc(db, 'fatture', f.id), { statoPagamento: nuovoStato });
-  };
-
-  const registraInPrimaNota = async (f: FatturaTesoriere) => {
-    if (f.registrataInPrimaNota) return;
-    const isEmessa = f.direzione === 'emessa_vs_terzi';
+    const isEmessa = fattura.direzione === 'emessa_vs_terzi';
     const org: OrganoEmittenteProtocollo =
-      f.organoEmittente || (parseProtocollo(f.protocollo).acronimo === 'PR' ? 'PR' : 'TE');
+      fattura.organoEmittente || (parseProtocollo(fattura.protocollo).acronimo === 'PR' ? 'PR' : 'TE');
     const protOrigine =
-      f.protocollo || generaNumeroProtocollo(f.dataEmissione, protocolliEsistenti, org);
+      fattura.protocollo ||
+      generaNumeroProtocollo(fattura.dataEmissione || dataMovimento, protocolliEsistenti, org);
 
-    await addDoc(collection(db, 'primanota'), {
-      protocollo: protOrigine,
-      organoEmittente: org,
-      data: f.dataEmissione,
-      tipo: isEmessa ? 'entrata' : 'uscita',
-      canale: 'banca',
-      importo: f.totaleDocumento,
-      categoriaRunts: isEmessa ? 'A.7' : 'A.2',
-      descrizione: `${isEmessa ? 'Fattura emessa' : 'Fattura ricevuta'} n. ${f.numeroFattura} (${protOrigine}) — ${f.soggettoTerzo}`,
-      socioId: null,
-      numeroRicevuta: f.numeroFattura,
-      allegati: [],
-      fatturaId: f.id,
-    });
-    await updateDoc(doc(db, 'fatture', f.id), {
-      registrataInPrimaNota: true,
-      protocollo: protOrigine,
-      organoEmittente: org,
-    });
+    const isNotaCredito = stato.tipoDocumento === 'nota_credito';
+    const tipoMov: 'entrata' | 'uscita' = isNotaCredito
+      ? isEmessa
+        ? 'uscita'
+        : 'entrata'
+      : isEmessa
+        ? 'entrata'
+        : 'uscita';
+
+    const etichettaBase = isNotaCredito
+      ? 'Rimborso Nota Credito'
+      : isEmessa
+        ? 'Incasso fattura'
+        : 'Pagamento fattura';
+    const isAcconto = importoNum + 0.005 < stato.residuoAperto;
+    const extraTxt = descrizioneExtraMov.trim() ? ` · ${descrizioneExtraMov.trim()}` : '';
+
+    setSalvataggioInCorso(true);
+    try {
+      await addDoc(collection(db, 'primanota'), {
+        protocollo: protOrigine,
+        organoEmittente: org,
+        data: dataMovimento,
+        tipo: tipoMov,
+        canale: canaleMovimento,
+        importo: Number(importoNum.toFixed(2)),
+        categoriaRunts: categoriaRuntsMovimento,
+        descrizione: `${etichettaBase}${isAcconto ? ' (Acconto)' : ''} n. ${fattura.numeroFattura} del ${fattura.dataEmissione} (${protOrigine}) — ${fattura.soggettoTerzo}${extraTxt}`,
+        socioId: null,
+        numeroRicevuta: fattura.numeroFattura,
+        allegati: [],
+        fatturaId: fattura.id,
+      });
+
+      if (moraNum > 0) {
+        await addDoc(collection(db, 'primanota'), {
+          protocollo: protOrigine,
+          organoEmittente: org,
+          data: dataMovimento,
+          tipo: tipoMov,
+          canale: canaleMovimento,
+          importo: Number(moraNum.toFixed(2)),
+          categoriaRunts: isEmessa ? 'D.1' : 'E.5',
+          descrizione: `Interessi di mora / ritardato pagamento (Art. 15 DPR 633/72) su fattura ${fattura.numeroFattura} — ${fattura.soggettoTerzo}`,
+          socioId: null,
+          numeroRicevuta: fattura.numeroFattura,
+          allegati: [],
+          fatturaId: fattura.id,
+        });
+      }
+
+      const nuovoResiduo = Number(Math.max(0, stato.residuoAperto - importoNum).toFixed(2));
+      const nuovoStato: FatturaTesoriere['statoPagamento'] =
+        nuovoResiduo <= 0.005
+          ? isEmessa
+            ? 'incassata'
+            : 'pagata'
+          : 'parzialmente_saldata';
+
+      await updateDoc(doc(db, 'fatture', fattura.id), {
+        registrataInPrimaNota: true,
+        protocollo: protOrigine,
+        organoEmittente: org,
+        dataSaldoEffettivo: dataMovimento,
+        statoPagamento: nuovoStato,
+      });
+
+      setFatturaMovimento(null);
+      notifica(
+        nuovoResiduo <= 0.005
+          ? `Movimento registrato in Prima Nota (${dataMovimento}) e fattura saldata.`
+          : `Acconto di ${formatEuro(importoNum)} registrato al ${dataMovimento}. Residuo aperto: ${formatEuro(nuovoResiduo)}.`,
+        'success'
+      );
+    } catch (err: any) {
+      notifica(`Errore registrazione in Prima Nota: ${err?.message || 'operazione non riuscita'}`, 'error');
+    } finally {
+      setSalvataggioInCorso(false);
+    }
   };
 
   const eliminaFattura = async (f: FatturaTesoriere) => {
+    const movCollegati = movimenti.filter((m) => m.fatturaId === f.id);
+    const avvisoMov =
+      movCollegati.length > 0
+        ? ` Attenzione: esistono ${movCollegati.length} movimenti in Prima Nota collegati che resteranno in Prima Nota per preservare i saldi Cassa/Banca.`
+        : '';
+
     const ok = await conferma({
-      titolo: 'Elimina Fattura',
-      messaggio: `Eliminare la fattura ${f.numeroFattura}?`,
+      titolo: 'Elimina Documento',
+      messaggio: `Eliminare ${f.numeroFattura} (${f.soggettoTerzo})?${avvisoMov}`,
+      testoConferma: 'Elimina',
     });
     if (!ok) return;
     try {
@@ -291,13 +611,25 @@ export default function ModuloTesoreriaFatture({ fatture, protocolliEsistenti }:
         setFatturaInModifica(null);
         setModaleAperta(false);
       }
-      notifica(`Fattura ${f.numeroFattura} eliminata.`, 'success');
+      notifica(`Documento ${f.numeroFattura} eliminato.`, 'success');
     } catch (err: any) {
-      notifica(err?.message || "Errore durante l'eliminazione della fattura.", 'error');
+      notifica(err?.message || "Errore durante l'eliminazione del documento.", 'error');
     }
   };
 
   const esportaXmlFatturaElettronica = (f: FatturaTesoriere) => {
+    const tipo = getTipoDocumentoFattura(f);
+    if (tipo === 'proforma') {
+      notifica('Una fattura Pro-Forma non può essere esportata verso SdI (Art. 6 DPR 633/72). Convertila prima in Fattura definitiva.', 'error');
+      return;
+    }
+
+    const xmlTipoDoc = tipo === 'nota_credito' ? 'TD04' : 'TD01';
+    const fatturaStornata =
+      tipo === 'nota_credito' && f.riferimentoFatturaStornataId
+        ? fatture.find((x) => x.id === f.riferimentoFatturaStornataId)
+        : undefined;
+
     const dettaglioXml = (f.righe || [])
       .map(
         (r, index) => `
@@ -311,6 +643,14 @@ export default function ModuloTesoreriaFatture({ fatture, protocolliEsistenti }:
       </DettaglioLinee>`
       )
       .join('');
+
+    const xmlCollegata = fatturaStornata
+      ? `
+    <DatiFattureCollegate>
+      <IdDocumento>${escapeXml(fatturaStornata.numeroFattura)}</IdDocumento>
+      <Data>${escapeXml(fatturaStornata.dataEmissione)}</Data>
+    </DatiFattureCollegate>`
+      : '';
 
     const xml = `<?xml version="1.0" encoding="UTF-8"?>
 <p:FatturaElettronica versione="FPR12" xmlns:p="http://ivaservizi.agenziaentrate.gov.it/docs/xsd/fatture/v1.2">
@@ -345,12 +685,12 @@ export default function ModuloTesoreriaFatture({ fatture, protocolliEsistenti }:
   <FatturaElettronicaBody>
     <DatiGenerali>
       <DatiGeneraliDocumento>
-        <TipoDocumento>TD01</TipoDocumento>
+        <TipoDocumento>${xmlTipoDoc}</TipoDocumento>
         <Divisa>EUR</Divisa>
         <Data>${escapeXml(f.dataEmissione)}</Data>
         <Numero>${escapeXml(f.numeroFattura)}</Numero>
         <ImportoTotaleDocumento>${(f.totaleDocumento || 0).toFixed(2)}</ImportoTotaleDocumento>
-      </DatiGeneraliDocumento>
+      </DatiGeneraliDocumento>${xmlCollegata}
     </DatiGenerali>
     <DatiBeniServizi>${dettaglioXml}
     </DatiBeniServizi>
@@ -361,20 +701,29 @@ export default function ModuloTesoreriaFatture({ fatture, protocolliEsistenti }:
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `FatturaPA_${f.numeroFattura}.xml`;
+    a.download = `FatturaPA_${xmlTipoDoc}_${f.numeroFattura}.xml`;
     a.click();
-    URL.revokeObjectURL(url);
+    setTimeout(() => URL.revokeObjectURL(url), 5_000);
   };
 
   const stampaFattura = (f: FatturaTesoriere) => {
     const w = window.open('', '_blank', 'width=900,height=650');
     if (!w) return;
+    const tipo = getTipoDocumentoFattura(f);
+    const titoloStampa =
+      tipo === 'proforma'
+        ? 'AVVISO PRO-FORMA / RICHIESTA PAGAMENTO (NON VALIDO AI FINI FISCALI — Art. 6 DPR 633/72)'
+        : tipo === 'nota_credito'
+          ? `NOTA DI CREDITO TD04 ${f.direzione === 'emessa_vs_terzi' ? 'EMESSA' : 'RICEVUTA'}`
+          : f.direzione === 'emessa_vs_terzi'
+            ? 'FATTURA EMESSA VS TERZI'
+            : 'FATTURA RICEVUTA DA TERZI';
 
     const righeHtml = (f.righe || [])
       .map(
         (r) => `
         <tr>
-          <td>${r.descrizione}</td>
+          <td>${escapeXml(r.descrizione)}</td>
           <td style="text-align:right">${r.quantita}</td>
           <td style="text-align:right">${formatEuro(r.prezzoUnitario)}</td>
           <td style="text-align:right">${r.aliquotaIvaPct}%</td>
@@ -387,12 +736,13 @@ export default function ModuloTesoreriaFatture({ fatture, protocolliEsistenti }:
     w.document.write(`
       <html>
         <head>
-          <title>Fattura ${f.numeroFattura}</title>
+          <title>${escapeXml(f.numeroFattura)}</title>
           <style>
             @page { size: A4 portrait; margin: 18mm; }
             body { font-family: Arial, sans-serif; color: #0f172a; font-size: 12px; }
-            h1 { font-size: 16px; margin: 0 0 4px 0; color: ${BRAND.colorePrimarioHex}; }
+            h1 { font-size: 15px; margin: 0 0 4px 0; color: ${BRAND.colorePrimarioHex}; }
             .meta { font-size: 11px; color: #475569; margin-bottom: 16px; border-bottom: 1px solid #cbd5e1; padding-bottom: 8px; }
+            .proforma-note { background: #fffbeb; border: 1px solid #f59e0b; padding: 8px 10px; font-size: 11px; margin-bottom: 12px; }
             table { width: 100%; border-collapse: collapse; margin-top: 12px; }
             th, td { border: 1px solid #94a3b8; padding: 6px 8px; text-align: left; font-size: 11px; }
             th { background: #f1f5f9; text-transform: uppercase; font-size: 10px; }
@@ -400,11 +750,12 @@ export default function ModuloTesoreriaFatture({ fatture, protocolliEsistenti }:
           </style>
         </head>
         <body>
-          <h1>${BRAND.nomeEnte} — ${f.direzione === 'emessa_vs_terzi' ? 'FATTURA EMESSA VS TERZI' : 'FATTURA RICEVUTA DA TERZI'}</h1>
+          <h1>${escapeXml(BRAND.nomeEnte)} — ${titoloStampa}</h1>
           <div class="meta">
-            Numero: <strong>${f.numeroFattura}</strong> · Data: <strong>${f.dataEmissione}</strong> · Controparte: <strong>${f.soggettoTerzo}</strong>
-            ${f.cfPivaTerzo ? ` · C.F./P.IVA: ${f.cfPivaTerzo}` : ''}
+            Numero: <strong>${escapeXml(f.numeroFattura)}</strong> · Data: <strong>${escapeXml(f.dataEmissione)}</strong>${f.dataScadenza ? ` · Scadenza: <strong>${escapeXml(f.dataScadenza)}</strong>` : ''} · Controparte: <strong>${escapeXml(f.soggettoTerzo)}</strong>
+            ${f.cfPivaTerzo ? ` · C.F./P.IVA: ${escapeXml(f.cfPivaTerzo)}` : ''}
           </div>
+          ${tipo === 'proforma' ? `<div class="proforma-note">Documento privo di valenza fiscale e IVA (Art. 6 DPR 633/72). La fattura elettronica definitiva verrà emessa entro 12 giorni dall'incasso (Art. 21 DPR 633/72).</div>` : ''}
           <table>
             <thead>
               <tr>
@@ -429,53 +780,101 @@ export default function ModuloTesoreriaFatture({ fatture, protocolliEsistenti }:
     w.document.close();
   };
 
+  const vociMovimentoDisponibili = useMemo(() => {
+    if (!fatturaMovimento) return [];
+    const { fattura, stato } = fatturaMovimento;
+    const isEmessa = fattura.direzione === 'emessa_vs_terzi';
+    const isNotaCredito = stato.tipoDocumento === 'nota_credito';
+    return isNotaCredito
+      ? isEmessa
+        ? VOCI_RUNTS_USCITE
+        : VOCI_RUNTS_ENTRATE
+      : isEmessa
+        ? VOCI_RUNTS_ENTRATE
+        : VOCI_RUNTS_USCITE;
+  }, [fatturaMovimento]);
+
   return (
     <div className="space-y-6">
       {/* KPI TESORERIA */}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
         <div className="bg-white p-4 rounded-xl border border-slate-200">
-          <div className="text-xs font-bold uppercase text-slate-500">Fatture Emesse vs Terzi</div>
-          <div className="text-2xl font-bold text-emerald-700 mt-1">{formatEuro(totaleEmesso)}</div>
+          <div className="text-xs font-bold uppercase text-slate-500">Fatturato Emesso vs Terzi</div>
+          <div className="text-2xl font-bold text-emerald-700 mt-1 tabular-nums">
+            {formatEuro(riepilogoKpi.totaleEmesso)}
+          </div>
+          <div className="text-xs text-slate-500 mt-1 tabular-nums">
+            Crediti da incassare: <strong className="text-slate-800">{formatEuro(riepilogoKpi.creditiAperti)}</strong>
+          </div>
         </div>
         <div className="bg-white p-4 rounded-xl border border-slate-200">
           <div className="text-xs font-bold uppercase text-slate-500">Fatture Ricevute da Terzi</div>
-          <div className="text-2xl font-bold text-rose-700 mt-1">{formatEuro(totaleRicevuto)}</div>
+          <div className="text-2xl font-bold text-rose-700 mt-1 tabular-nums">
+            {formatEuro(riepilogoKpi.totaleRicevuto)}
+          </div>
+          <div className="text-xs text-slate-500 mt-1 tabular-nums">
+            Debiti da pagare: <strong className="text-slate-800">{formatEuro(riepilogoKpi.debitiAperti)}</strong>
+          </div>
         </div>
         <div className="bg-white p-4 rounded-xl border border-slate-200">
-          <div className="text-xs font-bold uppercase text-slate-500">Documenti Registrati</div>
-          <div className="text-2xl font-bold text-slate-900 mt-1">{fatture.length}</div>
+          <div className="text-xs font-bold uppercase text-slate-500">Scadenzario &amp; Pro-Forma</div>
+          <div className="text-2xl font-bold text-slate-900 mt-1 tabular-nums">
+            {riepilogoKpi.scaduteCount} scadute · {riepilogoKpi.proformaAperteCount} pro-forma
+          </div>
+          <div className="text-xs text-slate-500 mt-1 tabular-nums">
+            {fatture.length} documenti totali · Principio di Cassa RUNTS
+          </div>
         </div>
       </div>
 
       {/* BARRA AZIONI E FILTRI */}
       <div className="bg-white p-4 rounded-xl border border-slate-200 space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-2">
-            <Receipt className="w-4 h-4" style={{ color: BRAND.colorePrimarioHex }} />
+          <div className="flex flex-wrap items-center gap-2">
+            <Receipt className="w-4 h-4 shrink-0" style={{ color: BRAND.colorePrimarioHex }} />
             <select
               value={filtroDirezione}
               onChange={(e) => setFiltroDirezione(e.target.value as any)}
               className="px-3 py-2 border border-slate-300 rounded-lg text-sm bg-white"
             >
-              <option value="tutte">Tutte le fatture ({fatture.length})</option>
+              <option value="tutte">Tutte le direzioni ({fatture.length})</option>
               <option value="emessa_vs_terzi">Emesse vs Terzi</option>
               <option value="ricevuta_da_terzi">Ricevute da Terzi</option>
+            </select>
+
+            <select
+              value={filtroStato}
+              onChange={(e) => setFiltroStato(e.target.value as FiltroStatoScadenzario)}
+              className="px-3 py-2 border border-slate-300 rounded-lg text-sm bg-white"
+            >
+              <option value="tutti">Tutti gli stati</option>
+              <option value="aperte">Solo aperte / acconti</option>
+              <option value="scadute">Solo scadute</option>
+              <option value="proforma">Solo Pro-Forma</option>
+              <option value="saldate">Solo saldate</option>
             </select>
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
-              onClick={() => apriNuovaFattura('emessa_vs_terzi')}
+              onClick={() => apriNuovaFattura('emessa_vs_terzi', 'proforma')}
+              className="inline-flex items-center gap-1.5 px-3 py-2 border border-slate-300 hover:bg-slate-50 text-slate-800 rounded-lg text-xs font-semibold whitespace-nowrap shrink-0"
+            >
+              <Plus className="w-4 h-4" /> Nuova Pro-Forma
+            </button>
+            <button
+              type="button"
+              onClick={() => apriNuovaFattura('emessa_vs_terzi', 'fattura')}
               style={{ backgroundColor: BRAND.colorePrimarioHex }}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 hover:opacity-95 text-white rounded-lg text-xs font-semibold"
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 hover:opacity-95 text-white rounded-lg text-xs font-semibold whitespace-nowrap shrink-0"
             >
               <Plus className="w-4 h-4" /> Emetti Fattura vs Terzi
             </button>
             <button
               type="button"
-              onClick={() => apriNuovaFattura('ricevuta_da_terzi')}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-slate-800 hover:bg-slate-700 text-white rounded-lg text-xs font-semibold"
+              onClick={() => apriNuovaFattura('ricevuta_da_terzi', 'fattura')}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-slate-800 hover:bg-slate-700 text-white rounded-lg text-xs font-semibold whitespace-nowrap shrink-0"
             >
               <Plus className="w-4 h-4" /> Registra Fattura da Terzi
             </button>
@@ -487,7 +886,7 @@ export default function ModuloTesoreriaFatture({ fatture, protocolliEsistenti }:
             <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
             <input
               type="text"
-              placeholder="Cerca P.2026_TE_0001, anno, PR/TE, progressivo, n. fattura, controparte..."
+              placeholder="Cerca P.2026_TE_0001, anno, PR/TE, n. fattura, controparte..."
               value={ricerca}
               onChange={(e) => setRicerca(e.target.value)}
               className="w-full pl-9 pr-3 py-2 border border-slate-300 rounded-lg text-sm"
@@ -523,10 +922,10 @@ export default function ModuloTesoreriaFatture({ fatture, protocolliEsistenti }:
           <table className="w-full text-left border-collapse text-sm">
             <thead>
               <tr className="bg-slate-100 border-b border-slate-200 text-slate-600 text-xs uppercase">
-                <th className="py-2.5 px-4 font-bold">Protocollo / N. / Data</th>
-                <th className="py-2.5 px-4 font-bold">Tipo & Soggetto Terzo</th>
-                <th className="py-2.5 px-4 font-bold text-right">Totale</th>
-                <th className="py-2.5 px-4 font-bold">Stato & Prima Nota</th>
+                <th className="py-2.5 px-4 font-bold">Protocollo / N. / Date</th>
+                <th className="py-2.5 px-4 font-bold">Tipo &amp; Soggetto Terzo</th>
+                <th className="py-2.5 px-4 font-bold text-right">Totale &amp; Residuo</th>
+                <th className="py-2.5 px-4 font-bold">Scadenza &amp; Cassa RUNTS</th>
                 <th className="py-2.5 px-4 font-bold text-right">Azioni</th>
               </tr>
             </thead>
@@ -534,83 +933,148 @@ export default function ModuloTesoreriaFatture({ fatture, protocolliEsistenti }:
               {fattureFiltrate.length === 0 ? (
                 <tr>
                   <td colSpan={5} className="py-6 text-center text-slate-400">
-                    Nessuna fattura registrata per i filtri selezionati.
+                    Nessun documento registrato per i filtri selezionati.
                   </td>
                 </tr>
               ) : (
                 fattureFiltrate.map((f) => {
                   const isEmessa = f.direzione === 'emessa_vs_terzi';
-                  const saldata = f.statoPagamento === 'incassata' || f.statoPagamento === 'pagata';
+                  const calc = statiFatture.get(f.id)!;
+                  const isProforma = calc.tipoDocumento === 'proforma';
+                  const isNotaCredito = calc.tipoDocumento === 'nota_credito';
+                  const saldata = calc.statoScadenza === 'saldata';
+                  const annullata = calc.statoScadenza === 'annullata';
 
                   return (
                     <tr key={f.id} className="hover:bg-slate-50">
-                      <td className="py-3 px-4 font-mono text-xs whitespace-nowrap">
+                      <td className="py-3 px-4 font-mono text-xs whitespace-nowrap align-top">
                         {f.protocollo && (
-                          <div className="inline-block font-bold px-1.5 py-0.5 mb-0.5 rounded bg-slate-100 text-slate-800">
-                            {f.protocollo}
-                          </div>
+                          <div className="font-bold text-slate-700">{f.protocollo}</div>
                         )}
                         <div className="font-bold text-slate-900">{f.numeroFattura}</div>
-                        <div className="text-slate-500">{f.dataEmissione}</div>
+                        <div className="text-slate-500 tabular-nums">Emessa: {f.dataEmissione}</div>
+                        {f.dataScadenza && (
+                          <div className="text-slate-500 tabular-nums">Scad.: {f.dataScadenza}</div>
+                        )}
                       </td>
-                      <td className="py-3 px-4">
-                        <span
-                          className={`text-[10px] font-bold uppercase px-2 py-0.5 rounded ${
-                            isEmessa ? 'bg-emerald-100 text-emerald-800' : 'bg-rose-100 text-rose-800'
-                          }`}
-                        >
-                          {isEmessa ? 'Emessa vs Terzi' : 'Ricevuta da Terzi'}
-                        </span>
-                        <div className="font-bold text-slate-900 mt-1">{f.soggettoTerzo}</div>
-                        {f.cfPivaTerzo && <div className="text-xs font-mono text-slate-500">{f.cfPivaTerzo}</div>}
-                      </td>
-                      <td className="py-3 px-4 text-right font-mono font-bold text-slate-900 whitespace-nowrap">
-                        {formatEuro(f.totaleDocumento)}
-                      </td>
-                      <td className="py-3 px-4 text-xs space-y-1">
-                        <div>
-                          <span
-                            className={`px-2 py-0.5 rounded-full font-semibold border ${
-                              saldata
-                                ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
-                                : 'bg-amber-50 text-amber-800 border-amber-200'
-                            }`}
-                          >
-                            {f.statoPagamento.replace('_', ' ')}
-                          </span>
+                      <td className="py-3 px-4 align-top">
+                        <div className="text-xs text-slate-600 font-semibold">
+                          {isProforma
+                            ? isEmessa
+                              ? 'Pro-Forma Emessa (Non fiscale)'
+                              : 'Pro-Forma Ricevuta (Non fiscale)'
+                            : isNotaCredito
+                              ? isEmessa
+                                ? 'Nota di Credito TD04 Emessa'
+                                : 'Nota di Credito TD04 Ricevuta'
+                              : isEmessa
+                                ? 'Fattura Emessa vs Terzi'
+                                : 'Fattura Ricevuta da Terzi'}
                         </div>
+                        <div className="font-bold text-slate-900 mt-0.5">{f.soggettoTerzo}</div>
+                        {f.cfPivaTerzo && (
+                          <div className="text-xs font-mono text-slate-500">{f.cfPivaTerzo}</div>
+                        )}
+                        {f.numeroFatturaDefinitiva && (
+                          <div className="text-[11px] text-emerald-700 font-medium mt-0.5">
+                            Convertita in {f.numeroFatturaDefinitiva}
+                          </div>
+                        )}
+                      </td>
+                      <td className="py-3 px-4 text-right font-mono whitespace-nowrap align-top tabular-nums">
+                        <div className="font-bold text-slate-900">{formatEuro(f.totaleDocumento)}</div>
+                        {!isProforma && !annullata && calc.residuoAperto > 0.005 && (
+                          <div className="text-[11px] text-amber-800 mt-0.5">
+                            Residuo: {formatEuro(calc.residuoAperto)}
+                          </div>
+                        )}
+                        {!isProforma && calc.totaleRegolato > 0 && calc.residuoAperto > 0.005 && (
+                          <div className="text-[11px] text-slate-500">
+                            Regolato: {formatEuro(calc.totaleRegolato)}
+                          </div>
+                        )}
+                      </td>
+                      <td className="py-3 px-4 text-xs space-y-1 align-top">
                         <div>
-                          {f.registrataInPrimaNota ? (
+                          {annullata ? (
+                            <span className="font-semibold text-slate-500">
+                              {f.numeroFatturaDefinitiva ? 'Convertita in fattura' : 'Annullata'}
+                            </span>
+                          ) : isProforma ? (
+                            <span className="font-semibold text-amber-800">
+                              In attesa incasso (fuori RUNTS)
+                            </span>
+                          ) : saldata ? (
                             <span className="text-emerald-700 font-semibold inline-flex items-center gap-1">
-                              <CheckCircle2 className="w-3.5 h-3.5" /> In Prima Nota
+                              <CheckCircle2 className="w-3.5 h-3.5" />
+                              {isEmessa ? 'Incassata' : 'Pagata'}
+                              {calc.ultimaDataMovimento ? ` (${calc.ultimaDataMovimento})` : ''}
+                            </span>
+                          ) : calc.statoScadenza === 'scaduta' ? (
+                            <span className="text-red-700 font-semibold inline-flex items-center gap-1">
+                              <AlertTriangle className="w-3.5 h-3.5" />
+                              Scaduta (+{calc.giorniRitardo} gg)
+                            </span>
+                          ) : calc.statoScadenza === 'parziale' ? (
+                            <span className="text-blue-800 font-semibold inline-flex items-center gap-1">
+                              <CalendarClock className="w-3.5 h-3.5" /> Acconto parziale
                             </span>
                           ) : (
-                            <button
-                              type="button"
-                              onClick={() => registraInPrimaNota(f)}
-                              className="text-blue-800 hover:underline font-semibold inline-flex items-center gap-1"
-                            >
-                              <Wallet className="w-3.5 h-3.5" /> Registra in Prima Nota
-                            </button>
+                            <span className="text-slate-700 font-medium">
+                              {isEmessa ? 'Da incassare' : 'Da pagare'}
+                            </span>
                           )}
                         </div>
-                      </td>
-                      <td className="py-3 px-4 text-right whitespace-nowrap space-x-1">
-                        {!saldata && (
-                          <button
-                            type="button"
-                            onClick={() => segnaSaldata(f)}
-                            className="px-2 py-1 text-xs bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 rounded-lg font-semibold"
-                          >
-                            {isEmessa ? 'Incassata' : 'Pagata'}
-                          </button>
+
+                        {calc.movimentiCollegati.length > 0 && (
+                          <div className="text-[11px] text-slate-600 tabular-nums">
+                            {calc.movimentiCollegati.length}{' '}
+                            {calc.movimentiCollegati.length === 1 ? 'movimento' : 'movimenti'} in Prima Nota
+                            {calc.competenzaMistaAnno ? ' · Cassa esercizio successivo' : ''}
+                          </div>
                         )}
-                        {isEmessa && (
+
+                        {!isProforma && !annullata && !saldata && (
+                          <div>
+                            <button
+                              type="button"
+                              onClick={() => apriModaleRegistraMovimento(f, calc)}
+                              className="text-blue-800 hover:underline font-semibold inline-flex items-center gap-1"
+                            >
+                              <Wallet className="w-3.5 h-3.5" />
+                              {calc.totaleRegolato > 0
+                                ? isEmessa
+                                  ? 'Registra saldo / rata'
+                                  : 'Registra pagamento / rata'
+                                : isEmessa
+                                  ? 'Registra incasso in Prima Nota'
+                                  : 'Registra pagamento in Prima Nota'}
+                            </button>
+                          </div>
+                        )}
+
+                        {isProforma && !annullata && (
+                          <div>
+                            <button
+                              type="button"
+                              disabled={salvataggioInCorso}
+                              onClick={() => convertiProformaInFattura(f)}
+                              className="text-indigo-800 hover:underline font-semibold inline-flex items-center gap-1 disabled:opacity-50"
+                            >
+                              <ArrowRightLeft className="w-3.5 h-3.5" /> Converti in Fattura Definitiva
+                            </button>
+                          </div>
+                        )}
+                      </td>
+                      <td className="py-3 px-4 text-right whitespace-nowrap space-x-1 align-top">
+                        {isEmessa && !isProforma && (
                           <button
                             type="button"
                             onClick={() => esportaXmlFatturaElettronica(f)}
                             className="p-1.5 text-slate-700 hover:bg-slate-100 rounded-lg inline-flex items-center"
-                            title="Scarica XML FatturaPA"
+                            title={
+                              isNotaCredito ? 'Scarica XML Nota di Credito TD04' : 'Scarica XML FatturaPA TD01'
+                            }
                           >
                             <Download className="w-4 h-4" />
                           </button>
@@ -619,7 +1083,7 @@ export default function ModuloTesoreriaFatture({ fatture, protocolliEsistenti }:
                           type="button"
                           onClick={() => stampaFattura(f)}
                           className="p-1.5 text-slate-700 hover:bg-slate-100 rounded-lg inline-flex items-center"
-                          title="Stampa fattura"
+                          title="Stampa documento"
                         >
                           <Printer className="w-4 h-4" />
                         </button>
@@ -627,7 +1091,7 @@ export default function ModuloTesoreriaFatture({ fatture, protocolliEsistenti }:
                           type="button"
                           onClick={() => apriModificaFattura(f)}
                           className="p-1.5 text-blue-700 hover:bg-blue-50 rounded-lg inline-flex items-center"
-                          title="Modifica fattura"
+                          title="Modifica documento"
                         >
                           <Edit2 className="w-4 h-4" />
                         </button>
@@ -635,7 +1099,7 @@ export default function ModuloTesoreriaFatture({ fatture, protocolliEsistenti }:
                           type="button"
                           onClick={() => eliminaFattura(f)}
                           className="p-1.5 text-red-600 hover:bg-red-50 rounded-lg inline-flex items-center"
-                          title="Elimina fattura"
+                          title="Elimina documento"
                         >
                           <Trash2 className="w-4 h-4" />
                         </button>
@@ -649,25 +1113,41 @@ export default function ModuloTesoreriaFatture({ fatture, protocolliEsistenti }:
         </div>
       </div>
 
-      {/* MODALE NUOVA / MODIFICA FATTURA */}
+      {/* MODALE NUOVA / MODIFICA DOCUMENTO */}
       {modaleAperta && (
         <div className="fixed inset-0 bg-black/50 flex items-center justify-center p-4 z-50">
           <div className="bg-white rounded-xl max-w-2xl w-full max-h-[90vh] overflow-y-auto p-6 shadow-xl space-y-4">
             <div className="flex items-center justify-between border-b border-slate-200 pb-2">
               <h3 className="font-bold text-base text-slate-900">
                 {fatturaInModifica
-                  ? `Modifica Fattura ${fatturaInModifica.numeroFattura}`
+                  ? `Modifica ${fatturaInModifica.numeroFattura}`
                   : direzione === 'emessa_vs_terzi'
-                    ? 'Nuova Fattura Emessa vs Terzi'
-                    : 'Registra Fattura Ricevuta da Terzi'}
+                    ? 'Nuovo Documento Emesso vs Terzi'
+                    : 'Registra Documento Ricevuto da Terzi'}
               </h3>
-              <button onClick={() => setModaleAperta(false)} className="text-slate-400 hover:text-slate-700">
+              <button
+                type="button"
+                onClick={() => setModaleAperta(false)}
+                className="text-slate-400 hover:text-slate-700"
+              >
                 <X className="w-5 h-5" />
               </button>
             </div>
 
             <form onSubmit={salvaFattura} className="space-y-3 text-sm">
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div>
+                  <label className="block text-xs font-bold text-slate-600 mb-1">Tipo Documento *</label>
+                  <select
+                    value={tipoDocumento}
+                    onChange={(e) => handleCambioTipoDocumento(e.target.value as TipoDocumentoFattura)}
+                    className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white text-xs font-semibold"
+                  >
+                    <option value="fattura">Fattura Fiscale (TD01)</option>
+                    <option value="proforma">Pro-Forma / Avviso (Art. 6 DPR 633/72)</option>
+                    <option value="nota_credito">Nota di Credito (TD04)</option>
+                  </select>
+                </div>
                 <div>
                   <label className="block text-xs font-bold text-slate-600 mb-1">Emanato da *</label>
                   <select
@@ -681,45 +1161,123 @@ export default function ModuloTesoreriaFatture({ fatture, protocolliEsistenti }:
                 </div>
                 <div>
                   <label className="block text-xs font-bold text-slate-600 mb-1">Protocollo Albo *</label>
-                  <input type="text" required value={protocollo} onChange={(e) => setProtocollo(e.target.value)} className="w-full px-3 py-2 border border-slate-300 rounded-lg font-mono text-xs" />
+                  <input
+                    type="text"
+                    required
+                    value={protocollo}
+                    onChange={(e) => setProtocollo(e.target.value)}
+                    className="w-full px-3 py-2 border border-slate-300 rounded-lg font-mono text-xs"
+                  />
                 </div>
               </div>
 
+              {tipoDocumento === 'proforma' && (
+                <div className="p-2.5 rounded-lg bg-amber-50 border border-amber-200 text-xs text-amber-950">
+                  Documento non fiscale (Art. 6 DPR 633/72): non esportabile verso SdI e non entra in Modello D RUNTS. All&apos;incasso usare <strong>&quot;Converti in Fattura Definitiva&quot;</strong> entro 12 giorni (Art. 21 DPR 633/72).
+                </div>
+              )}
+
+              {tipoDocumento === 'nota_credito' && candidatiStorno.length > 0 && (
+                <div>
+                  <label className="block text-xs font-bold text-slate-600 mb-1">
+                    Fattura stornata (opzionale — riduce residuo aperto in scadenzario)
+                  </label>
+                  <select
+                    value={riferimentoFatturaStornataId}
+                    onChange={(e) => setRiferimentoFatturaStornataId(e.target.value)}
+                    className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white text-xs"
+                  >
+                    <option value="">-- Nessuna fattura collegata --</option>
+                    {candidatiStorno.map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.numeroFattura} · {c.dataEmissione} · {c.soggettoTerzo} ({formatEuro(c.totaleDocumento)})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
+
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <div>
-                  <label className="block text-xs font-bold text-slate-600 mb-1">Numero Fattura *</label>
-                  <input type="text" required value={numeroFattura} onChange={(e) => setNumeroFattura(e.target.value)} className="w-full px-3 py-2 border border-slate-300 rounded-lg font-mono text-xs" />
+                  <label className="block text-xs font-bold text-slate-600 mb-1">Numero Documento *</label>
+                  <input
+                    type="text"
+                    required
+                    value={numeroFattura}
+                    onChange={(e) => {
+                      setNumeroFattura(e.target.value);
+                      setNumeroToccatoManualmente(true);
+                    }}
+                    className="w-full px-3 py-2 border border-slate-300 rounded-lg font-mono text-xs"
+                  />
                 </div>
                 <div>
                   <label className="block text-xs font-bold text-slate-600 mb-1">Data Emissione *</label>
-                  <input type="date" required value={dataEmissione} onChange={(e) => setDataEmissione(e.target.value)} className="w-full px-3 py-2 border border-slate-300 rounded-lg" />
+                  <input
+                    type="date"
+                    required
+                    value={dataEmissione}
+                    onChange={(e) => setDataEmissione(e.target.value)}
+                    className="w-full px-3 py-2 border border-slate-300 rounded-lg"
+                  />
                 </div>
                 <div>
                   <label className="block text-xs font-bold text-slate-600 mb-1">Scadenza</label>
-                  <input type="date" value={dataScadenza} onChange={(e) => setDataScadenza(e.target.value)} className="w-full px-3 py-2 border border-slate-300 rounded-lg" />
+                  <input
+                    type="date"
+                    value={dataScadenza}
+                    onChange={(e) => setDataScadenza(e.target.value)}
+                    className="w-full px-3 py-2 border border-slate-300 rounded-lg"
+                  />
                 </div>
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-xs font-bold text-slate-600 mb-1">Soggetto Terzo (Cliente / Fornitore) *</label>
-                  <input type="text" required value={soggettoTerzo} onChange={(e) => setSoggettoTerzo(e.target.value)} className="w-full px-3 py-2 border border-slate-300 rounded-lg" />
+                  <label className="block text-xs font-bold text-slate-600 mb-1">
+                    Soggetto Terzo (Cliente / Fornitore) *
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={soggettoTerzo}
+                    onChange={(e) => setSoggettoTerzo(e.target.value)}
+                    className="w-full px-3 py-2 border border-slate-300 rounded-lg"
+                  />
                 </div>
                 <div>
                   <label className="block text-xs font-bold text-slate-600 mb-1">C.F. / P.IVA Terzo</label>
-                  <input type="text" value={cfPivaTerzo} onChange={(e) => setCfPivaTerzo(e.target.value)} className="w-full px-3 py-2 border border-slate-300 rounded-lg font-mono text-xs" />
+                  <input
+                    type="text"
+                    value={cfPivaTerzo}
+                    onChange={(e) => setCfPivaTerzo(e.target.value)}
+                    className="w-full px-3 py-2 border border-slate-300 rounded-lg font-mono text-xs"
+                  />
                 </div>
               </div>
 
-              {direzione === 'emessa_vs_terzi' && (
+              {direzione === 'emessa_vs_terzi' && tipoDocumento !== 'proforma' && (
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
-                    <label className="block text-xs font-bold text-slate-600 mb-1">Codice Destinatario SDI</label>
-                    <input type="text" maxLength={7} value={codiceDestinatarioSdi} onChange={(e) => setCodiceDestinatarioSdi(e.target.value)} className="w-full px-3 py-2 border border-slate-300 rounded-lg font-mono text-xs" />
+                    <label className="block text-xs font-bold text-slate-600 mb-1">
+                      Codice Destinatario SDI
+                    </label>
+                    <input
+                      type="text"
+                      maxLength={7}
+                      value={codiceDestinatarioSdi}
+                      onChange={(e) => setCodiceDestinatarioSdi(e.target.value)}
+                      className="w-full px-3 py-2 border border-slate-300 rounded-lg font-mono text-xs"
+                    />
                   </div>
                   <div>
                     <label className="block text-xs font-bold text-slate-600 mb-1">PEC Destinatario</label>
-                    <input type="email" value={pecTerzo} onChange={(e) => setPecTerzo(e.target.value)} className="w-full px-3 py-2 border border-slate-300 rounded-lg text-xs" />
+                    <input
+                      type="email"
+                      value={pecTerzo}
+                      onChange={(e) => setPecTerzo(e.target.value)}
+                      className="w-full px-3 py-2 border border-slate-300 rounded-lg text-xs"
+                    />
                   </div>
                 </div>
               )}
@@ -727,7 +1285,11 @@ export default function ModuloTesoreriaFatture({ fatture, protocolliEsistenti }:
               <div className="space-y-2 pt-1">
                 <div className="flex items-center justify-between">
                   <span className="text-xs font-bold uppercase text-slate-600">Righe Documento</span>
-                  <button type="button" onClick={aggiungiRiga} className="text-xs font-semibold text-blue-800 hover:underline">
+                  <button
+                    type="button"
+                    onClick={aggiungiRiga}
+                    className="text-xs font-semibold text-blue-800 hover:underline"
+                  >
                     + Aggiungi riga
                   </button>
                 </div>
@@ -782,23 +1344,33 @@ export default function ModuloTesoreriaFatture({ fatture, protocolliEsistenti }:
                 ))}
               </div>
 
-              <div className="p-3 rounded-lg bg-slate-50 border border-slate-200 flex flex-wrap justify-between text-xs font-mono">
-                <span>Imponibile: <strong>{formatEuro(anteprimaTotali.imponibile)}</strong></span>
-                <span>IVA: <strong>{formatEuro(anteprimaTotali.ivaTotale)}</strong></span>
-                <span>Totale: <strong>{formatEuro(anteprimaTotali.totaleDocumento)}</strong></span>
+              <div className="p-3 rounded-lg bg-slate-50 border border-slate-200 flex flex-wrap justify-between text-xs font-mono tabular-nums">
+                <span>
+                  Imponibile: <strong>{formatEuro(anteprimaTotali.imponibile)}</strong>
+                </span>
+                <span>
+                  IVA: <strong>{formatEuro(anteprimaTotali.ivaTotale)}</strong>
+                </span>
+                <span>
+                  Totale: <strong>{formatEuro(anteprimaTotali.totaleDocumento)}</strong>
+                </span>
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-xs font-bold text-slate-600 mb-1">Stato Pagamento</label>
+                  <label className="block text-xs font-bold text-slate-600 mb-1">Stato Documento</label>
                   <select
                     value={statoPagamento}
-                    onChange={(e) => setStatoPagamento(e.target.value as FatturaTesoriere['statoPagamento'])}
+                    onChange={(e) =>
+                      setStatoPagamento(e.target.value as FatturaTesoriere['statoPagamento'])
+                    }
                     className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white text-xs"
                   >
                     <option value="da_pagare">Da pagare / incassare</option>
+                    <option value="parzialmente_saldata">Parzialmente saldata (Acconti)</option>
                     <option value="incassata">Incassata</option>
                     <option value="pagata">Pagata</option>
+                    <option value="annullata">Annullata / Stornata</option>
                   </select>
                 </div>
                 <div>
@@ -813,11 +1385,186 @@ export default function ModuloTesoreriaFatture({ fatture, protocolliEsistenti }:
               </div>
 
               <div className="flex justify-end gap-2 pt-2">
-                <button type="button" onClick={() => setModaleAperta(false)} className="px-4 py-2 border border-slate-300 rounded-lg text-slate-700">
+                <button
+                  type="button"
+                  disabled={salvataggioInCorso}
+                  onClick={() => setModaleAperta(false)}
+                  className="px-4 py-2 border border-slate-300 rounded-lg text-slate-700 disabled:opacity-50"
+                >
                   Annulla
                 </button>
-                <button type="submit" style={{ backgroundColor: BRAND.colorePrimarioHex }} className="px-5 py-2 text-white rounded-lg font-semibold">
-                  {fatturaInModifica ? 'Salva Modifiche' : 'Salva Fattura'}
+                <button
+                  type="submit"
+                  disabled={salvataggioInCorso}
+                  style={{ backgroundColor: BRAND.colorePrimarioHex }}
+                  className="px-5 py-2 text-white rounded-lg font-semibold disabled:opacity-50"
+                >
+                  {salvataggioInCorso
+                    ? 'Salvataggio...'
+                    : fatturaInModifica
+                      ? 'Salva Modifiche'
+                      : 'Salva Documento'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* MODALE REGISTRAZIONE INCASSO / PAGAMENTO IN PRIMA NOTA */}
+      {fatturaMovimento && (
+        <div className="fixed inset-0 bg-black/50 flex items-center justify-center p-4 z-50">
+          <div className="bg-white rounded-xl max-w-lg w-full max-h-[90vh] overflow-y-auto p-6 shadow-xl space-y-4">
+            <div className="flex items-center justify-between border-b border-slate-200 pb-2">
+              <h3 className="font-bold text-base text-slate-900">
+                {fatturaMovimento.fattura.direzione === 'emessa_vs_terzi'
+                  ? 'Registra Incasso in Prima Nota'
+                  : 'Registra Pagamento in Prima Nota'}
+              </h3>
+              <button
+                type="button"
+                onClick={() => setFatturaMovimento(null)}
+                className="text-slate-400 hover:text-slate-700"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="p-3 rounded-lg bg-slate-50 border border-slate-200 text-xs space-y-1">
+              <div className="font-bold text-slate-900">
+                {fatturaMovimento.fattura.numeroFattura} — {fatturaMovimento.fattura.soggettoTerzo}
+              </div>
+              <div className="text-slate-600 tabular-nums">
+                Emessa: <strong>{fatturaMovimento.fattura.dataEmissione}</strong> · Totale:{' '}
+                <strong>{formatEuro(fatturaMovimento.fattura.totaleDocumento)}</strong> · Residuo aperto:{' '}
+                <strong className="text-amber-800">{formatEuro(fatturaMovimento.stato.residuoAperto)}</strong>
+              </div>
+              {fatturaMovimento.stato.movimentiCollegati.length > 0 && (
+                <div className="pt-1 border-t border-slate-200 text-[11px] text-slate-600">
+                  Acconti/movimenti già presenti:{' '}
+                  {fatturaMovimento.stato.movimentiCollegati
+                    .map((m) => `${m.data} (${formatEuro(m.importo)})`)
+                    .join(', ')}
+                </div>
+              )}
+            </div>
+
+            {dataMovimento &&
+              fatturaMovimento.fattura.dataEmissione &&
+              dataMovimento.slice(0, 4) !== fatturaMovimento.fattura.dataEmissione.slice(0, 4) && (
+                <div className="p-3 rounded-lg bg-blue-50 border border-blue-200 text-xs text-blue-950">
+                  <strong>Competenza di cassa RUNTS (cavallo d&apos;anno):</strong> fattura datata{' '}
+                  {fatturaMovimento.fattura.dataEmissione.slice(0, 4)}, movimento registrato nel{' '}
+                  <strong>{dataMovimento.slice(0, 4)}</strong>. Modello D {fatturaMovimento.fattura.dataEmissione.slice(0, 4)} la manterrà nei Crediti/Debiti al 31/12 senza alterare entrate/uscite dell&apos;anno precedente.
+                </div>
+              )}
+
+            <form onSubmit={confermaMovimentoPrimaNota} className="space-y-3 text-sm">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-bold text-slate-600 mb-1">
+                    Data Effettiva Incasso / Pagamento *
+                  </label>
+                  <input
+                    type="date"
+                    required
+                    value={dataMovimento}
+                    onChange={(e) => setDataMovimento(e.target.value)}
+                    className="w-full px-3 py-2 border border-slate-300 rounded-lg"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-slate-600 mb-1">
+                    Canale Finanziario *
+                  </label>
+                  <select
+                    value={canaleMovimento}
+                    onChange={(e) => setCanaleMovimento(e.target.value as 'banca' | 'cassa')}
+                    className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white"
+                  >
+                    <option value="banca">Banca / Bonifico / POS</option>
+                    <option value="cassa">Cassa Contanti</option>
+                  </select>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-bold text-slate-600 mb-1">
+                    Importo Regolato (€) — max/acconto *
+                  </label>
+                  <input
+                    type="number"
+                    step="0.01"
+                    min="0.01"
+                    required
+                    value={importoMovimento}
+                    onChange={(e) => setImportoMovimento(e.target.value)}
+                    className="w-full px-3 py-2 border border-slate-300 rounded-lg font-mono"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-slate-600 mb-1">
+                    Interessi Mora Art. 15 DPR 633/72 (€)
+                  </label>
+                  <input
+                    type="number"
+                    step="0.01"
+                    min="0"
+                    placeholder="0.00 (opzionale)"
+                    value={interessiMoraEur}
+                    onChange={(e) => setInteressiMoraEur(e.target.value)}
+                    className="w-full px-3 py-2 border border-slate-300 rounded-lg font-mono"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-slate-600 mb-1">
+                  Voce Rendiconto Modello D RUNTS *
+                </label>
+                <select
+                  value={categoriaRuntsMovimento}
+                  onChange={(e) => setCategoriaRuntsMovimento(e.target.value)}
+                  className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white text-xs"
+                >
+                  {vociMovimentoDisponibili.map((v) => (
+                    <option key={v.codice} value={v.codice}>
+                      {v.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-slate-600 mb-1">
+                  Note bancarie / CRO / Riferimento (opzionale)
+                </label>
+                <input
+                  type="text"
+                  value={descrizioneExtraMov}
+                  onChange={(e) => setDescrizioneExtraMov(e.target.value)}
+                  placeholder="es. Bonifico CRO 12345 / Saldo rata 1"
+                  className="w-full px-3 py-2 border border-slate-300 rounded-lg text-xs"
+                />
+              </div>
+
+              <div className="flex justify-end gap-2 pt-2 border-t border-slate-200">
+                <button
+                  type="button"
+                  disabled={salvataggioInCorso}
+                  onClick={() => setFatturaMovimento(null)}
+                  className="px-4 py-2 border border-slate-300 rounded-lg text-slate-700 disabled:opacity-50"
+                >
+                  Annulla
+                </button>
+                <button
+                  type="submit"
+                  disabled={salvataggioInCorso}
+                  style={{ backgroundColor: BRAND.colorePrimarioHex }}
+                  className="px-5 py-2 text-white rounded-lg font-semibold disabled:opacity-50"
+                >
+                  {salvataggioInCorso ? 'Registrazione...' : 'Registra in Prima Nota'}
                 </button>
               </div>
             </form>

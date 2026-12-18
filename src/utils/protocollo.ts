@@ -19,6 +19,7 @@ import {
 import {
   ETICHETTE_TIPOLOGIA_RISERVA,
   getCanaleDestinazioneGiroconto,
+  getTipoDocumentoFattura,
 } from './contabilita';
 
 export const ACRONIMI_PROTOCOLLO: { id: AcronimoProtocollo; label: string; descrizione: string }[] = [
@@ -370,13 +371,26 @@ export function costruisciAlboProtocollo(params: {
     const parsed = parseProtocollo(fat.protocollo);
     const acr = fat.organoEmittente || parsed.acronimo || 'TE';
     const isEmessa = fat.direzione === 'emessa_vs_terzi';
+    const tipoDoc = getTipoDocumentoFattura(fat);
+    const etichettaDoc =
+      tipoDoc === 'proforma'
+        ? isEmessa
+          ? `Pro-Forma Emessa ${fat.numeroFattura} (Non fiscale)`
+          : `Pro-Forma Ricevuta ${fat.numeroFattura} (Non fiscale)`
+        : tipoDoc === 'nota_credito'
+          ? isEmessa
+            ? `Nota Credito TD04 Emessa ${fat.numeroFattura}`
+            : `Nota Credito TD04 Ricevuta ${fat.numeroFattura}`
+          : isEmessa
+            ? `Fattura Emessa ${fat.numeroFattura}`
+            : `Fattura Ricevuta ${fat.numeroFattura}`;
     voci.push({
       id: `fattura-${fat.id}`,
       protocollo: fat.protocollo,
       data: fat.dataEmissione,
       area: acr === 'PR' ? 'Presidenza' : 'Tesoreria',
       acronimo: acr,
-      tipologia: isEmessa ? `Fattura Emessa ${fat.numeroFattura}` : `Fattura Ricevuta ${fat.numeroFattura}`,
+      tipologia: etichettaDoc,
       oggetto: `${fat.soggettoTerzo} — ${formatEuro(fat.totaleDocumento)}`,
       soggettoRiferimento: `${fat.statoPagamento.replace('_', ' ').toUpperCase()}${fat.cfPivaTerzo ? ` · ${fat.cfPivaTerzo}` : ''}`,
       direzione: isEmessa ? 'uscita' : 'entrata',

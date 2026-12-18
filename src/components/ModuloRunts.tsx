@@ -1,5 +1,6 @@
 import { useState, useMemo } from 'react';
 import {
+  type FatturaTesoriere,
   type MovimentoPrimaNota,
   type RiservaAccantonamento,
   type Socio,
@@ -10,16 +11,18 @@ import { BRAND } from '../branding';
 import {
   ETICHETTE_TIPOLOGIA_RISERVA,
   calcolaBilancioRunts,
+  calcolaCreditiDebitiApertiAl31Dic,
 } from '../utils/contabilita';
-import { Printer, FileCheck2, Receipt, ArrowLeftRight, Vault } from 'lucide-react';
+import { Printer, FileCheck2, Receipt, ArrowLeftRight, Vault, CalendarClock } from 'lucide-react';
 
 interface Props {
   movimenti: MovimentoPrimaNota[];
   accantonamenti?: RiservaAccantonamento[];
+  fatture?: FatturaTesoriere[];
   soci: Socio[];
 }
 
-export default function ModuloRunts({ movimenti, accantonamenti = [], soci }: Props) {
+export default function ModuloRunts({ movimenti, accantonamenti = [], fatture = [], soci }: Props) {
   const annoCorrente = String(new Date().getFullYear());
   const [annoBilancio, setAnnoBilancio] = useState(annoCorrente);
   const [nomeAssociazione, setNomeAssociazione] = useState(BRAND.nomeEnte);
@@ -33,13 +36,22 @@ export default function ModuloRunts({ movimenti, accantonamenti = [], soci }: Pr
     for (const a of accantonamenti) {
       if (a.dataCostituzione && a.dataCostituzione.length >= 4) s.add(a.dataCostituzione.slice(0, 4));
     }
+    for (const f of fatture) {
+      if (f.dataEmissione && f.dataEmissione.length >= 4) s.add(f.dataEmissione.slice(0, 4));
+    }
     return Array.from(s).sort((a, b) => b.localeCompare(a));
-  }, [movimenti, accantonamenti, annoCorrente]);
+  }, [movimenti, accantonamenti, fatture, annoCorrente]);
 
   // Aggregazione deterministica Modello D RUNTS (esclude giroconti interni e non altera totali con accantonamenti)
   const bilancioRunts = useMemo(
     () => calcolaBilancioRunts(movimenti, accantonamenti, annoBilancio),
     [movimenti, accantonamenti, annoBilancio]
+  );
+
+  // Riconciliazione informativa crediti/debiti aperti al 31/12 (principio di cassa: zero impatto su Modello D)
+  const creditiDebiti31Dic = useMemo(
+    () => calcolaCreditiDebitiApertiAl31Dic(fatture, movimenti, annoBilancio),
+    [fatture, movimenti, annoBilancio]
   );
 
   const formatEuro = (n: number) =>
@@ -329,6 +341,105 @@ export default function ModuloRunts({ movimenti, accantonamenti = [], soci }: Pr
               </table>
             </div>
           )}
+        </div>
+
+        {/* PROSPETTO INFORMATIVO CREDITI & DEBITI APERTI AL 31/12 (RICONCILIAZIONE CASSA/COMPETENZA) */}
+        <div className="border border-blue-200 rounded-xl overflow-hidden">
+          <div className="px-4 py-2.5 bg-blue-50/80 border-b border-blue-200 flex flex-col sm:flex-row sm:items-center justify-between gap-1">
+            <h4 className="text-xs font-bold uppercase text-blue-950 flex items-center gap-1.5">
+              <CalendarClock className="w-4 h-4 text-blue-800" />
+              Prospetto Informativo Crediti &amp; Debiti Aperti al 31/12/{annoBilancio}
+            </h4>
+            <span className="text-[11px] text-blue-900">
+              Riconciliazione a cavallo d&apos;anno (D.M. 05/03/2020) — fuori totali per cassa Modello D
+            </span>
+          </div>
+
+          <div className="p-4 bg-white space-y-3">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-xs">
+              <div className="p-2.5 rounded-lg border border-emerald-200 bg-emerald-50/40">
+                <div className="text-[11px] text-emerald-900 font-semibold">Crediti vs Terzi al 31/12/{annoBilancio}</div>
+                <div className="font-mono font-bold text-sm text-emerald-900 mt-0.5">
+                  {formatEuro(creditiDebiti31Dic.totaleCreditiAperti)}
+                </div>
+                <div className="text-[10px] text-emerald-800">
+                  {creditiDebiti31Dic.creditiAperti.length} fatture emesse da incassare
+                </div>
+              </div>
+              <div className="p-2.5 rounded-lg border border-red-200 bg-red-50/40">
+                <div className="text-[11px] text-red-900 font-semibold">Debiti vs Fornitori al 31/12/{annoBilancio}</div>
+                <div className="font-mono font-bold text-sm text-red-900 mt-0.5">
+                  {formatEuro(creditiDebiti31Dic.totaleDebitiAperti)}
+                </div>
+                <div className="text-[10px] text-red-800">
+                  {creditiDebiti31Dic.debitiAperti.length} fatture ricevute da pagare
+                </div>
+              </div>
+              <div className="p-2.5 rounded-lg border border-slate-200 bg-slate-50">
+                <div className="text-[11px] text-slate-700 font-semibold">Avvisi Pro-Forma Aperti (Non fiscali)</div>
+                <div className="font-mono font-bold text-sm text-slate-900 mt-0.5">
+                  {creditiDebiti31Dic.proformaAperteCount}
+                </div>
+                <div className="text-[10px] text-slate-500">
+                  Esclusi dai crediti/debiti contabili
+                </div>
+              </div>
+            </div>
+
+            {creditiDebiti31Dic.creditiAperti.length === 0 && creditiDebiti31Dic.debitiAperti.length === 0 ? (
+              <div className="text-xs text-slate-500">
+                Nessuna fattura fiscale emessa/ricevuta entro il 31/12/{annoBilancio} risultava aperta a fine esercizio.
+              </div>
+            ) : (
+              <div className="overflow-x-auto border border-slate-200 rounded-lg">
+                <table className="w-full text-left border-collapse text-xs">
+                  <thead>
+                    <tr className="bg-slate-50 border-b border-slate-200 text-slate-600 uppercase text-[11px]">
+                      <th className="py-2 px-3 font-bold">Natura &amp; Documento</th>
+                      <th className="py-2 px-3 font-bold">Controparte</th>
+                      <th className="py-2 px-3 font-bold">Emissione / Scad.</th>
+                      <th className="py-2 px-3 font-bold text-right">Totale</th>
+                      <th className="py-2 px-3 font-bold text-right">Regolato al 31/12</th>
+                      <th className="py-2 px-3 font-bold text-right">Residuo Aperto</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {[
+                      ...creditiDebiti31Dic.creditiAperti.map((item) => ({ ...item, natura: 'Credito (Emessa)' })),
+                      ...creditiDebiti31Dic.debitiAperti.map((item) => ({ ...item, natura: 'Debito (Ricevuta)' })),
+                    ].map(({ fattura: f, stato, natura }) => (
+                      <tr key={f.id}>
+                        <td className="py-2 px-3">
+                          <span
+                            className={`inline-block text-[10px] font-bold uppercase px-1.5 py-0.5 rounded mr-1.5 ${
+                              f.direzione === 'emessa_vs_terzi'
+                                ? 'bg-emerald-50 text-emerald-800 border border-emerald-200'
+                                : 'bg-red-50 text-red-800 border border-red-200'
+                            }`}
+                          >
+                            {natura}
+                          </span>
+                          <span className="font-mono font-semibold text-slate-800">{f.numeroFattura}</span>
+                        </td>
+                        <td className="py-2 px-3 text-slate-700 font-medium">{f.soggettoTerzo}</td>
+                        <td className="py-2 px-3 text-slate-600 font-mono">
+                          {f.dataEmissione}
+                          {f.dataScadenza ? ` · sc. ${f.dataScadenza}` : ''}
+                        </td>
+                        <td className="py-2 px-3 text-right font-mono">{formatEuro(f.totaleDocumento)}</td>
+                        <td className="py-2 px-3 text-right font-mono text-slate-600">
+                          {formatEuro(stato.totaleRegolato + stato.totaleStornato)}
+                        </td>
+                        <td className="py-2 px-3 text-right font-mono font-bold text-blue-950">
+                          {formatEuro(stato.residuoAperto)}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
         </div>
       </div>
 
