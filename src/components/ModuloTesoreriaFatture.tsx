@@ -13,12 +13,14 @@ import {
   getTipoDocumentoFattura,
   type StatoFatturaCalcolato,
 } from '../utils/contabilita';
+import { ETICHETTE_CATEGORIA_RAPPORTO } from '../utils/rapporti';
 import {
   VOCI_RUNTS_ENTRATE,
   VOCI_RUNTS_USCITE,
   type FatturaTesoriere,
   type MovimentoPrimaNota,
   type OrganoEmittenteProtocollo,
+  type RapportoIstituzionale,
   type RigaFattura,
   type TipoDocumentoFattura,
 } from '../types';
@@ -38,10 +40,13 @@ import {
   ArrowRightLeft,
   CalendarClock,
 } from 'lucide-react';
+import { BarraDistribuzione, PALETTE_RIPOSANTE } from './ui/GraficiAssociativi';
+import { GuidaModulo } from './ui/GuidaModulo';
 
 interface Props {
   fatture: FatturaTesoriere[];
   movimenti?: MovimentoPrimaNota[];
+  rapporti?: RapportoIstituzionale[];
   protocolliEsistenti: string[];
 }
 
@@ -98,6 +103,7 @@ function suggerisciNumeroDocumento(
 export default function ModuloTesoreriaFatture({
   fatture,
   movimenti = [],
+  rapporti = [],
   protocolliEsistenti,
 }: Props) {
   const { conferma, notifica } = useDialog();
@@ -128,6 +134,7 @@ export default function ModuloTesoreriaFatture({
   const [codiceDestinatarioSdi, setCodiceDestinatarioSdi] = useState('0000000');
   const [pecTerzo, setPecTerzo] = useState('');
   const [statoPagamento, setStatoPagamento] = useState<FatturaTesoriere['statoPagamento']>('da_pagare');
+  const [rapportoId, setRapportoId] = useState('');
   const [righe, setRighe] = useState<RigaFattura[]>([
     { descrizione: '', quantita: 1, prezzoUnitario: 0, aliquotaIvaPct: 0 },
   ]);
@@ -275,6 +282,7 @@ export default function ModuloTesoreriaFatture({
     setCodiceDestinatarioSdi('0000000');
     setPecTerzo('');
     setStatoPagamento('da_pagare');
+    setRapportoId('');
     setRighe([{ descrizione: '', quantita: 1, prezzoUnitario: 0, aliquotaIvaPct: 0 }]);
     setNote('');
     setModaleAperta(true);
@@ -314,6 +322,7 @@ export default function ModuloTesoreriaFatture({
     setCodiceDestinatarioSdi(f.codiceDestinatarioSdi || '0000000');
     setPecTerzo(f.pecTerzo || '');
     setStatoPagamento(f.statoPagamento);
+    setRapportoId(f.rapportoId || '');
     setRighe(
       f.righe?.length
         ? f.righe.map((r) => ({ ...r }))
@@ -379,6 +388,7 @@ export default function ModuloTesoreriaFatture({
       ivaTotale: tot.ivaTotale,
       totaleDocumento: tot.totaleDocumento,
       statoPagamento: tipoDocumento === 'proforma' && statoPagamento !== 'annullata' ? 'da_pagare' : statoPagamento,
+      rapportoId: rapportoId || null,
       note: note.trim() || null,
     };
 
@@ -453,6 +463,7 @@ export default function ModuloTesoreriaFatture({
         totaleDocumento: pf.totaleDocumento || 0,
         statoPagamento: 'da_pagare',
         registrataInPrimaNota: false,
+        rapportoId: pf.rapportoId || null,
         note: [pf.note, `Generata da Pro-Forma ${pf.numeroFattura} del ${pf.dataEmissione}`]
           .filter(Boolean)
           .join(' · '),
@@ -543,6 +554,7 @@ export default function ModuloTesoreriaFatture({
         numeroRicevuta: fattura.numeroFattura,
         allegati: [],
         fatturaId: fattura.id,
+        rapportoId: fattura.rapportoId || null,
       });
 
       if (moraNum > 0) {
@@ -559,6 +571,7 @@ export default function ModuloTesoreriaFatture({
           numeroRicevuta: fattura.numeroFattura,
           allegati: [],
           fatturaId: fattura.id,
+          rapportoId: fattura.rapportoId || null,
         });
       }
 
@@ -795,37 +808,93 @@ export default function ModuloTesoreriaFatture({
   }, [fatturaMovimento]);
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-5">
       {/* KPI TESORERIA */}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-        <div className="bg-white p-4 rounded-xl border border-slate-200">
-          <div className="text-xs font-bold uppercase text-slate-500">Fatturato Emesso vs Terzi</div>
-          <div className="text-2xl font-bold text-emerald-700 mt-1 tabular-nums">
+        <div className="bg-white p-4 rounded-xl border border-[#DDE3ED]">
+          <div className="text-xs font-semibold text-[#526075]">Fatturato Emesso vs Terzi</div>
+          <div className="text-2xl font-bold text-[#1B7A54] mt-1 font-mono tabular-nums">
             {formatEuro(riepilogoKpi.totaleEmesso)}
           </div>
-          <div className="text-xs text-slate-500 mt-1 tabular-nums">
-            Crediti da incassare: <strong className="text-slate-800">{formatEuro(riepilogoKpi.creditiAperti)}</strong>
+          <div className="text-xs text-[#526075] mt-1 tabular-nums">
+            Crediti da incassare: <strong className="text-slate-900">{formatEuro(riepilogoKpi.creditiAperti)}</strong>
           </div>
         </div>
-        <div className="bg-white p-4 rounded-xl border border-slate-200">
-          <div className="text-xs font-bold uppercase text-slate-500">Fatture Ricevute da Terzi</div>
-          <div className="text-2xl font-bold text-rose-700 mt-1 tabular-nums">
+        <div className="bg-white p-4 rounded-xl border border-[#DDE3ED]">
+          <div className="text-xs font-semibold text-[#526075]">Fatture Ricevute da Terzi</div>
+          <div className="text-2xl font-bold text-[#A62639] mt-1 font-mono tabular-nums">
             {formatEuro(riepilogoKpi.totaleRicevuto)}
           </div>
-          <div className="text-xs text-slate-500 mt-1 tabular-nums">
-            Debiti da pagare: <strong className="text-slate-800">{formatEuro(riepilogoKpi.debitiAperti)}</strong>
+          <div className="text-xs text-[#526075] mt-1 tabular-nums">
+            Debiti da pagare: <strong className="text-slate-900">{formatEuro(riepilogoKpi.debitiAperti)}</strong>
           </div>
         </div>
-        <div className="bg-white p-4 rounded-xl border border-slate-200">
-          <div className="text-xs font-bold uppercase text-slate-500">Scadenzario &amp; Pro-Forma</div>
-          <div className="text-2xl font-bold text-slate-900 mt-1 tabular-nums">
+        <div className="bg-white p-4 rounded-xl border border-[#DDE3ED]">
+          <div className="text-xs font-semibold text-[#526075]">Scadenzario &amp; Pro-Forma</div>
+          <div className="text-2xl font-bold text-slate-900 mt-1 font-mono tabular-nums">
             {riepilogoKpi.scaduteCount} scadute · {riepilogoKpi.proformaAperteCount} pro-forma
           </div>
-          <div className="text-xs text-slate-500 mt-1 tabular-nums">
+          <div className="text-xs text-[#526075] mt-1 tabular-nums">
             {fatture.length} documenti totali · Principio di Cassa RUNTS
           </div>
         </div>
       </div>
+
+      <BarraDistribuzione
+        titolo="Posizione Partite Aperte & Riscossioni"
+        sottotitolo="Solo le fatture fiscali aperte generano crediti/debiti al 31/12; le Pro-Forma non hanno rilievo fiscale"
+        valoreTotaleLabel={`Saldo netto partite: ${formatEuro(riepilogoKpi.creditiAperti - riepilogoKpi.debitiAperti)}`}
+        segmenti={[
+          {
+            id: 'crediti-aperti',
+            label: 'Crediti aperti da incassare',
+            value: riepilogoKpi.creditiAperti,
+            color: PALETTE_RIPOSANTE.verde,
+            formattedValue: formatEuro(riepilogoKpi.creditiAperti),
+            onClick: () => setFiltroStato('aperte'),
+          },
+          {
+            id: 'debiti-aperti',
+            label: 'Debiti aperti da pagare',
+            value: riepilogoKpi.debitiAperti,
+            color: PALETTE_RIPOSANTE.cremisi,
+            formattedValue: formatEuro(riepilogoKpi.debitiAperti),
+            onClick: () => setFiltroStato('aperte'),
+          },
+          {
+            id: 'incassato-emesso',
+            label: 'Emesso già incassato',
+            value: Math.max(0, riepilogoKpi.totaleEmesso - riepilogoKpi.creditiAperti),
+            color: PALETTE_RIPOSANTE.blu,
+            formattedValue: formatEuro(
+              Math.max(0, riepilogoKpi.totaleEmesso - riepilogoKpi.creditiAperti)
+            ),
+            onClick: () => setFiltroStato('saldate'),
+          },
+        ]}
+      />
+
+      <GuidaModulo
+        titolo="Guida rapida Fatture, Pro-Forma, Note di Credito e Cavallo d'Anno"
+        sintesi="Come gestire pagamenti in ritardo o tra dicembre e gennaio in piena compliance RUNTS"
+        punti={[
+          {
+            titolo: 'Pro-Forma (Art. 6 DPR 633/72)',
+            dettaglio:
+              'Emetti una Pro-Forma prima di incassare per evitare di inviare allo SdI documenti non ancora pagati. Dopo il bonifico convertila con un clic in Fattura TD01.',
+          },
+          {
+            titolo: 'Incassi Tardivi & Acconti',
+            dettaglio:
+              'Usa il bottone "Registra Incasso/Pagamento" indicando la data reale dell’operazione bancaria: ogni acconto si somma senza duplicare protocolli.',
+          },
+          {
+            titolo: 'Passaggio tra Anno e Successivo',
+            dettaglio:
+              'Una fattura emessa a dicembre e pagata a gennaio entra nel Modello D RUNTS dell’anno di incasso reale e resta visibile nei Crediti/Debiti al 31/12.',
+          },
+        ]}
+      />
 
       {/* BARRA AZIONI E FILTRI */}
       <div className="bg-white p-4 rounded-xl border border-slate-200 space-y-3">
@@ -1383,6 +1452,30 @@ export default function ModuloTesoreriaFatture({
                   />
                 </div>
               </div>
+
+              {rapporti.length > 0 && (
+                <div>
+                  <label className="block text-xs font-bold text-slate-600 mb-1">
+                    Collega Rapporto Istituzionale / Polizza / Progetto PA / Fornitore (Opzionale)
+                  </label>
+                  <select
+                    value={rapportoId}
+                    onChange={(e) => setRapportoId(e.target.value)}
+                    className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white text-xs"
+                  >
+                    <option value="">-- Nessun rapporto/contratto collegato --</option>
+                    {rapporti
+                      .filter((r) => r.stato !== 'chiuso' || r.id === rapportoId)
+                      .sort((a, b) => a.denominazioneControparte.localeCompare(b.denominazioneControparte))
+                      .map((r) => (
+                        <option key={r.id} value={r.id}>
+                          {r.denominazioneControparte} — {r.oggetto} ({ETICHETTE_CATEGORIA_RAPPORTO[r.categoria]}
+                          {r.cupCodice ? ` · CUP ${r.cupCodice}` : ''})
+                        </option>
+                      ))}
+                  </select>
+                </div>
+              )}
 
               <div className="flex justify-end gap-2 pt-2">
                 <button

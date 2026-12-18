@@ -15,7 +15,7 @@ export const BRAND: BrandConfig = {
   codiceFiscaleEnte: '',
   sottotitolo: 'Soci · Prima Nota · Eventi · RUNTS',
   logoUrl: '/logo.png',
-  colorePrimarioHex: '#012169',
-  coloreSecondarioHex: '#ffdc00',
-  coloreAccentoHex: '#c8102e',
+  colorePrimarioHex: '#1E3A6D',
+  coloreSecondarioHex: '#C69214',
+  coloreAccentoHex: '#A62639',
 };

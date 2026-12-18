@@ -10,6 +10,7 @@ import {
   type EventoAssocia,
   type FatturaTesoriere,
   type MovimentoPrimaNota,
+  type RapportoIstituzionale,
   type RichiestaRimborsoSpese,
   type RiservaAccantonamento,
   type Socio,
@@ -38,6 +39,7 @@ export interface DatiBackupIntegraleInput {
   accantonamentiRiserve: RiservaAccantonamento[];
   rimborsiSpese: RichiestaRimborsoSpese[];
   fatture: FatturaTesoriere[];
+  rapportiIstituzionali?: RapportoIstituzionale[];
   eventi: EventoAssocia[];
   turni: TurnoEvento[];
   documentiStatutari: DocumentoStatutario[];
@@ -57,6 +59,7 @@ export function estraiAllegatoDocIdsAttesi(params: {
   primanota: MovimentoPrimaNota[];
   rimborsiSpese: RichiestaRimborsoSpese[];
   documentiStatutari: DocumentoStatutario[];
+  rapportiIstituzionali?: RapportoIstituzionale[];
 }): string[] {
   const ids = new Set<string>();
   for (const m of params.primanota) {
@@ -71,6 +74,11 @@ export function estraiAllegatoDocIdsAttesi(params: {
   }
   for (const d of params.documentiStatutari) {
     for (const a of d.allegati || []) {
+      if (a.allegatoDocId) ids.add(a.allegatoDocId);
+    }
+  }
+  for (const rap of params.rapportiIstituzionali || []) {
+    for (const a of rap.allegati || []) {
       if (a.allegatoDocId) ids.add(a.allegatoDocId);
     }
   }
@@ -121,10 +129,11 @@ export async function caricaAllegatiPerBackup(
 export function costruisciPayloadBackupIntegrale(input: DatiBackupIntegraleInput) {
   const dataEsportazione = input.dataEsportazione || new Date().toISOString();
   const allegatiNonTrovati = input.allegatiNonTrovati || [];
+  const rapportiIstituzionali = input.rapportiIstituzionali || [];
 
   return {
     dataEsportazione,
-    versione: '2.5',
+    versione: '2.6',
     ente: BRAND.nomeEnte,
     riepilogoConteggi: {
       soci: input.soci.length,
@@ -132,6 +141,7 @@ export function costruisciPayloadBackupIntegrale(input: DatiBackupIntegraleInput
       accantonamentiRiserve: input.accantonamentiRiserve.length,
       rimborsiSpese: input.rimborsiSpese.length,
       fatture: input.fatture.length,
+      rapportiIstituzionali: rapportiIstituzionali.length,
       eventi: input.eventi.length,
       turni: input.turni.length,
       documentiStatutari: input.documentiStatutari.length,
@@ -151,6 +161,7 @@ export function costruisciPayloadBackupIntegrale(input: DatiBackupIntegraleInput
     accantonamentiRiserve: input.accantonamentiRiserve,
     rimborsiSpese: input.rimborsiSpese,
     fatture: input.fatture,
+    rapportiIstituzionali,
     eventi: input.eventi,
     turni: input.turni,
     documentiStatutari: input.documentiStatutari,

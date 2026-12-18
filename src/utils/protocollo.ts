@@ -15,12 +15,14 @@ import {
   type RiservaAccantonamento,
   type CategoriaDocumentoStatutario,
   type DocumentoStatutario,
+  type RapportoIstituzionale,
 } from '../types';
 import {
   ETICHETTE_TIPOLOGIA_RISERVA,
   getCanaleDestinazioneGiroconto,
   getTipoDocumentoFattura,
 } from './contabilita';
+import { ETICHETTE_CATEGORIA_RAPPORTO } from './rapporti';
 
 export const ACRONIMI_PROTOCOLLO: { id: AcronimoProtocollo; label: string; descrizione: string }[] = [
   { id: 'AS', label: 'AS — Assemblea Soci', descrizione: 'Convocazioni, verbali e delibere Assemblea' },
@@ -206,6 +208,7 @@ export function costruisciAlboProtocollo(params: {
   movimenti?: MovimentoPrimaNota[];
   accantonamenti?: RiservaAccantonamento[];
   documentiStatutari?: DocumentoStatutario[];
+  rapporti?: RapportoIstituzionale[];
 }): VoceAlboProtocollo[] {
   const voci: VoceAlboProtocollo[] = [];
 
@@ -440,6 +443,32 @@ export function costruisciAlboProtocollo(params: {
       direzione: 'interno',
       sourceCollection: 'accantonamenti_riserve',
       sourceId: acc.id,
+    });
+  }
+
+  for (const rap of params.rapporti || []) {
+    if (!rap.protocollo) continue;
+    const parsed = parseProtocollo(rap.protocollo);
+    const acr = rap.organoEmittente || parsed.acronimo || 'PR';
+    const refExtra = [
+      rap.denominazioneControparte,
+      rap.iban ? `IBAN ${rap.iban}` : '',
+      rap.numeroPolizza ? `Polizza ${rap.numeroPolizza}` : '',
+      rap.cupCodice ? `CUP ${rap.cupCodice}` : '',
+    ]
+      .filter(Boolean)
+      .join(' · ');
+    voci.push({
+      id: `rapporto-${rap.id}`,
+      protocollo: rap.protocollo,
+      data: rap.dataInizio || rap.dataScadenza || new Date().toISOString().split('T')[0],
+      area: acr === 'PR' ? 'Presidenza' : 'Rapporti & Contratti',
+      acronimo: acr,
+      tipologia: `${ETICHETTE_CATEGORIA_RAPPORTO[rap.categoria] || rap.categoria} · ${rap.sottotipo}`,
+      oggetto: rap.oggetto,
+      soggettoRiferimento: refExtra || undefined,
+      sourceCollection: 'rapporti_istituzionali',
+      sourceId: rap.id,
     });
   }
 

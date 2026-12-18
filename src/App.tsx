@@ -4,12 +4,27 @@ import { collection, onSnapshot } from 'firebase/firestore';
 import { auth, db } from './firebase';
 import { BRAND } from './branding';
 import { costruisciAlboProtocollo, formatEuro } from './utils/protocollo';
-import { calcolaSaldiLiquidita } from './utils/contabilita';
+import {
+  calcolaBilancioRunts,
+  calcolaSaldiLiquidita,
+  calcolaStatoFattura,
+} from './utils/contabilita';
+import {
+  SOGLIA_TRASPARENZA_L124,
+  calcolaStatoRapporti,
+  calcolaTrasparenzaLegge124,
+} from './utils/rapporti';
 import {
   caricaAllegatiPerBackup,
   costruisciPayloadBackupIntegrale,
   estraiAllegatoDocIdsAttesi,
 } from './utils/backup';
+import {
+  GraficoCiambella,
+  GraficoBarreConfronto,
+  PALETTE_RIPOSANTE,
+} from './components/ui/GraficiAssociativi';
+import { GuidaModulo } from './components/ui/GuidaModulo';
 import {
   type Socio,
   type MovimentoPrimaNota,
@@ -26,6 +41,7 @@ import {
   type RichiestaRimborsoSpese,
   type VoceAlboAutonoma,
   type DocumentoStatutario,
+  type RapportoIstituzionale,
 } from './types';
 import ModuloSoci from './components/ModuloSoci';
 import ModuloPrimaNota from './components/ModuloPrimaNota';
@@ -39,6 +55,7 @@ import ModuloAssembleaSoci from './components/ModuloAssembleaSoci';
 import ModuloConsiglioDirettivo from './components/ModuloConsiglioDirettivo';
 import ModuloAttiPresidente from './components/ModuloAttiPresidente';
 import ModuloTesoreriaFatture from './components/ModuloTesoreriaFatture';
+import ModuloRapportiIstituzionali from './components/ModuloRapportiIstituzionali';
 import ModuloAlboProtocollo from './components/ModuloAlboProtocollo';
 import { DialogProvider } from './components/DialogProvider';
 import { PWAInstallButton } from './components/PWAInstallButton';
@@ -46,7 +63,7 @@ import {
   Users, Wallet, HeartHandshake, FileSpreadsheet, CalendarRange,
   Award, Landmark, FileText, Briefcase, Receipt, BookMarked,
   LogOut, Wifi, WifiOff, ShieldCheck, LayoutDashboard, DatabaseBackup,
-  ReceiptText, Scale
+  ReceiptText, Scale, Building2
 } from 'lucide-react';
 
 type ModuloAttivo =
@@ -55,6 +72,7 @@ type ModuloAttivo =
   | 'primanota'
   | 'rimborsi'
   | 'tesoreria'
+  | 'rapporti'
   | 'eventi'
   | 'costituzione'
   | 'cariche'
@@ -110,6 +128,7 @@ export default function App() {
   const [fatture, setFatture] = useState<FatturaTesoriere[]>([]);
   const [alboAutonomo, setAlboAutonomo] = useState<VoceAlboAutonoma[]>([]);
   const [documentiStatutari, setDocumentiStatutari] = useState<DocumentoStatutario[]>([]);
+  const [rapporti, setRapporti] = useState<RapportoIstituzionale[]>([]);
   const [protocolloFocusAlbo, setProtocolloFocusAlbo] = useState<string | null>(null);
   const [backupInCorso, setBackupInCorso] = useState(false);
   const [esitoBackup, setEsitoBackup] = useState<{ tipo: 'ok' | 'errore'; testo: string } | null>(null);
@@ -153,6 +172,7 @@ export default function App() {
       setFatture([]);
       setAlboAutonomo([]);
       setDocumentiStatutari([]);
+      setRapporti([]);
       return;
     }
 
@@ -204,6 +224,11 @@ export default function App() {
           snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<DocumentoStatutario, 'id'>) }))
         )
       ),
+      onSnapshot(collection(db, 'rapporti_istituzionali'), (snap) =>
+        setRapporti(
+          snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<RapportoIstituzionale, 'id'>) }))
+        )
+      ),
     ];
 
     return () => unsubs.forEach((u) => u());
@@ -225,6 +250,7 @@ export default function App() {
         movimenti,
         accantonamenti,
         documentiStatutari,
+        rapporti,
       }),
     [
       convAssemblee,
@@ -240,6 +266,7 @@ export default function App() {
       movimenti,
       accantonamenti,
       documentiStatutari,
+      rapporti,
     ]
   );
 
@@ -251,8 +278,9 @@ export default function App() {
       ...movimenti.map((m) => m.protocollo || ''),
       ...accantonamenti.map((a) => a.protocollo || ''),
       ...documentiStatutari.map((d) => d.protocollo || ''),
+      ...rapporti.map((r) => r.protocollo || ''),
     ].filter(Boolean),
-    [vociAlbo, rimborsi, fatture, movimenti, accantonamenti, documentiStatutari]
+    [vociAlbo, rimborsi, fatture, movimenti, accantonamenti, documentiStatutari, rapporti]
   );
 
   const handleLogin = async (e: React.FormEvent) => {
@@ -276,6 +304,7 @@ export default function App() {
         primanota: movimenti,
         rimborsiSpese: rimborsi,
         documentiStatutari,
+        rapportiIstituzionali: rapporti,
       });
       const { allegati, idMancanti } = await caricaAllegatiPerBackup(allegatiIdsAttesi);
 
@@ -285,6 +314,7 @@ export default function App() {
         accantonamentiRiserve: accantonamenti,
         rimborsiSpese: rimborsi,
         fatture,
+        rapportiIstituzionali: rapporti,
         eventi,
         turni,
         documentiStatutari,
@@ -314,8 +344,8 @@ export default function App() {
         tipo: idMancanti.length > 0 ? 'errore' : 'ok',
         testo:
           idMancanti.length > 0
-            ? `Backup v2.5 scaricato con ${allegati.length} file allegati (${idMancanti.length} allegati offline non raggiungibili).`
-            : `Backup integrale v2.5 scaricato (${allegati.length} file allegati inclusi).`,
+            ? `Backup v2.6 scaricato con ${allegati.length} file allegati (${idMancanti.length} allegati offline non raggiungibili).`
+            : `Backup integrale v2.6 scaricato (${allegati.length} file allegati inclusi).`,
       });
     } catch (err: any) {
       setEsitoBackup({
@@ -333,6 +363,69 @@ export default function App() {
   );
   const saldoTotale = saldiDashboard.totale;
 
+  const dashboardAnalytics = useMemo(() => {
+    const oggiIso = new Date().toISOString().split('T')[0];
+    const annoCorrente = oggiIso.slice(0, 4);
+
+    const bilancioAnno = calcolaBilancioRunts(movimenti, accantonamenti, annoCorrente);
+
+    const sociAttivi = soci.filter((s) => s.stato !== 'cessato');
+    const sociScaduti = sociAttivi.filter((s) => s.scadenzaQuota && s.scadenzaQuota < oggiIso).length;
+    const sociInRegola = Math.max(0, sociAttivi.length - sociScaduti);
+    const volontariAttivi = sociAttivi.filter((s) => s.isVolontario);
+    const volontariConPolizza = volontariAttivi.filter(
+      (s) => s.scadenzaAssicurazioneVolontario && s.scadenzaAssicurazioneVolontario >= oggiIso
+    ).length;
+    const volontariSenzaPolizza = Math.max(0, volontariAttivi.length - volontariConPolizza);
+
+    const rimborsiInAttesa = rimborsi.filter(
+      (r) => r.stato === 'presentata' || r.stato === 'approvata'
+    );
+    const totaleRimborsiInAttesa = rimborsiInAttesa.reduce(
+      (acc, r) => acc + (r.totaleRimborso || 0),
+      0
+    );
+
+    let creditiAperti = 0;
+    let debitiAperti = 0;
+    let fattureScadute = 0;
+    for (const f of fatture) {
+      const st = calcolaStatoFattura(f, movimenti, fatture, { dataRiferimentoOggi: oggiIso });
+      if (st.tipoDocumento !== 'fattura' || st.statoScadenza === 'annullata') continue;
+      if (st.statoScadenza === 'scaduta') fattureScadute += 1;
+      if (f.direzione === 'emessa_vs_terzi') {
+        creditiAperti += st.residuoAperto;
+      } else {
+        debitiAperti += st.residuoAperto;
+      }
+    }
+
+    const statiRapporti = calcolaStatoRapporti(rapporti, movimenti, fatture, { dataOggi: oggiIso });
+    const rapportiInAllerta = statiRapporti.filter(
+      (s) => s.scaduto || s.preavvisoDisdettaAttivo || s.rendicontoInScadenza
+    ).length;
+    const trasparenzaPA = calcolaTrasparenzaLegge124(rapporti, movimenti, annoCorrente);
+
+    return {
+      annoCorrente,
+      bilancioAnno,
+      sociAttiviCount: sociAttivi.length,
+      sociInRegola,
+      sociScaduti,
+      volontariCount: volontariAttivi.length,
+      volontariConPolizza,
+      volontariSenzaPolizza,
+      rimborsiInAttesaCount: rimborsiInAttesa.length,
+      totaleRimborsiInAttesa: Number(totaleRimborsiInAttesa.toFixed(2)),
+      creditiAperti: Number(creditiAperti.toFixed(2)),
+      debitiAperti: Number(debitiAperti.toFixed(2)),
+      fattureScadute,
+      rapportiAttiviCount: rapporti.filter((r) => r.stato !== 'chiuso').length,
+      rapportiInAllerta,
+      trasparenzaPA,
+    };
+  }, [soci, movimenti, accantonamenti, rimborsi, fatture, rapporti]);
+
   const apriProtocolloInAlbo = useCallback((prot: string) => {
     setProtocolloFocusAlbo(prot);
     setModulo('albo');
@@ -344,7 +437,7 @@ export default function App() {
 
   if (loading) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-slate-100 text-slate-600 font-medium">
+      <div className="min-h-screen flex items-center justify-center bg-[#F3F5F9] text-[#526075] font-medium">
         Avvio sistema in corso...
       </div>
     );
@@ -352,8 +445,8 @@ export default function App() {
 
   if (!user) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-slate-100 p-4">
-        <div className="w-full max-w-sm bg-white rounded-xl shadow-md border border-slate-200 p-6">
+      <div className="min-h-screen flex items-center justify-center bg-[#F3F5F9] p-4">
+        <div className="w-full max-w-sm bg-white rounded-xl border border-[#DDE3ED] p-6">
           <div className="flex items-center gap-3 mb-6">
             <BrandLogo sizeClass="w-11 h-11" />
             <div>
@@ -420,6 +513,7 @@ export default function App() {
         { id: 'primanota', label: 'Prima Nota', icon: <Wallet className="w-4 h-4" /> },
         { id: 'rimborsi', label: 'Rimborsi Spese', icon: <ReceiptText className="w-4 h-4" /> },
         { id: 'tesoreria', label: 'Tesoreria & Fatture', icon: <Receipt className="w-4 h-4" /> },
+        { id: 'rapporti', label: 'Rapporti & Contratti', icon: <Building2 className="w-4 h-4" /> },
       ],
     },
     {
@@ -443,17 +537,18 @@ export default function App() {
   ];
 
   const navItems: NavItem[] = navBlocks.flatMap((block) => block.items);
+  const attivoItem = navItems.find((n) => n.id === modulo);
 
   return (
     <DialogProvider>
-    <div className="min-h-screen bg-slate-50 text-slate-800 flex flex-col md:flex-row">
-      <aside className="hidden md:flex md:w-64 md:flex-col bg-slate-900 text-slate-200 p-4 justify-between print:hidden">
+    <div className="min-h-screen bg-[#F3F5F9] text-slate-800 flex flex-col md:flex-row">
+      <aside className="hidden md:flex md:w-64 md:flex-col bg-[#162238] text-slate-200 p-4 justify-between print:hidden shrink-0 border-r border-[#0F192B]">
         <div>
-          <div className="flex items-center gap-3 text-white px-2 py-3 border-b border-slate-800">
+          <div className="flex items-center gap-3 text-white px-2 py-3 border-b border-white/10">
             <BrandLogo sizeClass="w-9 h-9" />
             <div className="min-w-0">
               <div className="font-bold text-sm leading-tight truncate">{BRAND.nomeApp}</div>
-              <div className="text-[11px] text-slate-400 truncate">{BRAND.nomeEnte}</div>
+              <div className="text-[11px] text-slate-300/80 truncate">{BRAND.nomeEnte}</div>
             </div>
           </div>
           <nav className="mt-3 space-y-2 max-h-[75vh] overflow-y-auto pr-1">
@@ -464,9 +559,10 @@ export default function App() {
                   <button
                     key={item.id}
                     onClick={() => setModulo(item.id)}
-                    style={attivo ? { backgroundColor: BRAND.colorePrimarioHex } : undefined}
-                    className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs font-semibold transition ${
-                      attivo ? 'text-white' : 'text-slate-300 hover:bg-slate-800'
+                    className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs font-semibold transition cursor-pointer whitespace-nowrap ${
+                      attivo
+                        ? 'bg-[#294982] text-white'
+                        : 'text-slate-300 hover:bg-[#213252] hover:text-white'
                     }`}
                   >
                     {item.icon}
@@ -479,7 +575,7 @@ export default function App() {
                 return (
                   <div
                     key={block.id}
-                    className="rounded-xl border border-slate-700/80 p-1.5 space-y-0.5"
+                    className="rounded-xl border border-white/10 bg-white/[0.02] p-1.5 space-y-0.5"
                   >
                     {buttons}
                   </div>
@@ -496,29 +592,31 @@ export default function App() {
         </div>
         <button
           onClick={() => signOut(auth)}
-          className="flex items-center gap-2 px-3 py-2 text-xs text-slate-400 hover:text-white transition pt-3 border-t border-slate-800"
+          className="flex items-center gap-2 px-3 py-2 text-xs text-slate-300/80 hover:text-white transition pt-3 border-t border-white/10 cursor-pointer"
         >
           <LogOut className="w-4 h-4" /> Esci
         </button>
       </aside>
 
       <div className="flex-1 flex flex-col pb-16 md:pb-0 min-w-0">
-        <header className="bg-white border-b border-slate-200 px-4 py-3 flex items-center justify-between sticky top-0 z-10 print:hidden">
-          <div className="flex items-center gap-2.5">
+        <header className="bg-white/95 backdrop-blur-xs border-b border-[#DDE3ED] px-4 md:px-6 py-3 flex items-center justify-between sticky top-0 z-10 print:hidden">
+          <div className="flex items-center gap-2.5 min-w-0">
             <div className="md:hidden">
               <BrandLogo sizeClass="w-7 h-7" />
             </div>
-            <h2 className="font-bold text-slate-800 uppercase text-sm tracking-wider">
-              {navItems.find((n) => n.id === modulo)?.label}
-            </h2>
+            <div className="min-w-0">
+              <h2 className="font-bold text-slate-900 text-sm sm:text-base tracking-tight truncate">
+                {attivoItem?.label}
+              </h2>
+            </div>
           </div>
-          <div className="flex items-center gap-2 sm:gap-3">
+          <div className="flex items-center gap-2 sm:gap-3 shrink-0">
             <PWAInstallButton />
             <span
-              className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold ${
+              className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-semibold border ${
                 isOnline
-                  ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
-                  : 'bg-amber-50 text-amber-700 border border-amber-200'
+                  ? 'bg-[#EDF7F2] text-[#1B7A54] border-[#C6E5D6]'
+                  : 'bg-[#FEF8E7] text-[#B47B00] border-[#EBD596]'
               }`}
             >
               {isOnline ? <Wifi className="w-3.5 h-3.5" /> : <WifiOff className="w-3.5 h-3.5" />}
@@ -527,66 +625,322 @@ export default function App() {
               </span>
               <span className="sm:hidden">{isOnline ? 'Online' : 'Offline'}</span>
             </span>
-            <button onClick={() => signOut(auth)} className="md:hidden text-slate-500">
+            <button onClick={() => signOut(auth)} className="md:hidden text-slate-500 p-1">
               <LogOut className="w-5 h-5" />
             </button>
           </div>
         </header>
 
-        <main className="p-4 md:p-6 max-w-6xl w-full mx-auto space-y-6">
+        <main className="p-4 md:p-6 max-w-6xl w-full mx-auto space-y-5">
           {modulo === 'dashboard' && (
             <>
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-                <div onClick={() => setModulo('soci')} className="bg-white p-5 rounded-xl border border-slate-200 cursor-pointer hover:border-slate-400 transition">
-                  <div className="text-xs font-bold uppercase text-slate-500">Soci a Libro</div>
-                  <div className="text-3xl font-bold text-slate-800 mt-1">{soci.length}</div>
-                  <div className="text-xs font-semibold mt-2" style={{ color: BRAND.colorePrimarioHex }}>
-                    Apri anagrafica e quote →
+                <button
+                  type="button"
+                  onClick={() => setModulo('soci')}
+                  className="bg-white p-4 sm:p-5 rounded-xl border border-[#DDE3ED] hover:border-[#1E3A6D]/40 text-left transition cursor-pointer"
+                >
+                  <div className="text-xs font-semibold text-[#526075]">Soci a Libro</div>
+                  <div className="text-2xl sm:text-3xl font-bold font-mono tabular-nums text-slate-900 mt-1">
+                    {soci.length}
                   </div>
-                </div>
-                <div onClick={() => setModulo('primanota')} className="bg-white p-5 rounded-xl border border-slate-200 cursor-pointer hover:border-slate-400 transition">
-                  <div className="text-xs font-bold uppercase text-slate-500">Saldo Cassa + Banca</div>
-                  <div className="text-3xl font-bold text-emerald-700 mt-1">
+                  <div className="text-xs text-[#526075] mt-1.5 flex items-center justify-between gap-2">
+                    <span>Volontari attivi: {dashboardAnalytics.volontariCount}</span>
+                    <span className="font-semibold text-[#1E3A6D]">Apri →</span>
+                  </div>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setModulo('primanota')}
+                  className="bg-white p-4 sm:p-5 rounded-xl border border-[#DDE3ED] hover:border-[#1E3A6D]/40 text-left transition cursor-pointer"
+                >
+                  <div className="text-xs font-semibold text-[#526075]">Saldo Cassa + Banca</div>
+                  <div className="text-2xl sm:text-3xl font-bold font-mono tabular-nums text-[#1B7A54] mt-1">
                     {formatEuro(saldoTotale)}
                   </div>
-                  {saldiDashboard.totaleVincolato > 0 ? (
-                    <div className="text-[11px] text-slate-500 mt-1">
-                      Libera: <strong className="text-slate-700">{formatEuro(saldiDashboard.disponibilitaLibera)}</strong> · Vincolata: <strong className="text-amber-700">{formatEuro(saldiDashboard.totaleVincolato)}</strong>
-                    </div>
-                  ) : (
-                    <div className="text-xs font-semibold mt-2" style={{ color: BRAND.colorePrimarioHex }}>
-                      Registra movimenti e giroconti →
-                    </div>
-                  )}
-                </div>
-                <div onClick={() => setModulo('rimborsi')} className="bg-white p-5 rounded-xl border border-slate-200 cursor-pointer hover:border-slate-400 transition">
-                  <div className="text-xs font-bold uppercase text-slate-500">Rimborsi Spese</div>
-                  <div className="text-3xl font-bold text-slate-800 mt-1">{rimborsi.length}</div>
-                  <div className="text-xs font-semibold mt-2" style={{ color: BRAND.colorePrimarioHex }}>
-                    Richieste e giustificativi →
+                  <div className="text-xs text-[#526075] mt-1.5 flex items-center justify-between gap-2">
+                    {saldiDashboard.totaleVincolato > 0 ? (
+                      <span className="truncate">
+                        Libera {formatEuro(saldiDashboard.disponibilitaLibera)} · Vinc. {formatEuro(saldiDashboard.totaleVincolato)}
+                      </span>
+                    ) : (
+                      <span>Cassa + Banca reali</span>
+                    )}
+                    <span className="font-semibold text-[#1E3A6D] shrink-0">Apri →</span>
                   </div>
-                </div>
-                <div onClick={() => setModulo('albo')} className="bg-white p-5 rounded-xl border border-slate-200 cursor-pointer hover:border-slate-400 transition">
-                  <div className="text-xs font-bold uppercase text-slate-500">Albo & Protocollo</div>
-                  <div className="text-3xl font-bold mt-1" style={{ color: BRAND.colorePrimarioHex }}>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setModulo('rimborsi')}
+                  className="bg-white p-4 sm:p-5 rounded-xl border border-[#DDE3ED] hover:border-[#1E3A6D]/40 text-left transition cursor-pointer"
+                >
+                  <div className="text-xs font-semibold text-[#526075]">Rimborsi &amp; Fatture Aperte</div>
+                  <div className="text-2xl sm:text-3xl font-bold font-mono tabular-nums text-slate-900 mt-1">
+                    {dashboardAnalytics.rimborsiInAttesaCount}
+                    <span className="text-sm font-normal text-[#526075] ml-1.5">
+                      da liquidare
+                    </span>
+                  </div>
+                  <div className="text-xs text-[#526075] mt-1.5 flex items-center justify-between gap-2">
+                    <span>
+                      Tot. rimborsi: {formatEuro(dashboardAnalytics.totaleRimborsiInAttesa)}
+                    </span>
+                    <span className="font-semibold text-[#1E3A6D]">Apri →</span>
+                  </div>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setModulo('albo')}
+                  className="bg-white p-4 sm:p-5 rounded-xl border border-[#DDE3ED] hover:border-[#1E3A6D]/40 text-left transition cursor-pointer"
+                >
+                  <div className="text-xs font-semibold text-[#526075]">Albo &amp; Contratti Attivi</div>
+                  <div className="text-2xl sm:text-3xl font-bold font-mono tabular-nums text-[#1E3A6D] mt-1">
                     {vociAlbo.length}
                   </div>
-                  <div className="text-xs font-semibold mt-2" style={{ color: BRAND.colorePrimarioHex }}>
-                    Consulta registro atti →
+                  <div className="text-xs text-[#526075] mt-1.5 flex items-center justify-between gap-2">
+                    <span>
+                      Contratti attivi: {dashboardAnalytics.rapportiAttiviCount}
+                      {dashboardAnalytics.rapportiInAllerta > 0
+                        ? ` (${dashboardAnalytics.rapportiInAllerta} avvisi)`
+                        : ''}
+                    </span>
+                    <span className="font-semibold text-[#1E3A6D]">Apri →</span>
                   </div>
-                </div>
+                </button>
               </div>
 
-              <div className="bg-white p-5 rounded-xl border border-slate-200 flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
+              {(dashboardAnalytics.fattureScadute > 0 ||
+                dashboardAnalytics.rapportiInAllerta > 0 ||
+                dashboardAnalytics.volontariSenzaPolizza > 0 ||
+                dashboardAnalytics.trasparenzaPA.obbligoPubblicazione) && (
+                <div className="bg-[#FEF8E7] border border-[#EBD596] rounded-xl p-4 flex flex-wrap items-center justify-between gap-3 text-xs text-slate-800">
+                  <div className="space-y-1">
+                    <div className="font-bold text-[#8A5D00]">
+                      Promemoria Operativi e Scadenze Associative
+                    </div>
+                    <div className="flex flex-wrap gap-x-4 gap-y-1 text-[#526075]">
+                      {dashboardAnalytics.volontariSenzaPolizza > 0 && (
+                        <span>
+                          Polizza Art. 18 da verificare per {dashboardAnalytics.volontariSenzaPolizza} volontari
+                        </span>
+                      )}
+                      {dashboardAnalytics.fattureScadute > 0 && (
+                        <span>
+                          Fatture scadute aperte: {dashboardAnalytics.fattureScadute}
+                        </span>
+                      )}
+                      {dashboardAnalytics.rapportiInAllerta > 0 && (
+                        <span>
+                          Contratti/rendiconti con avviso scadenza: {dashboardAnalytics.rapportiInAllerta}
+                        </span>
+                      )}
+                      {dashboardAnalytics.trasparenzaPA.obbligoPubblicazione && (
+                        <span>
+                          Contributi PA {dashboardAnalytics.annoCorrente} ≥ 10.000 € (obbligo L. 124 entro{' '}
+                          {dashboardAnalytics.trasparenzaPA.scadenzaPubblicazione})
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                  <div className="flex flex-wrap gap-2">
+                    {dashboardAnalytics.fattureScadute > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => setModulo('tesoreria')}
+                        className="px-3 py-1.5 rounded-lg bg-white border border-[#EBD596] hover:bg-[#FEF3D1] font-semibold text-[#8A5D00] cursor-pointer"
+                      >
+                        Verifica Fatture →
+                      </button>
+                    )}
+                    {dashboardAnalytics.rapportiInAllerta > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => setModulo('rapporti')}
+                        className="px-3 py-1.5 rounded-lg bg-white border border-[#EBD596] hover:bg-[#FEF3D1] font-semibold text-[#8A5D00] cursor-pointer"
+                      >
+                        Verifica Contratti →
+                      </button>
+                    )}
+                  </div>
+                </div>
+              )}
+
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                <GraficoCiambella
+                  titolo="Distribuzione Liquidità Cassa & Banca"
+                  sottotitolo="Saldi reali disponibili separati dalle riserve vincolate (5x1000 / progetti)"
+                  etichettaCentro="Liquidità"
+                  valoreCentro={formatEuro(saldoTotale)}
+                  messaggioVuoto="Nessun movimento registrato in Prima Nota."
+                  azioneVuoto={{ label: 'Registra primo movimento', onClick: () => setModulo('primanota') }}
+                  segmenti={[
+                    {
+                      id: 'banca-libera',
+                      label: 'Banca disponibile',
+                      value: Math.max(0, saldiDashboard.banca - saldiDashboard.vincolatoBanca),
+                      color: PALETTE_RIPOSANTE.blu,
+                      formattedValue: formatEuro(
+                        Math.max(0, saldiDashboard.banca - saldiDashboard.vincolatoBanca)
+                      ),
+                      hint: 'Fondi liberi su conto corrente bancario',
+                      onClick: () => setModulo('primanota'),
+                    },
+                    {
+                      id: 'cassa-libera',
+                      label: 'Cassa contanti',
+                      value: Math.max(0, saldiDashboard.cassa - saldiDashboard.vincolatoCassa),
+                      color: PALETTE_RIPOSANTE.verde,
+                      formattedValue: formatEuro(
+                        Math.max(0, saldiDashboard.cassa - saldiDashboard.vincolatoCassa)
+                      ),
+                      hint: 'Liquidità contanti disponibile in sede',
+                      onClick: () => setModulo('primanota'),
+                    },
+                    {
+                      id: 'vincolata',
+                      label: 'Riserve vincolate',
+                      value: Math.max(0, saldiDashboard.totaleVincolato),
+                      color: PALETTE_RIPOSANTE.ocra,
+                      formattedValue: formatEuro(saldiDashboard.totaleVincolato),
+                      hint: 'Accantonamenti dedicati (non riducono il Modello D)',
+                      onClick: () => setModulo('primanota'),
+                    },
+                  ]}
+                />
+
+                <GraficoCiambella
+                  titolo="Stato Soci & Volontari Art. 18"
+                  sottotitolo="Regolarità quote associative e copertura assicurativa volontari"
+                  etichettaCentro="Soci attivi"
+                  valoreCentro={`${dashboardAnalytics.sociAttiviCount}`}
+                  messaggioVuoto="Nessun socio iscritto a Libro Soci."
+                  azioneVuoto={{ label: 'Inserisci primo socio', onClick: () => setModulo('soci') }}
+                  segmenti={[
+                    {
+                      id: 'soci-regola',
+                      label: 'Quote in regola',
+                      value: dashboardAnalytics.sociInRegola,
+                      color: PALETTE_RIPOSANTE.verde,
+                      formattedValue: `${dashboardAnalytics.sociInRegola}`,
+                      hint: 'Soci con quota sociale in corso di validità',
+                      onClick: () => setModulo('soci'),
+                    },
+                    {
+                      id: 'soci-scaduti',
+                      label: 'Quote scadute',
+                      value: dashboardAnalytics.sociScaduti,
+                      color: PALETTE_RIPOSANTE.ocra,
+                      formattedValue: `${dashboardAnalytics.sociScaduti}`,
+                      hint: 'Soci da sollecitare per rinnovo quota annuale',
+                      onClick: () => setModulo('soci'),
+                    },
+                    {
+                      id: 'vol-ok',
+                      label: 'Volontari assicurati',
+                      value: dashboardAnalytics.volontariConPolizza,
+                      color: PALETTE_RIPOSANTE.blu,
+                      formattedValue: `${dashboardAnalytics.volontariConPolizza}`,
+                      hint: 'Copertura polizza Art. 18 CTS attiva',
+                      onClick: () => setModulo('volontari'),
+                    },
+                    {
+                      id: 'vol-alert',
+                      label: 'Volontari polizza scaduta',
+                      value: dashboardAnalytics.volontariSenzaPolizza,
+                      color: PALETTE_RIPOSANTE.cremisi,
+                      formattedValue: `${dashboardAnalytics.volontariSenzaPolizza}`,
+                      hint: 'Aggiornare data polizza nel Libro Soci prima dei turni',
+                      onClick: () => setModulo('volontari'),
+                    },
+                  ]}
+                />
+              </div>
+
+              <GraficoBarreConfronto
+                titolo={`Andamento Economico & Scadenze ${dashboardAnalytics.annoCorrente}`}
+                sottotitolo="Confronto rapido per cassa Modello D RUNTS, partite aperte e soglia trasparenza contributi pubblici L. 124/2017"
+                righe={[
+                  {
+                    id: 'entrate',
+                    label: 'Entrate incassate anno corrente (Modello D RUNTS)',
+                    valore: dashboardAnalytics.bilancioAnno.totEntrate,
+                    formattedValue: formatEuro(dashboardAnalytics.bilancioAnno.totEntrate),
+                    color: PALETTE_RIPOSANTE.verde,
+                    nota: `Avanzo/Disavanzo attuale esercizio: ${formatEuro(dashboardAnalytics.bilancioAnno.avanzo)}`,
+                  },
+                  {
+                    id: 'uscite',
+                    label: 'Uscite pagate anno corrente (Modello D RUNTS)',
+                    valore: dashboardAnalytics.bilancioAnno.totUscite,
+                    formattedValue: formatEuro(dashboardAnalytics.bilancioAnno.totUscite),
+                    color: PALETTE_RIPOSANTE.cremisi,
+                  },
+                  {
+                    id: 'crediti',
+                    label: 'Crediti da incassare su fatture fiscali emesse',
+                    valore: dashboardAnalytics.creditiAperti,
+                    formattedValue: formatEuro(dashboardAnalytics.creditiAperti),
+                    color: PALETTE_RIPOSANTE.blu,
+                  },
+                  {
+                    id: 'debiti',
+                    label: 'Debiti da pagare su fatture fornitori ricevute',
+                    valore: dashboardAnalytics.debitiAperti,
+                    formattedValue: formatEuro(dashboardAnalytics.debitiAperti),
+                    color: PALETTE_RIPOSANTE.ocra,
+                  },
+                  {
+                    id: 'pa-l124',
+                    label: `Contributi Pubblici PA L. 124/2017 (soglia obbligo ${formatEuro(SOGLIA_TRASPARENZA_L124)})`,
+                    valore: dashboardAnalytics.trasparenzaPA.totaleComplessivoPubblico,
+                    formattedValue: formatEuro(
+                      dashboardAnalytics.trasparenzaPA.totaleComplessivoPubblico
+                    ),
+                    color: dashboardAnalytics.trasparenzaPA.obbligoPubblicazione
+                      ? PALETTE_RIPOSANTE.ocra
+                      : PALETTE_RIPOSANTE.bluChiaro,
+                    nota: dashboardAnalytics.trasparenzaPA.obbligoPubblicazione
+                      ? `Soglia superata: pubblicazione obbligatoria entro ${dashboardAnalytics.trasparenzaPA.scadenzaPubblicazione}`
+                      : 'Sotto la soglia di pubblicazione obbligatoria annuale',
+                  },
+                ]}
+              />
+
+              <GuidaModulo
+                titolo="Come orientarsi nel Gestionale APS (Guida rapida per chi inizia)"
+                sintesi="Clicca per leggere in 3 punti semplici il collegamento tra Soci, Prima Nota, Fatture e RUNTS"
+                punti={[
+                  {
+                    titolo: '1. Soci, Volontari e Organi',
+                    dettaglio:
+                      'Inserisci i soci nel Libro Soci, indica chi svolge attività di volontariato (con data polizza Art. 18) e registra verbali di Assemblea, Consiglio e Cariche nell’Albo unico.',
+                  },
+                  {
+                    titolo: '2. Denaro Reale & Fatture',
+                    dettaglio:
+                      'Il rendiconto RUNTS segue il principio di cassa: contano solo gli incassi e i pagamenti effettivamente registrati in Prima Nota. Puoi emettere Pro-Forma senza valore fiscale e convertirle dopo l’incasso.',
+                  },
+                  {
+                    titolo: '3. Contratti, Rimborsi & Trasparenza',
+                    dettaglio:
+                      'I rimborsi spese controllano i limiti di legge (10 €/gg e 150 €/mese autocertificati). In Rapporti & Contratti tieni sotto controllo conti IBAN, polizze, noleggi e soglia PA L. 124/2017.',
+                  },
+                ]}
+              />
+
+              <div className="bg-white p-5 rounded-xl border border-[#DDE3ED] flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
                 <div>
-                  <h3 className="font-bold text-sm text-slate-800">Sicurezza e Portabilità Dati</h3>
-                  <p className="text-xs text-slate-500 mt-0.5">
-                    Scarica una copia integrale del database in formato JSON (Soci, Volontari, Prima Nota, Riserve &amp; Accantonamenti, Rimborsi Spese, Fatture, Eventi, Turni, Costituzione &amp; Statuto, Cariche, Assemblea, Consiglio, Atti Presidenza, Albo &amp; Protocollo e File Allegati).
+                  <h3 className="font-bold text-sm text-slate-900">Sicurezza e Portabilità Dati</h3>
+                  <p className="text-xs text-[#526075] mt-0.5">
+                    Scarica copia integrale database JSON v2.6 (Soci, Volontari, Prima Nota, Riserve, Rimborsi, Fatture, Rapporti &amp; Contratti, Eventi, Turni, Costituzione &amp; Statuto, Organi Sociali, Albo &amp; File Allegati).
                   </p>
                   {esitoBackup && (
                     <p
                       className={`text-xs font-medium mt-1.5 ${
-                        esitoBackup.tipo === 'ok' ? 'text-emerald-700' : 'text-amber-700'
+                        esitoBackup.tipo === 'ok' ? 'text-[#1B7A54]' : 'text-[#B47B00]'
                       }`}
                     >
                       {esitoBackup.testo}
@@ -597,7 +951,7 @@ export default function App() {
                   type="button"
                   disabled={backupInCorso}
                   onClick={scaricaBackupIntegrale}
-                  className="inline-flex items-center gap-2 px-4 py-2 bg-slate-800 hover:bg-slate-700 disabled:opacity-60 text-white rounded-lg text-xs font-semibold whitespace-nowrap shrink-0"
+                  className="inline-flex items-center gap-2 px-4 py-2 bg-[#1E3A6D] hover:bg-[#294982] disabled:opacity-60 text-white rounded-lg text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer"
                 >
                   <DatabaseBackup className="w-4 h-4" />
                   {backupInCorso ? 'Esportazione in corso...' : 'Scarica Backup JSON'}
@@ -611,6 +965,7 @@ export default function App() {
             <ModuloPrimaNota
               movimenti={movimenti}
               accantonamenti={accantonamenti}
+              rapporti={rapporti}
               soci={soci}
               protocolliEsistenti={protocolliEsistenti}
             />
@@ -628,6 +983,17 @@ export default function App() {
             <ModuloTesoreriaFatture
               fatture={fatture}
               movimenti={movimenti}
+              rapporti={rapporti}
+              protocolliEsistenti={protocolliEsistenti}
+            />
+          )}
+          {modulo === 'rapporti' && (
+            <ModuloRapportiIstituzionali
+              rapporti={rapporti}
+              movimenti={movimenti}
+              fatture={fatture}
+              accantonamenti={accantonamenti}
+              verbConsigli={verbConsigli}
               protocolliEsistenti={protocolliEsistenti}
             />
           )}
@@ -674,7 +1040,13 @@ export default function App() {
           )}
           {modulo === 'volontari' && <ModuloVolontariTessere soci={soci} />}
           {modulo === 'runts' && (
-            <ModuloRunts movimenti={movimenti} accantonamenti={accantonamenti} fatture={fatture} soci={soci} />
+            <ModuloRunts
+              movimenti={movimenti}
+              accantonamenti={accantonamenti}
+              fatture={fatture}
+              rapporti={rapporti}
+              soci={soci}
+            />
           )}
         </main>
       </div>

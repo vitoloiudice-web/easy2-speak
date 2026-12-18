@@ -9,6 +9,8 @@ import {
   UserPlus, Search, MessageCircle, Download, Upload,
   Edit2, Trash2, CheckCircle2, AlertCircle, X, Zap
 } from 'lucide-react';
+import { BarraDistribuzione, PALETTE_RIPOSANTE } from './ui/GraficiAssociativi';
+import { GuidaModulo } from './ui/GuidaModulo';
 
 interface Props {
   soci: Socio[];
@@ -247,32 +249,84 @@ export default function ModuloSoci({ soci }: Props) {
 
   const totaleInRegola = soci.filter((s) => s.scadenzaQuota >= oggi).length;
   const totaleScaduti = soci.filter((s) => s.scadenzaQuota < oggi).length;
+  const totaleVolontari = soci.filter((s) => s.isVolontario).length;
 
   return (
     <div className="space-y-4">
       {/* BARRA KPI E AZIONI RAPIDE */}
       <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-        <div className="bg-white p-3.5 rounded-xl border border-slate-200">
-          <div className="text-xs text-slate-500 font-semibold uppercase">Totale Iscritti</div>
-          <div className="text-2xl font-bold text-slate-800 mt-1">{soci.length}</div>
+        <div className="bg-white p-3.5 rounded-xl border border-[#DDE3ED]">
+          <div className="text-xs text-[#526075] font-semibold">Totale Iscritti</div>
+          <div className="text-2xl font-bold font-mono tabular-nums text-slate-900 mt-1">{soci.length}</div>
         </div>
-        <div className="bg-white p-3.5 rounded-xl border border-slate-200">
-          <div className="text-xs text-emerald-600 font-semibold uppercase">Quote in Regola</div>
-          <div className="text-2xl font-bold text-emerald-700 mt-1">{totaleInRegola}</div>
+        <div className="bg-white p-3.5 rounded-xl border border-[#DDE3ED]">
+          <div className="text-xs text-[#1B7A54] font-semibold">Quote in Regola</div>
+          <div className="text-2xl font-bold font-mono tabular-nums text-[#1B7A54] mt-1">{totaleInRegola}</div>
         </div>
-        <div className="bg-white p-3.5 rounded-xl border border-slate-200">
-          <div className="text-xs text-red-600 font-semibold uppercase">Quote Scadute</div>
-          <div className="text-2xl font-bold text-red-700 mt-1">{totaleScaduti}</div>
+        <div className="bg-white p-3.5 rounded-xl border border-[#DDE3ED]">
+          <div className="text-xs text-[#A62639] font-semibold">Quote Scadute</div>
+          <div className="text-2xl font-bold font-mono tabular-nums text-[#A62639] mt-1">{totaleScaduti}</div>
         </div>
         <button
           onClick={() => apriNuovoSocio(true)}
-          className="bg-amber-500 hover:bg-amber-600 text-white p-3.5 rounded-xl flex flex-col justify-center items-center text-center shadow-xs transition cursor-pointer"
+          className="bg-[#1E3A6D] hover:bg-[#294982] text-white p-3.5 rounded-xl flex flex-col justify-center items-center text-center transition cursor-pointer"
         >
           <Zap className="w-5 h-5 mb-1" />
-          <span className="text-xs font-bold uppercase">Inserimento Rapido</span>
-          <span className="text-[11px] opacity-90">Solo dati essenziali</span>
+          <span className="text-xs font-bold">Inserimento Rapido</span>
+          <span className="text-[11px] opacity-85">Solo dati essenziali</span>
         </button>
       </div>
+
+      <BarraDistribuzione
+        titolo="Stato Quote Sociali e Volontari"
+        sottotitolo="Clicca sui segmenti in legenda per filtrare rapidamente il Libro Soci"
+        valoreTotaleLabel={`${soci.length} soci`}
+        segmenti={[
+          {
+            id: 'regola',
+            label: 'Quote in regola',
+            value: totaleInRegola,
+            color: PALETTE_RIPOSANTE.verde,
+            onClick: () => setFiltroStato('regola'),
+          },
+          {
+            id: 'scaduti',
+            label: 'Quote scadute',
+            value: totaleScaduti,
+            color: PALETTE_RIPOSANTE.cremisi,
+            onClick: () => setFiltroStato('scaduti'),
+          },
+          {
+            id: 'volontari',
+            label: 'Iscritti Registro Volontari',
+            value: totaleVolontari,
+            color: PALETTE_RIPOSANTE.blu,
+            onClick: () => setFiltroStato('volontari'),
+          },
+        ]}
+      />
+
+      <GuidaModulo
+        titolo="Guida rapida Libro Soci & Volontari"
+        sintesi="Regole pratiche su tessere progressive, quote annuali e qualifica Volontario Art. 17/18 CTS"
+        punti={[
+          {
+            titolo: 'Tessera e Dati Obbligatori',
+            dettaglio:
+              'Il numero tessera si aggiorna in automatico. Per la validità RUNTS del Libro Soci indica sempre Codice Fiscale e data di ammissione.',
+          },
+          {
+            titolo: 'Qualifica Volontario & Polizza',
+            dettaglio:
+              'Spunta "Iscritto al Registro Volontari" solo per chi svolge attività gratuita e indica la data scadenza polizza Art. 18 (obbligatoria prima dei turni e rimborsi).',
+          },
+          {
+            titolo: 'Import / Export CSV & WhatsApp',
+            dettaglio:
+              'Puoi importare un elenco CSV esistente, esportare il registro in formato Excel/CSV e inviare promemoria rinnovo quota con un clic su WhatsApp.',
+          },
+        ]}
+      />
 
       {/* BARRA STRUMENTI */}
       <div className="bg-white p-4 rounded-xl border border-slate-200 flex flex-col md:flex-row gap-3 justify-between">

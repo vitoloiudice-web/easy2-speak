@@ -54,6 +54,7 @@ export interface MovimentoPrimaNota {
   fatturaId?: string;
   attoPresidenteId?: string;
   accantonamentoId?: string; // Collegamento opzionale su uscita per scalare residuo riserva vincolata
+  rapportoId?: string; // Collegamento opzionale a Rapporto Istituzionale / Banca / Polizza / Progetto / Fornitore
 }
 
 export type TipologiaRiserva =
@@ -467,6 +468,7 @@ export interface FatturaTesoriere {
   totaleDocumento: number;
   statoPagamento: 'da_pagare' | 'parzialmente_saldata' | 'pagata' | 'incassata' | 'annullata';
   registrataInPrimaNota?: boolean;
+  rapportoId?: string; // Collegamento opzionale a Rapporto / Contratto / Progetto PA
   note?: string;
 }
 
@@ -484,7 +486,8 @@ export type CollezioneSorgenteAlbo =
   | 'fatture'
   | 'primanota'
   | 'accantonamenti_riserve'
-  | 'documenti_statutari';
+  | 'documenti_statutari'
+  | 'rapporti_istituzionali';
 
 export type CategoriaDocumentoStatutario =
   | 'atto_costitutivo'
@@ -535,6 +538,7 @@ export interface VoceAlboProtocollo {
     | 'Riserve & Accantonamenti'
     | 'Cariche'
     | 'Costituzione & Statuto'
+    | 'Rapporti & Contratti'
     | 'Protocollo Generale';
   acronimo?: AcronimoProtocollo;
   tipologia: string;
@@ -600,4 +604,74 @@ export interface RichiestaRimborsoSpese {
   movimentoPrimaNotaId?: string;
   allegati: AllegatoDocumento[];
   note?: string;
+}
+
+export type CategoriaRapportoIstituzionale =
+  | 'banca'
+  | 'assicurazione'
+  | 'ente_pubblico'
+  | 'altra_associazione'
+  | 'fornitore_servizio';
+
+export interface ScaglioneCostoRapporto {
+  id: string;
+  descrizione: string; // es. "Eccedenza km (>15.000/anno)", "Tessera soci adulti", "Copie colore extra"
+  sogliaDa?: number;
+  sogliaA?: number;
+  importoUnitario: number;
+  unitaMisura: string; // es. "€/km", "€/tessera", "€/copia", "% POS", "€/mese"
+}
+
+export interface CapitoloBudgetRapporto {
+  id: string;
+  codice: string; // es. "CAP.1", "PERSONALE", "MATERIALI"
+  descrizione: string;
+  importoPrevisto: number;
+}
+
+export type StatoRapportoIstituzionale = 'attivo' | 'in_scadenza' | 'sospeso' | 'chiuso';
+
+export interface RapportoIstituzionale {
+  id: string;
+  categoria: CategoriaRapportoIstituzionale;
+  sottotipo: string; // es. "Conto Corrente APS", "Polizza Volontari Art. 18", "Convenzione Art. 56", "Noleggio Auto", "Carta Carburante", "Stampante", "Affiliazione / Tessere"
+  denominazioneControparte: string; // Banca, Compagnia, Comune/Regione, Associazione Partner, Fornitore
+  cfPivaControparte?: string;
+  referenteContatto?: string; // Filiale / Agenzia / RUP / Referente + email/tel
+  protocollo?: string;
+  organoEmittente?: OrganoEmittenteProtocollo;
+  oggetto: string;
+  stato: StatoRapportoIstituzionale;
+  dataInizio: string; // YYYY-MM-DD
+  dataScadenza?: string; // YYYY-MM-DD
+  preavvisoDisdettaGiorni?: number; // es. 30 / 60 gg prima scadenza
+  periodicitaFissa?: 'nessuna' | 'mensile' | 'trimestrale' | 'semestrale' | 'annuale' | 'una_tantum';
+  costoFissoEur?: number;
+  franchigiaEur?: number;
+  scaglioniVariabili?: ScaglioneCostoRapporto[];
+  // Campi specifici Banche
+  iban?: string;
+  bicSwift?: string;
+  filialeBanca?: string;
+  ultimoAggiornamentoCaricheBanca?: string;
+  // Campi specifici Assicurazioni
+  numeroPolizza?: string;
+  massimaleEur?: number;
+  copertureAssicurative?: string; // Infortuni / Malattie / RCT Art. 18 / Eventi / RCA
+  // Campi specifici Enti Pubblici & Altre Associazioni
+  cupCodice?: string;
+  cigCodice?: string;
+  budgetTotaleEur?: number;
+  capitoliBudget?: CapitoloBudgetRapporto[];
+  prossimaScadenzaRendiconto?: string;
+  rilevanteLegge124?: boolean; // Trasparenza contributi pubblici L. 124/2017 (>= 10.000 €/anno)
+  ruoloPartner?: 'capofila' | 'partner' | 'affiliata' | 'committente' | 'fornitore';
+  // Collegamenti interni gestionale
+  deliberaCdRif?: string;
+  accantonamentoId?: string;
+  comunicazioniObbligatorie?: string;
+  note?: string;
+  allegati: AllegatoDocumento[];
+  creatoIl: string;
+  aggiornatoIl?: string;
 }

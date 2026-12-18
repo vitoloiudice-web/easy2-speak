@@ -19,8 +19,10 @@ import {
   calcolaSaldiLiquidita,
   getCanaleDestinazioneGiroconto,
 } from '../utils/contabilita';
+import { ETICHETTE_CATEGORIA_RAPPORTO } from '../utils/rapporti';
 import {
   type MovimentoPrimaNota,
+  type RapportoIstituzionale,
   type RiservaAccantonamento,
   type TipologiaRiserva,
   type Socio,
@@ -37,10 +39,13 @@ import {
   Banknote, Download, Trash2, Filter, Paperclip, Upload, X, ExternalLink, Edit2, Search,
   HelpCircle, Lightbulb, Vault, AlertTriangle, Unlock, CheckCircle2, Info
 } from 'lucide-react';
+import { BarraDistribuzione, PALETTE_RIPOSANTE } from './ui/GraficiAssociativi';
+import { GuidaModulo } from './ui/GuidaModulo';
 
 interface Props {
   movimenti: MovimentoPrimaNota[];
   accantonamenti?: RiservaAccantonamento[];
+  rapporti?: RapportoIstituzionale[];
   soci: Socio[];
   protocolliEsistenti: string[];
 }
@@ -48,6 +53,7 @@ interface Props {
 export default function ModuloPrimaNota({
   movimenti,
   accantonamenti = [],
+  rapporti = [],
   soci,
   protocolliEsistenti,
 }: Props) {
@@ -76,6 +82,7 @@ export default function ModuloPrimaNota({
   const [categoriaRunts, setCategoriaRunts] = useState<string>(VOCI_RUNTS_ENTRATE[0].codice);
   const [socioId, setSocioId] = useState<string>('');
   const [accantonamentoId, setAccantonamentoId] = useState<string>('');
+  const [rapportoId, setRapportoId] = useState<string>('');
   const [numeroRicevuta, setNumeroRicevuta] = useState<string>('');
   const [allegatiEsistenti, setAllegatiEsistenti] = useState<AllegatoDocumento[]>([]);
   const [allegatiDaRimuovere, setAllegatiDaRimuovere] = useState<AllegatoDocumento[]>([]);
@@ -167,6 +174,10 @@ export default function ModuloPrimaNota({
     setSocioId('');
     setAccantonamentoId('');
     setNumeroRicevuta('');
+    setSocioId('');
+    setAccantonamentoId('');
+    setRapportoId('');
+    setNumeroRicevuta('');
     setAllegatiEsistenti([]);
     setAllegatiDaRimuovere([]);
     setFileSelezionati([]);
@@ -211,6 +222,7 @@ export default function ModuloPrimaNota({
     );
     setSocioId(m.socioId || '');
     setAccantonamentoId(m.accantonamentoId || '');
+    setRapportoId(m.rapportoId || '');
     setNumeroRicevuta(m.numeroRicevuta || '');
     setAllegatiEsistenti(m.allegati || []);
     setAllegatiDaRimuovere([]);
@@ -229,6 +241,7 @@ export default function ModuloPrimaNota({
       setCategoriaRunts('GIROCONTO');
       setSocioId('');
       setAccantonamentoId('');
+      setRapportoId('');
       setCanaleDestinazione(canale === 'cassa' ? 'banca' : 'cassa');
     }
   };
@@ -322,6 +335,7 @@ export default function ModuloPrimaNota({
         categoriaRunts: isGiroconto ? 'GIROCONTO' : categoriaRunts,
         socioId: isGiroconto ? null : socioId || null,
         accantonamentoId: tipo === 'uscita' && accantonamentoId ? accantonamentoId : null,
+        rapportoId: isGiroconto ? null : rapportoId || null,
         numeroRicevuta: numeroRicevuta.trim() || null,
         allegati: allegatiFinali,
       };
@@ -346,6 +360,7 @@ export default function ModuloPrimaNota({
         setNumeroRicevuta('');
         setSocioId('');
         setAccantonamentoId('');
+        setRapportoId('');
         setFileSelezionati([]);
         notifica(
           isGiroconto
@@ -637,52 +652,64 @@ export default function ModuloPrimaNota({
     return new Intl.NumberFormat('it-IT', { style: 'currency', currency: 'EUR' }).format(n);
   }
 
+  const flussiFiltrati = useMemo(() => {
+    let entrate = 0;
+    let uscite = 0;
+    let giroconti = 0;
+    for (const m of movimentiFiltrati) {
+      if (m.tipo === 'entrata') entrate += m.importo || 0;
+      else if (m.tipo === 'uscita') uscite += m.importo || 0;
+      else giroconti += m.importo || 0;
+    }
+    return { entrate, uscite, giroconti };
+  }, [movimentiFiltrati]);
+
   return (
     <div className="space-y-5">
       {/* KPI SALDI CASSA / BANCA / LIQUIDITÀ LIBERA & VINCOLATA */}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-        <div className="bg-white p-4 rounded-xl border border-slate-200 flex items-center justify-between gap-2">
+        <div className="bg-white p-4 rounded-xl border border-[#DDE3ED] flex items-center justify-between gap-2">
           <div>
-            <div className="text-xs font-bold uppercase text-slate-500">Saldo Cassa Contanti</div>
-            <div className={`text-2xl font-bold mt-1 ${saldi.cassa >= 0 ? 'text-slate-800' : 'text-red-600'}`}>
+            <div className="text-xs font-semibold text-[#526075]">Saldo Cassa Contanti</div>
+            <div className={`text-2xl font-bold font-mono tabular-nums mt-1 ${saldi.cassa >= 0 ? 'text-slate-900' : 'text-[#A62639]'}`}>
               {formatEuro(saldi.cassa)}
             </div>
             {saldi.vincolatoCassa > 0 && (
-              <div className="text-[11px] text-amber-800 mt-0.5">
+              <div className="text-[11px] text-[#8A5D00] mt-0.5">
                 Vincolati cassa: <strong>{formatEuro(saldi.vincolatoCassa)}</strong>
               </div>
             )}
           </div>
-          <div className="p-3 bg-amber-50 text-amber-600 rounded-lg shrink-0">
+          <div className="p-3 bg-[#FEF8E7] text-[#B47B00] rounded-lg shrink-0">
             <Banknote className="w-6 h-6" />
           </div>
         </div>
 
-        <div className="bg-white p-4 rounded-xl border border-slate-200 flex items-center justify-between gap-2">
+        <div className="bg-white p-4 rounded-xl border border-[#DDE3ED] flex items-center justify-between gap-2">
           <div>
-            <div className="text-xs font-bold uppercase text-slate-500">Saldo Conto Banca</div>
-            <div className={`text-2xl font-bold mt-1 ${saldi.banca >= 0 ? 'text-blue-900' : 'text-red-600'}`}>
+            <div className="text-xs font-semibold text-[#526075]">Saldo Conto Banca</div>
+            <div className={`text-2xl font-bold font-mono tabular-nums mt-1 ${saldi.banca >= 0 ? 'text-[#1E3A6D]' : 'text-[#A62639]'}`}>
               {formatEuro(saldi.banca)}
             </div>
             {saldi.vincolatoBanca > 0 && (
-              <div className="text-[11px] text-amber-800 mt-0.5">
+              <div className="text-[11px] text-[#8A5D00] mt-0.5">
                 Vincolati banca: <strong>{formatEuro(saldi.vincolatoBanca)}</strong>
               </div>
             )}
           </div>
-          <div className="p-3 bg-blue-50 text-blue-800 rounded-lg shrink-0">
+          <div className="p-3 bg-[#EAF0F8] text-[#1E3A6D] rounded-lg shrink-0">
             <Landmark className="w-6 h-6" />
           </div>
         </div>
 
-        <div className="bg-slate-900 text-white p-4 rounded-xl flex items-center justify-between gap-2">
+        <div className="bg-[#162238] text-white p-4 rounded-xl flex items-center justify-between gap-2">
           <div className="min-w-0">
-            <div className="text-xs font-bold uppercase text-slate-400">Disponibilità Liquida Totale</div>
-            <div className="text-2xl font-bold mt-1">{formatEuro(saldi.totale)}</div>
+            <div className="text-xs font-semibold text-slate-300">Disponibilità Liquida Totale</div>
+            <div className="text-2xl font-bold font-mono tabular-nums mt-1">{formatEuro(saldi.totale)}</div>
             <div className="text-[11px] text-slate-300 mt-1 flex flex-wrap gap-x-3 gap-y-0.5">
               <span>
                 Libera:{' '}
-                <strong className={saldi.disponibilitaLibera >= 0 ? 'text-emerald-400' : 'text-red-400'}>
+                <strong className={saldi.disponibilitaLibera >= 0 ? 'text-emerald-300' : 'text-rose-300'}>
                   {formatEuro(saldi.disponibilitaLibera)}
                 </strong>
               </span>
@@ -692,11 +719,65 @@ export default function ModuloPrimaNota({
               </span>
             </div>
           </div>
-          <div className="p-3 bg-slate-800 text-amber-300 rounded-lg shrink-0">
+          <div className="p-3 bg-white/10 text-amber-300 rounded-lg shrink-0">
             <Vault className="w-6 h-6" />
           </div>
         </div>
       </div>
+
+      <BarraDistribuzione
+        titolo={`Volumi Movimenti Filtrati (${movimentiFiltrati.length} registrazioni)`}
+        sottotitolo="Entrate e Uscite compongono il Modello D; i Giroconti interni spostano fondi senza alterare i totali"
+        valoreTotaleLabel={`Saldo netto periodo: ${formatEuro(flussiFiltrati.entrate - flussiFiltrati.uscite)}`}
+        segmenti={[
+          {
+            id: 'entrate',
+            label: 'Entrate',
+            value: flussiFiltrati.entrate,
+            color: PALETTE_RIPOSANTE.verde,
+            formattedValue: formatEuro(flussiFiltrati.entrate),
+            onClick: () => setTipoFiltro('entrata'),
+          },
+          {
+            id: 'uscite',
+            label: 'Uscite',
+            value: flussiFiltrati.uscite,
+            color: PALETTE_RIPOSANTE.cremisi,
+            formattedValue: formatEuro(flussiFiltrati.uscite),
+            onClick: () => setTipoFiltro('uscita'),
+          },
+          {
+            id: 'giroconti',
+            label: 'Giroconti Cassa↔Banca',
+            value: flussiFiltrati.giroconti,
+            color: PALETTE_RIPOSANTE.blu,
+            formattedValue: formatEuro(flussiFiltrati.giroconti),
+            onClick: () => setTipoFiltro('giroconto'),
+          },
+        ]}
+      />
+
+      <GuidaModulo
+        titolo="Come usare Prima Nota, Giroconti e Riserve Vincolate"
+        sintesi="Principio di cassa RUNTS: registra sempre nella data reale di incasso o pagamento"
+        punti={[
+          {
+            titolo: 'Entrate & Uscite RUNTS',
+            dettaglio:
+              'Usa il tasto "Spiegazione" accanto alla voce Modello D se hai dubbi sulla categoria giusta (es. Quote soci A.1, Donazioni A.4, Rimborsi A.5).',
+          },
+          {
+            titolo: 'Giroconti Cassa ↔ Banca',
+            dettaglio:
+              'Quando prelevi contanti o versi in banca registra un Giroconto: aggiorna i due saldi senza contare due volte entrate o spese nel Modello D.',
+          },
+          {
+            titolo: 'Riserve Vincolate (5x1000 / Progetti)',
+            dettaglio:
+              'Puoi accantonare fondi destinati a uno scopo specifico nella tab Riserve e scalare le relative spese quando arrivano.',
+          },
+        ]}
+      />
 
       {saldi.tensioneCassa && (
         <div className="p-3 rounded-xl bg-amber-50 border border-amber-300 text-xs text-amber-950 flex items-start gap-2.5">
@@ -1002,6 +1083,30 @@ export default function ModuloPrimaNota({
                           {d.riserva.titolo} · Residuo vincolato: {formatEuro(d.residuoVincolato)} ({ETICHETTE_TIPOLOGIA_RISERVA[d.riserva.tipologia]})
                         </option>
                       ))}
+                    </select>
+                  </div>
+                )}
+
+                {rapporti.length > 0 && (
+                  <div className="md:col-span-3">
+                    <label className="block text-xs font-bold text-slate-600 mb-1">
+                      Collega Rapporto / Banca / Polizza / Progetto PA / Fornitore (Opzionale)
+                    </label>
+                    <select
+                      value={rapportoId}
+                      onChange={(e) => setRapportoId(e.target.value)}
+                      className="w-full px-3 py-2 border border-slate-300 bg-white rounded-lg text-sm"
+                    >
+                      <option value="">-- Nessun rapporto istituzionale o fornitore collegato --</option>
+                      {rapporti
+                        .filter((r) => r.stato !== 'chiuso' || r.id === rapportoId)
+                        .sort((a, b) => a.denominazioneControparte.localeCompare(b.denominazioneControparte))
+                        .map((r) => (
+                          <option key={r.id} value={r.id}>
+                            {r.denominazioneControparte} — {r.oggetto} ({ETICHETTE_CATEGORIA_RAPPORTO[r.categoria]}
+                            {r.cupCodice ? ` · CUP ${r.cupCodice}` : ''})
+                          </option>
+                        ))}
                     </select>
                   </div>
                 )}

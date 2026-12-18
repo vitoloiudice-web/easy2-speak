@@ -2,6 +2,7 @@ import { useState, useMemo } from 'react';
 import {
   type FatturaTesoriere,
   type MovimentoPrimaNota,
+  type RapportoIstituzionale,
   type RiservaAccantonamento,
   type Socio,
   VOCI_RUNTS_ENTRATE,
@@ -13,16 +14,35 @@ import {
   calcolaBilancioRunts,
   calcolaCreditiDebitiApertiAl31Dic,
 } from '../utils/contabilita';
-import { Printer, FileCheck2, Receipt, ArrowLeftRight, Vault, CalendarClock } from 'lucide-react';
+import { SOGLIA_TRASPARENZA_L124, calcolaTrasparenzaLegge124 } from '../utils/rapporti';
+import {
+  Printer,
+  FileCheck2,
+  Receipt,
+  ArrowLeftRight,
+  Vault,
+  CalendarClock,
+  Landmark,
+  Building2,
+} from 'lucide-react';
+import { BarraDistribuzione, PALETTE_RIPOSANTE } from './ui/GraficiAssociativi';
+import { GuidaModulo } from './ui/GuidaModulo';
 
 interface Props {
   movimenti: MovimentoPrimaNota[];
   accantonamenti?: RiservaAccantonamento[];
   fatture?: FatturaTesoriere[];
+  rapporti?: RapportoIstituzionale[];
   soci: Socio[];
 }
 
-export default function ModuloRunts({ movimenti, accantonamenti = [], fatture = [], soci }: Props) {
+export default function ModuloRunts({
+  movimenti,
+  accantonamenti = [],
+  fatture = [],
+  rapporti = [],
+  soci,
+}: Props) {
   const annoCorrente = String(new Date().getFullYear());
   const [annoBilancio, setAnnoBilancio] = useState(annoCorrente);
   const [nomeAssociazione, setNomeAssociazione] = useState(BRAND.nomeEnte);
@@ -52,6 +72,16 @@ export default function ModuloRunts({ movimenti, accantonamenti = [], fatture = 
   const creditiDebiti31Dic = useMemo(
     () => calcolaCreditiDebitiApertiAl31Dic(fatture, movimenti, annoBilancio),
     [fatture, movimenti, annoBilancio]
+  );
+
+  // Conti correnti bancari attivi e Trasparenza Contributi Pubblici L. 124/2017 (solo informativo, fuori totali Modello D)
+  const contiCorrentiAttivi = useMemo(
+    () => rapporti.filter((r) => r.categoria === 'banca' && r.stato !== 'chiuso'),
+    [rapporti]
+  );
+  const trasparenzaL124 = useMemo(
+    () => calcolaTrasparenzaLegge124(rapporti, movimenti, annoBilancio),
+    [rapporti, movimenti, annoBilancio]
   );
 
   const formatEuro = (n: number) =>
@@ -161,6 +191,52 @@ export default function ModuloRunts({ movimenti, accantonamenti = [], fatture = 
         >
           <Printer className="w-4 h-4" /> Stampa / Salva PDF Modello D
         </button>
+      </div>
+
+      <div className="print:hidden space-y-4">
+        <BarraDistribuzione
+          titolo={`Equilibrio per Cassa Esercizio ${annoBilancio}`}
+          sottotitolo="Rapporto visivo tra Entrate e Uscite reali di Modello D (esclusi giroconti interni)"
+          valoreTotaleLabel={`Avanzo / Disavanzo: ${formatEuro(bilancioRunts.avanzo)}`}
+          segmenti={[
+            {
+              id: 'entrate-runts',
+              label: 'Totale Entrate Modello D',
+              value: bilancioRunts.totEntrate,
+              color: PALETTE_RIPOSANTE.verde,
+              formattedValue: formatEuro(bilancioRunts.totEntrate),
+            },
+            {
+              id: 'uscite-runts',
+              label: 'Totale Uscite Modello D',
+              value: bilancioRunts.totUscite,
+              color: PALETTE_RIPOSANTE.cremisi,
+              formattedValue: formatEuro(bilancioRunts.totUscite),
+            },
+          ]}
+        />
+
+        <GuidaModulo
+          titolo="Come leggere il Rendiconto per Cassa (Modello D RUNTS)"
+          sintesi="Spiegazione semplice delle sezioni D.M. 05/03/2020, crediti al 31/12 e L. 124/2017"
+          punti={[
+            {
+              titolo: 'Principio di Cassa Puro',
+              dettaglio:
+                'Il Modello D include solo entrate e uscite pagate o incassate nell’anno scelto. Giroconti e riserve vincolate non alterano i totali.',
+            },
+            {
+              titolo: 'Crediti e Debiti al 31/12',
+              dettaglio:
+                'Le fatture fiscali non ancora saldate entro il 31/12 compaiono nel riquadro azzurro informativo a calce (le Pro-Forma restano escluse).',
+            },
+            {
+              titolo: 'Ricevute Art. 83 & L. 124/2017',
+              dettaglio:
+                'Puoi stampare le ricevute fiscali per erogazioni tracciabili e verificare se i contributi da Enti Pubblici superano i 10.000 €/anno.',
+            },
+          ]}
+        />
       </div>
 
       {/* PROSPETTO RENDICONTO PER CASSA MODELLO D RUNTS */}
@@ -441,6 +517,95 @@ export default function ModuloRunts({ movimenti, accantonamenti = [], fatture = 
             )}
           </div>
         </div>
+
+        {/* RIEPILOGO CONTI CORRENTI (IBAN) & TRASPARENZA CONTRIBUTI PUBBLICI L. 124/2017 */}
+        {(contiCorrentiAttivi.length > 0 || trasparenzaL124.totaleComplessivoPubblico > 0) && (
+          <div className="border border-indigo-200 rounded-xl overflow-hidden">
+            <div className="px-4 py-2.5 bg-indigo-50/80 border-b border-indigo-200 flex flex-col sm:flex-row sm:items-center justify-between gap-1">
+              <h4 className="text-xs font-bold uppercase text-indigo-950 flex items-center gap-1.5">
+                <Building2 className="w-4 h-4 text-indigo-800" />
+                Conti Correnti (IBAN) &amp; Trasparenza Contributi Pubblici L. 124/2017 ({annoBilancio})
+              </h4>
+              <span className="text-[11px] text-indigo-900">
+                Allegato informativo — fuori totali per cassa Modello D
+              </span>
+            </div>
+
+            <div className="p-4 bg-white space-y-3 text-xs">
+              {contiCorrentiAttivi.length > 0 && (
+                <div className="space-y-1.5">
+                  <div className="text-[11px] font-bold uppercase text-slate-600 flex items-center gap-1.5">
+                    <Landmark className="w-3.5 h-3.5 text-blue-800" />
+                    Coordinate Bancarie Associative Attive
+                  </div>
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
+                    {contiCorrentiAttivi.map((b) => (
+                      <div key={b.id} className="p-2.5 rounded-lg border border-slate-200 bg-slate-50">
+                        <div className="font-semibold text-slate-900">
+                          {b.denominazioneControparte} — {b.oggetto}
+                        </div>
+                        <div className="font-mono text-[11px] text-blue-900 mt-0.5">
+                          {b.iban || 'IBAN non inserito'}
+                          {b.bicSwift ? ` · BIC ${b.bicSwift}` : ''}
+                        </div>
+                        {b.filialeBanca && (
+                          <div className="text-[11px] text-slate-500">Filiale: {b.filialeBanca}</div>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              <div
+                className={`p-3 rounded-lg border ${
+                  trasparenzaL124.obbligoPubblicazione
+                    ? 'border-amber-300 bg-amber-50/70'
+                    : 'border-slate-200 bg-slate-50'
+                }`}
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <div className="font-bold text-slate-900">
+                      Totale Sovvenzioni / Contributi / Convenzioni PA ({annoBilancio}):{' '}
+                      <span className="font-mono text-indigo-900">
+                        {formatEuro(trasparenzaL124.totaleComplessivoPubblico)}
+                      </span>
+                    </div>
+                    <div className="text-[11px] text-slate-600 mt-0.5">
+                      {trasparenzaL124.obbligoPubblicazione
+                        ? `Soglia ≥ ${formatEuro(SOGLIA_TRASPARENZA_L124)} superata: pubblicazione obbligatoria su sito/portale entro il ${trasparenzaL124.scadenzaPubblicazione} (Art. 1 c. 125 L. 124/2017).`
+                        : `Sotto soglia di ${formatEuro(SOGLIA_TRASPARENZA_L124)}: pubblicazione facoltativa ai fini L. 124/2017.`}
+                    </div>
+                  </div>
+                </div>
+
+                {(trasparenzaL124.dettaglioEnti.length > 0 ||
+                  trasparenzaL124.totaleIncassiPubbliciNonCollegatiA8 > 0) && (
+                  <ul className="mt-2 pt-2 border-t border-slate-200/80 space-y-1 text-[11px] text-slate-700">
+                    {trasparenzaL124.dettaglioEnti.map((d, i) => (
+                      <li key={`${d.ente}_${i}`} className="flex justify-between gap-2">
+                        <span>
+                          <strong>{d.ente}</strong> ({d.rapportoTitolo}
+                          {d.cup ? ` · CUP ${d.cup}` : ''})
+                        </span>
+                        <span className="font-mono font-semibold">{formatEuro(d.incassatoAnno)}</span>
+                      </li>
+                    ))}
+                    {trasparenzaL124.totaleIncassiPubbliciNonCollegatiA8 > 0 && (
+                      <li className="flex justify-between gap-2 text-slate-600">
+                        <span>Altri incassi voce RUNTS A.8 non associati a scheda PA</span>
+                        <span className="font-mono font-semibold">
+                          {formatEuro(trasparenzaL124.totaleIncassiPubbliciNonCollegatiA8)}
+                        </span>
+                      </li>
+                    )}
+                  </ul>
+                )}
+              </div>
+            </div>
+          </div>
+        )}
       </div>
 
       {/* GENERATORE RICEVUTE ART. 83 / ART. 17 */}

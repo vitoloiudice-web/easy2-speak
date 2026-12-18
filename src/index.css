@@ -1,1 +1,87 @@
 @import "tailwindcss";
+
+:root {
+  --e2s-canvas: #f3f5f9;
+  --e2s-surface: #ffffff;
+  --e2s-surface-muted: #f8fafc;
+  --e2s-border: #dde3ed;
+  --e2s-sidebar: #162238;
+  --e2s-sidebar-hover: #213252;
+  --e2s-primary: #1e3a6d;
+  --e2s-primary-soft: #eaf0f8;
+  --e2s-ochre: #b47b00;
+  --e2s-ochre-soft: #fef8e7;
+  --e2s-crimson: #a62639;
+  --e2s-crimson-soft: #fdf2f4;
+  --e2s-emerald: #1b7a54;
+  --e2s-emerald-soft: #edf7f2;
+  --e2s-text: #1e293b;
+  --e2s-text-muted: #526075;
+}
+
+@layer base {
+  html {
+    font-family: 'Plus Jakarta Sans', ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+    background-color: var(--e2s-canvas);
+    color: var(--e2s-text);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  body {
+    background-color: var(--e2s-canvas);
+    color: var(--e2s-text);
+    line-height: 1.5;
+  }
+
+  code,
+  pre,
+  .font-mono {
+    font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    font-variant-numeric: tabular-nums;
+  }
+
+  h1,
+  h2,
+  h3,
+  h4 {
+    text-wrap: balance;
+  }
+
+  button,
+  a,
+  select,
+  input,
+  textarea {
+    transition-duration: 150ms;
+    transition-timing-function: cubic-bezier(0.16, 1, 0.3, 1);
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--e2s-primary);
+    outline-offset: 2px;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+      scroll-behavior: auto !important;
+    }
+  }
+
+  @media print {
+    html,
+    body {
+      background-color: #ffffff !important;
+      color: #0f172a !important;
+    }
+  }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}

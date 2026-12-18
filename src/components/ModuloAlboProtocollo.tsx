@@ -300,6 +300,17 @@ export default function ModuloAlboProtocollo({
               titolo: oggetto.trim(),
             });
             break;
+          case 'rapporti_istituzionali': {
+            if (!oggetto.trim()) return;
+            const acrParsed = parseProtocollo(prot).acronimo || acronimoForm;
+            await updateDoc(doc(db, 'rapporti_istituzionali', voceInModifica.sourceId), {
+              protocollo: prot,
+              organoEmittente: acrParsed === 'TE' ? 'TE' : 'PR',
+              dataInizio: data,
+              oggetto: oggetto.trim(),
+            });
+            break;
+          }
         }
         notifica('Protocollo aggiornato.', 'success');
       }
@@ -369,6 +380,28 @@ export default function ModuloAlboProtocollo({
           setModaleAperto(false);
         }
         notifica('Protocollo rimosso dal documento statutario.', 'success');
+      } catch (err: any) {
+        notifica(`Errore rimozione protocollo: ${err?.message || 'operazione non riuscita'}`, 'error');
+      }
+      return;
+    }
+
+    if (v.sourceCollection === 'rapporti_istituzionali') {
+      const ok = await conferma({
+        titolo: "Rimuovi protocollo dall'Albo",
+        messaggio: `Rimuovere il protocollo ${v.protocollo} dal rapporto / contratto? (La scheda banca/polizza/PA/fornitore resterà salvata senza numero di protocollo)`,
+        testoConferma: 'Rimuovi protocollo',
+      });
+      if (!ok) return;
+      try {
+        await updateDoc(doc(db, 'rapporti_istituzionali', v.sourceId), {
+          protocollo: null,
+        });
+        if (voceInModifica?.id === v.id) {
+          setVoceInModifica(null);
+          setModaleAperto(false);
+        }
+        notifica('Protocollo rimosso dal rapporto istituzionale.', 'success');
       } catch (err: any) {
         notifica(`Errore rimozione protocollo: ${err?.message || 'operazione non riuscita'}`, 'error');
       }
@@ -579,6 +612,7 @@ export default function ModuloAlboProtocollo({
               <option value="Riserve & Accantonamenti">Riserve &amp; Accantonamenti</option>
               <option value="Cariche">Cariche</option>
               <option value="Costituzione & Statuto">Costituzione &amp; Statuto</option>
+              <option value="Rapporti & Contratti">Rapporti &amp; Contratti</option>
             </select>
           </div>
         </div>

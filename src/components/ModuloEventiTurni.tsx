@@ -8,6 +8,8 @@ import {
   Calendar, Clock, MapPin, Users, AlertTriangle, CheckCircle2,
   Plus, Trash2, Printer, UserCheck, X, Edit2
 } from 'lucide-react';
+import { BarraDistribuzione, PALETTE_RIPOSANTE } from './ui/GraficiAssociativi';
+import { GuidaModulo } from './ui/GuidaModulo';
 import { useDialog } from './DialogProvider';
 
 interface Props {
@@ -388,25 +390,69 @@ export default function ModuloEventiTurni({ eventi, turni, soci }: Props) {
     w.document.close();
   };
 
+  const turniCopertiTotali = Math.max(0, turni.length - turniScopertiTotali);
+
   return (
-    <div className="space-y-6">
+    <div className="space-y-5">
       {/* KPI RIEPILOGO EVENTI E TURNI */}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-        <div className="bg-white p-4 rounded-xl border border-slate-200">
-          <div className="text-xs font-bold uppercase text-slate-500">Eventi Registrati</div>
-          <div className="text-2xl font-bold text-slate-800 mt-1">{eventi.length}</div>
+        <div className="bg-white p-4 rounded-xl border border-[#DDE3ED]">
+          <div className="text-xs font-semibold text-[#526075]">Eventi Registrati</div>
+          <div className="text-2xl font-bold font-mono tabular-nums text-slate-900 mt-1">{eventi.length}</div>
         </div>
-        <div className="bg-white p-4 rounded-xl border border-slate-200">
-          <div className="text-xs font-bold uppercase text-slate-500">Turni Totali Configurati</div>
-          <div className="text-2xl font-bold text-blue-900 mt-1">{turni.length}</div>
+        <div className="bg-white p-4 rounded-xl border border-[#DDE3ED]">
+          <div className="text-xs font-semibold text-[#526075]">Turni Totali Configurati</div>
+          <div className="text-2xl font-bold font-mono tabular-nums text-[#1E3A6D] mt-1">{turni.length}</div>
         </div>
-        <div className="bg-white p-4 rounded-xl border border-slate-200">
-          <div className="text-xs font-bold uppercase text-slate-500">Turni Scoperti (Da Coprire)</div>
-          <div className={`text-2xl font-bold mt-1 ${turniScopertiTotali > 0 ? 'text-red-600' : 'text-emerald-700'}`}>
+        <div className="bg-white p-4 rounded-xl border border-[#DDE3ED]">
+          <div className="text-xs font-semibold text-[#526075]">Turni Scoperti (Da Coprire)</div>
+          <div className={`text-2xl font-bold font-mono tabular-nums mt-1 ${turniScopertiTotali > 0 ? 'text-[#A62639]' : 'text-[#1B7A54]'}`}>
             {turniScopertiTotali}
           </div>
         </div>
       </div>
+
+      <BarraDistribuzione
+        titolo="Copertura Turni Volontari"
+        sottotitolo="Confronto immediato tra turni già coperti e turni che richiedono altri volontari"
+        valoreTotaleLabel={`${turni.length} turni`}
+        segmenti={[
+          {
+            id: 'coperti',
+            label: 'Turni coperti',
+            value: turniCopertiTotali,
+            color: PALETTE_RIPOSANTE.verde,
+          },
+          {
+            id: 'scoperti',
+            label: 'Turni scoperti',
+            value: turniScopertiTotali,
+            color: PALETTE_RIPOSANTE.cremisi,
+          },
+        ]}
+      />
+
+      <GuidaModulo
+        titolo="Guida rapida Eventi, Turni & Presenze"
+        sintesi="Organizza manifestazioni e registra la presenza reale dei volontari assicurati"
+        punti={[
+          {
+            titolo: '1. Evento & Ruoli',
+            dettaglio:
+              'Crea prima l’evento a sinistra, poi cliccalo per aggiungere a destra i turni orari richiesti (Accoglienza, Presidio, Laboratorio).',
+          },
+          {
+            titolo: '2. Assegnazione & Check-in',
+            dettaglio:
+              'Spunta i presenti reali direttamente durante o dopo l’evento: le ore svolte restano tracciate a norma Registro Volontari.',
+          },
+          {
+            titolo: '3. Stampa Foglio Firme A4',
+            dettaglio:
+              'Con un clic generi il registro cartaceo pronto per la firma dei volontari in sede o sul luogo dell’evento.',
+          },
+        ]}
+      />
 
       {/* BARRA CONTROLLI EVENTI */}
       <div className="bg-white p-4 rounded-xl border border-slate-200 flex flex-col md:flex-row gap-3 justify-between items-start md:items-center">
