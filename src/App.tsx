@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo, useCallback } from 'react';
+import { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { onAuthStateChanged, signInWithEmailAndPassword, signOut, type User } from 'firebase/auth';
 import { collection, onSnapshot } from 'firebase/firestore';
 import { auth, db } from './firebase';
@@ -131,7 +131,13 @@ export default function App() {
   const [rapporti, setRapporti] = useState<RapportoIstituzionale[]>([]);
   const [protocolloFocusAlbo, setProtocolloFocusAlbo] = useState<string | null>(null);
   const [backupInCorso, setBackupInCorso] = useState(false);
-  const [esitoBackup, setEsitoBackup] = useState<{ tipo: 'ok' | 'errore'; testo: string } | null>(null);
+  const [esitoBackup, setEsitoBackup] = useState<{
+    tipo: 'ok' | 'errore';
+    testo: string;
+    downloadUrl?: string;
+    nomeFile?: string;
+  } | null>(null);
+  const backupBlobUrlRef = useRef<string | null>(null);
 
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -152,6 +158,10 @@ export default function App() {
       unsubAuth();
       window.removeEventListener('online', handleOnline);
       window.removeEventListener('offline', handleOffline);
+      if (backupBlobUrlRef.current) {
+        URL.revokeObjectURL(backupBlobUrlRef.current);
+        backupBlobUrlRef.current = null;
+      }
     };
   }, []);
 
@@ -293,13 +303,62 @@ export default function App() {
     }
   };
 
+  const riepilogoBackupLive = useMemo(() => {
+    const allegatiAttesiCount = estraiAllegatoDocIdsAttesi({
+      primanota: movimenti,
+      rimborsiSpese: rimborsi,
+      documentiStatutari,
+      rapportiIstituzionali: rapporti,
+    }).length;
+    const totaleRecord =
+      soci.length +
+      movimenti.length +
+      accantonamenti.length +
+      rimborsi.length +
+      fatture.length +
+      rapporti.length +
+      eventi.length +
+      turni.length +
+      documentiStatutari.length +
+      cariche.length +
+      convAssemblee.length +
+      verbAssemblee.length +
+      convConsigli.length +
+      verbConsigli.length +
+      attiPresidente.length +
+      alboAutonomo.length;
+    return { totaleRecord, allegatiAttesiCount };
+  }, [
+    soci.length,
+    movimenti,
+    accantonamenti.length,
+    rimborsi,
+    fatture.length,
+    rapporti,
+    eventi.length,
+    turni.length,
+    documentiStatutari,
+    cariche.length,
+    convAssemblee.length,
+    verbAssemblee.length,
+    convConsigli.length,
+    verbConsigli.length,
+    attiPresidente.length,
+    alboAutonomo.length,
+  ]);
+
   const scaricaBackupIntegrale = async () => {
     if (backupInCorso) return;
     setBackupInCorso(true);
+    if (backupBlobUrlRef.current) {
+      URL.revokeObjectURL(backupBlobUrlRef.current);
+      backupBlobUrlRef.current = null;
+    }
     setEsitoBackup(null);
 
     try {
       const oggi = new Date().toISOString().split('T')[0];
+      const nomeFile = `backup_gestionale_aps_${oggi}.json`;
       const allegatiIdsAttesi = estraiAllegatoDocIdsAttesi({
         primanota: movimenti,
         rimborsiSpese: rimborsi,
@@ -332,20 +391,23 @@ export default function App() {
 
       const blob = new Blob([JSON.stringify(backup, null, 2)], { type: 'application/json' });
       const url = URL.createObjectURL(blob);
+      backupBlobUrlRef.current = url;
       const a = document.createElement('a');
       a.href = url;
-      a.download = `backup_gestionale_aps_${oggi}.json`;
+      a.download = nomeFile;
+      a.rel = 'noopener';
       document.body.appendChild(a);
       a.click();
       document.body.removeChild(a);
-      setTimeout(() => URL.revokeObjectURL(url), 10_000);
 
       setEsitoBackup({
         tipo: idMancanti.length > 0 ? 'errore' : 'ok',
+        downloadUrl: url,
+        nomeFile,
         testo:
           idMancanti.length > 0
-            ? `Backup v2.6 scaricato con ${allegati.length} file allegati (${idMancanti.length} allegati offline non raggiungibili).`
-            : `Backup integrale v2.6 scaricato (${allegati.length} file allegati inclusi).`,
+            ? `Backup v2.6 pronto con ${riepilogoBackupLive.totaleRecord} record e ${allegati.length} file allegati (${idMancanti.length} offline non raggiungibili).`
+            : `Backup integrale v2.6 pronto (${riepilogoBackupLive.totaleRecord} record · ${allegati.length} file allegati inclusi).`,
       });
     } catch (err: any) {
       setEsitoBackup({
@@ -933,18 +995,32 @@ export default function App() {
 
               <div className="bg-white p-5 rounded-xl border border-[#DDE3ED] flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
                 <div>
-                  <h3 className="font-bold text-sm text-slate-900">Sicurezza e Portabilità Dati</h3>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h3 className="font-bold text-sm text-slate-900">Sicurezza e Portabilità Dati</h3>
+                    <span className="text-[11px] font-mono tabular-nums font-semibold text-[#1E3A6D] bg-[#EAF0F8] px-2 py-0.5 rounded-md">
+                      17 collezioni · {riepilogoBackupLive.totaleRecord} record · {riepilogoBackupLive.allegatiAttesiCount} allegati
+                    </span>
+                  </div>
                   <p className="text-xs text-[#526075] mt-0.5">
                     Scarica copia integrale database JSON v2.6 (Soci, Volontari, Prima Nota, Riserve, Rimborsi, Fatture, Rapporti &amp; Contratti, Eventi, Turni, Costituzione &amp; Statuto, Organi Sociali, Albo &amp; File Allegati).
                   </p>
                   {esitoBackup && (
-                    <p
-                      className={`text-xs font-medium mt-1.5 ${
+                    <div
+                      className={`text-xs font-medium mt-1.5 flex flex-wrap items-center gap-2 ${
                         esitoBackup.tipo === 'ok' ? 'text-[#1B7A54]' : 'text-[#B47B00]'
                       }`}
                     >
-                      {esitoBackup.testo}
-                    </p>
+                      <span>{esitoBackup.testo}</span>
+                      {esitoBackup.downloadUrl && esitoBackup.nomeFile && (
+                        <a
+                          href={esitoBackup.downloadUrl}
+                          download={esitoBackup.nomeFile}
+                          className="underline font-semibold text-[#1E3A6D] hover:text-[#294982]"
+                        >
+                          Salva manualmente ({esitoBackup.nomeFile})
+                        </a>
+                      )}
+                    </div>
                   )}
                 </div>
                 <button

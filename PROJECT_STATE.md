@@ -1,8 +1,8 @@
 # Project State — E2S gestionale (`easy2speak APS`)
 
 - **Ultimo aggiornamento**: 2026-12-18
-- **Richiesta corrente**: #44 (2026-12-18)
-- **Sprint attivo / completato**: Sprint 18 (2026-12-18) — **Restyling Grafico Riposante, Contatori Live con Grafici SVG & Guide Modulari Cliccabili** (`src/index.css`, `src/branding.ts`, `src/components/ui/GraficiAssociativi.tsx`, `src/components/ui/GuidaModulo.tsx`, Cruscotto `App.tsx`, `ModuloSoci`, `ModuloPrimaNota`, `ModuloTesoreriaFatture`, `ModuloRapportiIstituzionali`, `ModuloEventiTurni`, `ModuloRunts`)
+- **Richiesta corrente**: #46 (2026-12-18)
+- **Sprint attivo / completato**: Sprint 18 (2026-12-18) — **Restyling Grafico Riposante, Contatori Live con Grafici SVG & Guide Modulari Cliccabili** + **Resilienza Backup JSON v2.6** (`src/index.css`, `src/branding.ts`, `src/components/ui/GraficiAssociativi.tsx`, `src/components/ui/GuidaModulo.tsx`, Cruscotto `App.tsx`, `ModuloSoci`, `ModuloPrimaNota`, `ModuloTesoreriaFatture`, `ModuloRapportiIstituzionali`, `ModuloEventiTurni`, `ModuloRunts`)
 - **Stato build / typecheck**: `vite build` OK, `tsc --noEmit` OK, verifica SSR UI/UX OK (`SPRINT18_UI_UX_COHERENCE_OK`)
 
 ## Architettura Cristallizzata
@@ -28,7 +28,7 @@
   - `src/utils/whatsapp.ts`: normalizzazione numeri telefonici WhatsApp (`+39`), formattazione date `DD/MM/YYYY`, template modificabili Assemblea Soci e Consiglio Direttivo, composizione titolo in grassetto `*...*` + corpo e generazione link `https://wa.me/...` (Sprint 09).
   - `src/components/DialogProvider.tsx`: provider modale di conferma asincrona (`conferma()`) e toast notifiche (`notifica()`) in-app compatibili con ambiente `<iframe>` (Sprint 06).
   - `src/components/PWAInstallButton.tsx`: hook `beforeinstallprompt` + modale guida Safari iOS montato in header `App.tsx` (Sprint 07).
-  - `src/App.tsx`: gate `onAuthStateChanged` (`signInWithEmailAndPassword`), `DialogProvider` wrapper autenticato, 16 listener `onSnapshot` (incluse `albo_protocollo`, `accantonamenti_riserve`, `documenti_statutari` e `rapporti_istituzionali`), pool unificato `protocolliEsistenti`, sidebar `bg-[#162238]`, Cruscotto riposante (`dashboardAnalytics`, 4 KPI cliccabili, banner allerta operativo, 2 `GraficoCiambella`, `GraficoBarreConfronto`, `GuidaModulo`), prop incrociate e export asincrono JSON backup integrale `v2.6`.
+  - `src/App.tsx`: gate `onAuthStateChanged` (`signInWithEmailAndPassword`), `DialogProvider` wrapper autenticato, 16 listener `onSnapshot` (incluse `albo_protocollo`, `accantonamenti_riserve`, `documenti_statutari` e `rapporti_istituzionali`), pool unificato `protocolliEsistenti`, sidebar `bg-[#162238]`, Cruscotto riposante (`dashboardAnalytics`, 4 KPI cliccabili, banner allerta operativo, 2 `GraficoCiambella`, `GraficoBarreConfronto`, `GuidaModulo`), prop incrociate ed export asincrono JSON backup integrale `v2.6` con contatore live record/allegati e link fallback `"Salva manualmente"` persistente per `<iframe>`/Safari.
 - **Moduli (`src/components/`) — Matrice CRUD**:
   1. `ModuloSoci.tsx` (`soci`): CRUD completo + `BarraDistribuzione` cliccabile (regolari/scaduti/volontari) + `GuidaModulo` + `DialogProvider` (Sprint 01 + 06 + 18).
   2. `ModuloPrimaNota.tsx` (`primanota`, `accantonamenti_riserve`): CRUD completo su entrate, uscite, giroconti interni `Cassa ↔ Banca`, Riserve & Accantonamenti Vincolati, `rapportoId`, `BarraDistribuzione` live entrate/uscite/giroconti, `GuidaModulo`, filtri + CSV + allegati (Sprint 02 + 06 + 10 + 11 + 12 + 17 + 18).
