@@ -13,7 +13,7 @@ export interface BrandConfig {
 
 export const BRAND: BrandConfig = {
   nomeApp: 'E2S gestionale',
-  nomeEnte: 'easy2speak APS',
+  nomeEnte: 'Easy2Speak APS',
   codiceFiscaleEnte: '',
   sottotitolo: 'Soci · Prima Nota · Eventi · RUNTS',
   logoUrl: '/logo.png',

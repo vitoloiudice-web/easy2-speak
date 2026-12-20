@@ -22,6 +22,7 @@ import {
   TARIFFA_KM_PRUDENZIALE_DEFAULT,
   calcolaPlafondRimborsiSocio,
 } from '../utils/rimborsi';
+import { escapeHtml, stampaDocumentoHtml } from '../utils/stampa';
 import {
   type Socio,
   type EventoAssocia,
@@ -646,9 +647,6 @@ export default function ModuloRimborsiSpese({
   };
 
   const stampaModelloRimborsoA4 = (r: RichiestaRimborsoSpese) => {
-    const w = window.open('', '_blank', 'width=920,height=720');
-    if (!w) return;
-
     const s = soci.find((item) => item.id === r.socioId);
     const isVol = r.qualificaRichiedente === 'volontario';
 
@@ -656,136 +654,118 @@ export default function ModuloRimborsiSpese({
       .map((v, idx) => {
         const dettaglioKm =
           v.tipologia === 'chilometrico_mezzo_proprio' && (v.kmPercorsi || v.tratta)
-            ? `<br/><small>Tratta: ${v.tratta || '-'} · ${v.kmPercorsi || 0} km × € ${(v.tariffaKm || 0).toFixed(2)}/km${v.veicoloTarga ? ` · Veicolo: ${v.veicoloTarga}` : ''}</small>`
+            ? `<br/><small>Tratta: ${escapeHtml(v.tratta || '-')} · ${v.kmPercorsi || 0} km × € ${(v.tariffaKm || 0).toFixed(2)}/km${v.veicoloTarga ? ` · Veicolo: ${escapeHtml(v.veicoloTarga)}` : ''}</small>`
             : '';
         return `
         <tr>
-          <td style="border:1px solid #cbd5e1;padding:5px;text-align:center;">${idx + 1}</td>
-          <td style="border:1px solid #cbd5e1;padding:5px;white-space:nowrap;">${v.dataSpesa}</td>
-          <td style="border:1px solid #cbd5e1;padding:5px;">${LABELS_TIPOLOGIA[v.tipologia]}</td>
-          <td style="border:1px solid #cbd5e1;padding:5px;">${v.descrizione}${v.numeroDocumento ? ` <br/><small>(Doc: ${v.numeroDocumento})</small>` : ''}${dettaglioKm}</td>
-          <td style="border:1px solid #cbd5e1;padding:5px;">${v.modalitaGiustificazione === 'documentata' ? 'Documentata' : 'Autocertificata Art. 17 c.4'}</td>
-          <td style="border:1px solid #cbd5e1;padding:5px;text-align:right;font-weight:bold;">€ ${v.importo.toFixed(2)}</td>
+          <td class="pdf-text-center pdf-nowrap">${idx + 1}</td>
+          <td class="pdf-nowrap">${escapeHtml(v.dataSpesa)}</td>
+          <td>${escapeHtml(LABELS_TIPOLOGIA[v.tipologia])}</td>
+          <td>${escapeHtml(v.descrizione)}${v.numeroDocumento ? `<br/><small>(Doc: ${escapeHtml(v.numeroDocumento)})</small>` : ''}${dettaglioKm}</td>
+          <td>${v.modalitaGiustificazione === 'documentata' ? 'Documentata' : 'Autocertificata Art. 17 c.4'}</td>
+          <td class="pdf-text-right pdf-nowrap"><strong>€ ${v.importo.toFixed(2)}</strong></td>
         </tr>`;
       })
       .join('');
 
     const elencoAllegatiHtml = r.allegati?.length
-      ? r.allegati.map((a) => `<li>${a.nomeFile} (${formatDimensioneFile(a.dimensioneByte)})</li>`).join('')
+      ? r.allegati.map((a) => `<li>${escapeHtml(a.nomeFile)} (${escapeHtml(formatDimensioneFile(a.dimensioneByte))})</li>`).join('')
       : '<li>Nessun file digitale allegato</li>';
 
-    w.document.write(`
-      <html>
-        <head>
-          <title>Richiesta Rimborso Spese ${r.protocollo}</title>
-          <style>
-            @page { size: A4 portrait; margin: 15mm; }
-            body { font-family: Arial, sans-serif; color: #0f172a; font-size: 11px; line-height: 1.45; }
-            h1 { font-size: 15px; margin: 0 0 3px 0; color: ${BRAND.colorePrimarioHex}; text-transform: uppercase; }
-            .sub { font-size: 10px; color: #475569; border-bottom: 1.5px solid #cbd5e1; padding-bottom: 6px; margin-bottom: 10px; }
-            .box { border: 1px solid #cbd5e1; border-radius: 5px; padding: 8px 10px; margin-bottom: 10px; background: #f8fafc; }
-            .sec { font-size: 10px; font-weight: bold; text-transform: uppercase; color: #334155; margin-bottom: 4px; }
-            table { width: 100%; border-collapse: collapse; margin-bottom: 10px; font-size: 10.5px; }
-            th { background: #e2e8f0; border: 1px solid #cbd5e1; padding: 5px; text-align: left; }
-            .decl { border: 1px solid #94a3b8; padding: 8px 10px; background: #fff; font-size: 10px; margin-bottom: 12px; }
-            .signs { display: flex; justify-content: space-between; margin-top: 22px; font-size: 10.5px; }
-            .sign-box { width: 45%; text-align: center; }
-          </style>
-        </head>
-        <body>
-          <h1>${BRAND.nomeEnte}</h1>
-          <div class="sub">
-            ${BRAND.codiceFiscaleEnte ? `C.F. Ente: <strong>${BRAND.codiceFiscaleEnte}</strong> · ` : ''}
-            <strong>RICHIESTA DI RIMBORSO SPESE EFFETTIVAMENTE SOSTENUTE (${isVol ? 'ART. 17 D.LGS. 117/2017' : 'RIMBORSO ANALITICO DOCUMENTATO'})</strong><br/>
-            Protocollo: <strong>${r.protocollo}</strong> · Data presentazione: <strong>${r.dataRichiesta}</strong> · Stato: <strong>${r.stato.toUpperCase()}</strong>
-          </div>
+    const corpoHtml = `
+      <div class="pdf-box">
+        <div class="sec-title" style="margin-top:0;">1. Dati del Richiedente</div>
+        <div>
+          Il/La sottoscritto/a <strong>${escapeHtml(s ? `${s.cognome} ${s.nome}` : '')}</strong>,
+          nato/a a <strong>${escapeHtml(s?.luogoNascita || '________________')}</strong> il <strong>${escapeHtml(s?.dataNascita || '____/____/______')}</strong>,
+          C.F. <strong>${escapeHtml(s?.codiceFiscale || '____________________')}</strong>,
+          residente in <strong>${escapeHtml(s?.indirizzo || '________________________________________')}</strong>,
+          in qualità di <strong>${escapeHtml(r.qualificaRichiedente.replace(/_/g, ' ').toUpperCase())}</strong>
+          ${s?.numeroTessera ? `(Tessera n. ${escapeHtml(s.numeroTessera)})` : ''}
+          ${s?.isVolontario ? `· <strong>Iscritto al Registro Volontari (Polizza Art. 18 scad. ${escapeHtml(s.scadenzaAssicurazioneVolontario || 'n.d.')})</strong>` : ''}.
+        </div>
+      </div>
 
-          <div class="box">
-            <div class="sec">1. Dati del Richiedente</div>
-            <div>
-              Il/La sottoscritto/a <strong>${s ? `${s.cognome} ${s.nome}` : ''}</strong>,
-              nato/a a <strong>${s?.luogoNascita || '________________'}</strong> il <strong>${s?.dataNascita || '____/____/______'}</strong>,
-              C.F. <strong>${s?.codiceFiscale || '____________________'}</strong>,
-              residente in <strong>${s?.indirizzo || '________________________________________'}</strong>,
-              in qualità di <strong>${r.qualificaRichiedente.replace(/_/g, ' ').toUpperCase()}</strong>
-              ${s?.numeroTessera ? `(Tessera n. ${s.numeroTessera})` : ''}
-              ${s?.isVolontario ? `· <strong>Iscritto al Registro Volontari (Polizza Art. 18 scad. ${s.scadenzaAssicurazioneVolontario || 'n.d.'})</strong>` : ''}.
-            </div>
-          </div>
+      <div class="pdf-box">
+        <div class="sec-title" style="margin-top:0;">2. Attività Istituzionale e Autorizzazione</div>
+        <div><strong>Attività / Evento di riferimento:</strong> ${escapeHtml(r.attivitaOEventoRiferimento)}</div>
+        <div><strong>Delibera autorizzativa dell&apos;Organo Competente:</strong> ${escapeHtml(r.deliberaAutorizzazioneRif || 'Conforme ai criteri generali approvati dal Consiglio Direttivo')}</div>
+      </div>
 
-          <div class="box">
-            <div class="sec">2. Attività Istituzionale e Autorizzazione</div>
-            <div><strong>Attività / Evento di riferimento:</strong> ${r.attivitaOEventoRiferimento}</div>
-            <div><strong>Delibera autorizzativa dell'Organo Competente:</strong> ${r.deliberaAutorizzazioneRif || 'Conforme ai criteri generali approvati dal Consiglio Direttivo'}</div>
-          </div>
+      <div class="sec-title">3. Distinta Analitica delle Spese Sostenute</div>
+      <table>
+        <thead>
+          <tr>
+            <th style="width:5%;" class="pdf-text-center">#</th>
+            <th style="width:12%;">Data</th>
+            <th style="width:18%;">Tipologia Spesa</th>
+            <th style="width:33%;">Descrizione e Rif. Giustificativo</th>
+            <th style="width:19%;">Giustificazione</th>
+            <th style="width:13%;" class="pdf-text-right">Importo</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${righeHtml}
+        </tbody>
+      </table>
 
-          <div class="sec">3. Distinta Analitica delle Spese Sostenute</div>
-          <table>
-            <thead>
-              <tr>
-                <th style="width:28px;text-align:center;">#</th>
-                <th style="width:74px;">Data</th>
-                <th>Tipologia Spesa</th>
-                <th>Descrizione e Rif. Giustificativo</th>
-                <th style="width:125px;">Giustificazione</th>
-                <th style="width:75px;text-align:right;">Importo</th>
-              </tr>
-            </thead>
-            <tbody>
-              ${righeHtml}
-            </tbody>
-          </table>
+      <div class="pdf-box pdf-text-right">
+        <div>Totale spese documentate con giustificativo: <strong>€ ${r.totaleDocumentato.toFixed(2)}</strong></div>
+        <div>Totale spese autocertificate (ex Art. 17 c. 4 CTS): <strong>€ ${r.totaleAutocertificato.toFixed(2)}</strong></div>
+        <div style="font-size:12px;margin-top:4px;color:#012169;">
+          <strong>TOTALE GENERALE RIMBORSO RICHIESTO: € ${r.totaleRimborso.toFixed(2)}</strong>
+        </div>
+      </div>
 
-          <div class="box" style="text-align:right;">
-            <div>Totale spese documentate con giustificativo: <strong>€ ${r.totaleDocumentato.toFixed(2)}</strong></div>
-            <div>Totale spese autocertificate (ex Art. 17 c. 4 CTS): <strong>€ ${r.totaleAutocertificato.toFixed(2)}</strong></div>
-            <div style="font-size:12px;margin-top:4px;color:${BRAND.colorePrimarioHex};">
-              <strong>TOTALE GENERALE RIMBORSO RICHIESTO: € ${r.totaleRimborso.toFixed(2)}</strong>
-            </div>
-          </div>
+      <div class="decl" style="border:1px solid #94a3b8;border-radius:6px;padding:8px 10px;background:#fff;font-size:9.5px;margin-bottom:10px;">
+        <div class="sec-title" style="margin-top:0;">4. Dichiarazione Sostitutiva di Atto di Notorietà (Artt. 46, 47 e 76 D.P.R. 28/12/2000, n. 445)</div>
+        Il/La sottoscritto/a, consapevole delle sanzioni penali previste dall&apos;art. 76 del D.P.R. 445/2000 in caso di dichiarazioni mendaci o falsità in atti, <strong>DICHIARA</strong> sotto la propria personale responsabilità:
+        <ul style="margin:4px 0 4px 16px;padding:0;">
+          <li>che tutte le spese sopra elencate sono state effettivamente sostenute in nome e per conto dell’Associazione esclusivamente per lo svolgimento dell’attività istituzionale indicata al punto 2 (escluso ogni rimborso forfettario);</li>
+          <li>che per tali spese non è stato né sarà richiesto o percepito alcun rimborso da altri enti o soggetti terzi;</li>
+          ${
+            isVol || r.totaleAutocertificato > 0
+              ? `<li>che gli importi eventualmente autocertificati rientrano nei limiti cumulativi di € 10,00 giornalieri e € 150,00 mensili stabiliti dall’art. 17, comma 4, del D.Lgs. 117/2017 e dalle tipologie/attività deliberate preventivamente dall’Organo di Amministrazione;</li>`
+              : `<li>che tutte le spese richieste sono integralmente documentate da idonei giustificativi fiscali allegati;</li>`
+          }
+          <li>che l’attività prestata ha carattere gratuito e non costituisce rapporto di lavoro subordinato o autonomo.</li>
+        </ul>
+        <div><strong>Modalità di erogazione richiesta:</strong> ${
+          r.modalitaErogazionePreferita === 'bonifico'
+            ? `Bonifico bancario su IBAN <strong>${escapeHtml(r.ibanAccredito || '______________________________')}</strong> (Intestatario: ${escapeHtml(r.intestatarioConto || '')})`
+            : 'Quietanza per cassa'
+        }</div>
+      </div>
 
-          <div class="decl">
-            <div class="sec">4. Dichiarazione Sostitutiva di Atto di Notorietà (Artt. 46, 47 e 76 D.P.R. 28/12/2000, n. 445)</div>
-            Il/La sottoscritto/a, consapevole delle sanzioni penali previste dall'art. 76 del D.P.R. 445/2000 in caso di dichiarazioni mendaci o falsità in atti, <strong>DICHIARA</strong> sotto la propria personale responsabilità:
-            <ul style="margin:4px 0 4px 16px;padding:0;">
-              <li>che tutte le spese sopra elencate sono state effettivamente sostenute in nome e per conto dell’Associazione esclusivamente per lo svolgimento dell’attività istituzionale indicata al punto 2 (escluso ogni rimborso forfettario);</li>
-              <li>che per tali spese non è stato né sarà richiesto o percepito alcun rimborso da altri enti o soggetti terzi;</li>
-              ${
-                isVol || r.totaleAutocertificato > 0
-                  ? `<li>che gli importi eventualmente autocertificati rientrano nei limiti cumulativi di € 10,00 giornalieri e € 150,00 mensili stabiliti dall’art. 17, comma 4, del D.Lgs. 117/2017 e dalle tipologie/attività deliberate preventivamente dall’Organo di Amministrazione;</li>`
-                  : `<li>che tutte le spese richieste sono integralmente documentate da idonei giustificativi fiscali allegati;</li>`
-              }
-              <li>che l’attività prestata ha carattere gratuito e non costituisce rapporto di lavoro subordinato o autonomo.</li>
-            </ul>
-            <div><strong>Modalità di erogazione richiesta:</strong> ${
-              r.modalitaErogazionePreferita === 'bonifico'
-                ? `Bonifico bancario su IBAN <strong>${r.ibanAccredito || '______________________________'}</strong> (Intestatario: ${r.intestatarioConto || ''})`
-                : 'Quietanza per cassa'
-            }</div>
-          </div>
+      <div style="font-size:9.5px;margin-bottom:6px;break-inside:avoid;">
+        <strong>Giustificativi digitali archiviati a sistema:</strong>
+        <ul style="margin:2px 0 0 16px;padding:0;">${elencoAllegatiHtml}</ul>
+      </div>
 
-          <div style="font-size:10px;margin-bottom:8px;">
-            <strong>Giustificativi digitali archiviati a sistema:</strong>
-            <ul style="margin:2px 0 0 16px;padding:0;">${elencoAllegatiHtml}</ul>
-          </div>
+      <div class="pdf-sign-row">
+        <div class="pdf-sign-col pdf-text-center">
+          Luogo e data: ________________________<br/><br/>
+          <strong>Firma del Richiedente</strong><br/><br/>
+          ____________________________________
+        </div>
+        <div class="pdf-sign-col pdf-text-center">
+          Visto di verifica contabile e autorizzazione al pagamento<br/><br/>
+          <strong>Il Presidente / Il Tesoriere</strong><br/><br/>
+          ____________________________________
+        </div>
+      </div>
+    `;
 
-          <div class="signs">
-            <div class="sign-box">
-              Luogo e data: ________________________<br/><br/>
-              <strong>Firma del Richiedente</strong><br/><br/>
-              ____________________________________
-            </div>
-            <div class="sign-box">
-              Visto di verifica contabile e autorizzazione al pagamento<br/><br/>
-              <strong>Il Presidente / Il Tesoriere</strong><br/><br/>
-              ____________________________________
-            </div>
-          </div>
-          <script>window.print();</script>
-        </body>
-      </html>
-    `);
-    w.document.close();
+    stampaDocumentoHtml(
+      `Richiesta di Rimborso Spese (${isVol ? 'Art. 17 D.Lgs. 117/2017' : 'Analitico Documentato'})`,
+      corpoHtml,
+      {
+        orientamento: 'portrait',
+        mostraIntestazioneStandard: true,
+        sottotitolo: `Protocollo: <strong>${escapeHtml(r.protocollo)}</strong> · Data presentazione: <strong>${escapeHtml(r.dataRichiesta)}</strong> · Stato: <strong>${escapeHtml(r.stato.toUpperCase())}</strong>`,
+        stiliExtra: 'body { font-size: 10px; line-height: 1.4; } table { font-size: 9.5px; }',
+      }
+    );
   };
 
   const anniDisponibili = useMemo(() => {

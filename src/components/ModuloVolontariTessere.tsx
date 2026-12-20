@@ -6,6 +6,7 @@ import {
   HeartHandshake, ShieldAlert, ShieldCheck, Printer,
   QrCode, Search, CheckCircle2, XCircle
 } from 'lucide-react';
+import { escapeHtml, stampaDocumentoHtml } from '../utils/stampa';
 
 interface Props {
   soci: Socio[];
@@ -51,68 +52,50 @@ export default function ModuloVolontariTessere({ soci }: Props) {
 
   // Stampa Registro Volontari Vidimabile (D.M. 06/10/2021)
   const stampaRegistroVolontari = () => {
-    const w = window.open('', '_blank', 'width=900,height=650');
-    if (!w) return;
-
     const righeHtml = volontari
       .map(
         (v, idx) => `
         <tr>
-          <td>${idx + 1}</td>
-          <td>#${String(v.numeroTessera).padStart(3, '0')}</td>
-          <td><strong>${v.cognome} ${v.nome}</strong></td>
-          <td>${v.codiceFiscale || '-'}</td>
-          <td>${v.dataNascita || '-'} (${v.luogoNascita || '-'})</td>
-          <td>${v.dataAmmissione}</td>
-          <td>${v.scadenzaAssicurazioneVolontario || 'NON INSERITA'}</td>
+          <td class="pdf-text-center pdf-nowrap">${idx + 1}</td>
+          <td class="pdf-nowrap">#${String(v.numeroTessera).padStart(3, '0')}</td>
+          <td><strong>${escapeHtml(v.cognome)} ${escapeHtml(v.nome)}</strong></td>
+          <td class="pdf-nowrap">${escapeHtml(v.codiceFiscale || '-')}</td>
+          <td>${escapeHtml(v.dataNascita || '-')} (${escapeHtml(v.luogoNascita || '-')})</td>
+          <td class="pdf-nowrap">${escapeHtml(v.dataAmmissione)}</td>
+          <td class="pdf-nowrap">${escapeHtml(v.scadenzaAssicurazioneVolontario || 'NON INSERITA')}</td>
         </tr>
       `
       )
       .join('');
 
-    w.document.write(`
-      <html>
-        <head>
-          <title>Registro dei Volontari - Art. 17 D.Lgs. 117/2017</title>
-          <style>
-            body { font-family: Arial, sans-serif; padding: 30px; color: #0f172a; font-size: 12px; }
-            h2 { margin: 0 0 4px 0; color: #1e3a8a; }
-            p { margin: 0 0 16px 0; color: #475569; }
-            table { width: 100%; border-collapse: collapse; margin-top: 10px; }
-            th, td { border: 1px solid #94a3b8; padding: 7px 8px; text-align: left; }
-            th { background: #f1f5f9; text-transform: uppercase; font-size: 11px; }
-            .footer { margin-top: 30px; display: flex; justify-content: space-between; font-size: 11px; }
-          </style>
-        </head>
-        <body>
-          <h2>${BRAND.nomeEnte} — REGISTRO DEI VOLONTARI NON OCCASIONALI</h2>
-          <p>${BRAND.codiceFiscaleEnte ? `C.F. ${BRAND.codiceFiscaleEnte} · ` : ''}
-          <p>Tenuto ai sensi dell'art. 17, comma 1, D.Lgs. 117/2017 e D.M. 06/10/2021 · Data stampa: ${oggi}</p>
-          <table>
-            <thead>
-              <tr>
-                <th>Progr.</th>
-                <th>Tessera</th>
-                <th>Cognome e Nome</th>
-                <th>Codice Fiscale</th>
-                <th>Data e Luogo Nascita</th>
-                <th>Inizio Attività</th>
-                <th>Scad. Polizza Art. 18</th>
-              </tr>
-            </thead>
-            <tbody>
-              ${righeHtml || '<tr><td colspan="7">Nessun volontario iscritto.</td></tr>'}
-            </tbody>
-          </table>
-          <div class="footer">
-            <div>Pagina vidimata ai sensi di legge</div>
-            <div>Il Presidente / Legale Rappresentante: ___________________________</div>
-          </div>
-          <script>window.print();</script>
-        </body>
-      </html>
-    `);
-    w.document.close();
+    const corpoHtml = `
+      <table>
+        <thead>
+          <tr>
+            <th style="width:6%;" class="pdf-text-center">Progr.</th>
+            <th style="width:8%;">Tessera</th>
+            <th style="width:22%;">Cognome e Nome</th>
+            <th style="width:17%;">Codice Fiscale</th>
+            <th style="width:22%;">Data e Luogo Nascita</th>
+            <th style="width:12%;">Inizio Attività</th>
+            <th style="width:13%;">Scad. Polizza Art. 18</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${righeHtml || '<tr><td colspan="7" class="pdf-empty">Nessun volontario iscritto.</td></tr>'}
+        </tbody>
+      </table>
+      <div class="pdf-sign-row">
+        <div class="pdf-sign-col">Pagina vidimata ai sensi di legge (D.M. 06/10/2021)</div>
+        <div class="pdf-sign-col pdf-sign-right">Il Presidente / Legale Rappresentante<br/><br/>___________________________</div>
+      </div>
+    `;
+
+    stampaDocumentoHtml('Registro dei Volontari non Occasionali', corpoHtml, {
+      orientamento: 'landscape',
+      mostraIntestazioneStandard: true,
+      sottotitolo: `Tenuto ai sensi dell&apos;art. 17, comma 1, D.Lgs. 117/2017 e D.M. 06/10/2021 · Iscritti: <strong>${volontari.length}</strong>`,
+    });
   };
 
   return (

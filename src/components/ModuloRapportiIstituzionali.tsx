@@ -24,6 +24,7 @@ import {
   calcolaStatoRapporti,
   calcolaTrasparenzaLegge124,
 } from '../utils/rapporti';
+import { escapeHtml, stampaDocumentoHtml } from '../utils/stampa';
 import {
   type AllegatoDocumento,
   type CapitoloBudgetRapporto,
@@ -561,18 +562,16 @@ export default function ModuloRapportiIstituzionali({
 
   const stampaSchedaRapportoA4 = (st: (typeof statiRapporti)[number]) => {
     const r = st.rapporto;
-    const w = window.open('', '_blank', 'width=920,height=720');
-    if (!w) return;
 
     const righeMovHtml = st.movimentiCollegati
       .map(
         (m) => `
         <tr>
-          <td>${m.data}</td>
-          <td>${m.protocollo || '-'}</td>
-          <td>${m.tipo.toUpperCase()} · ${m.categoriaRunts}</td>
-          <td>${m.descrizione}</td>
-          <td style="text-align:right;font-weight:bold;">${formatEuro(m.importo)}</td>
+          <td class="pdf-nowrap">${escapeHtml(m.data)}</td>
+          <td class="pdf-nowrap">${escapeHtml(m.protocollo || '-')}</td>
+          <td>${escapeHtml(m.tipo.toUpperCase())} · ${escapeHtml(m.categoriaRunts)}</td>
+          <td>${escapeHtml(m.descrizione)}</td>
+          <td class="pdf-text-right pdf-nowrap"><strong>${escapeHtml(formatEuro(m.importo))}</strong></td>
         </tr>`
       )
       .join('');
@@ -581,68 +580,51 @@ export default function ModuloRapportiIstituzionali({
       .map(
         (s) => `
         <tr>
-          <td>${s.descrizione}</td>
-          <td>${s.sogliaDa ?? '-'} → ${s.sogliaA ?? '∞'}</td>
-          <td style="text-align:right;">${formatEuro(s.importoUnitario)} (${s.unitaMisura})</td>
+          <td>${escapeHtml(s.descrizione)}</td>
+          <td class="pdf-nowrap">${escapeHtml(s.sogliaDa ?? '-')} → ${escapeHtml(s.sogliaA ?? '∞')}</td>
+          <td class="pdf-text-right pdf-nowrap">${escapeHtml(formatEuro(s.importoUnitario))} (${escapeHtml(s.unitaMisura)})</td>
         </tr>`
       )
       .join('');
 
-    w.document.write(`
-      <html>
-        <head>
-          <title>Scheda Rapporto Istituzionale — ${r.denominazioneControparte}</title>
-          <style>
-            @page { size: A4 portrait; margin: 15mm; }
-            body { font-family: Arial, sans-serif; font-size: 11px; color: #0f172a; line-height: 1.45; }
-            h1 { font-size: 15px; margin: 0 0 4px 0; color: ${BRAND.colorePrimarioHex}; text-transform: uppercase; }
-            .sub { border-bottom: 1.5px solid #cbd5e1; padding-bottom: 6px; margin-bottom: 10px; font-size: 10px; color: #475569; }
-            .box { border: 1px solid #cbd5e1; border-radius: 5px; padding: 8px 10px; margin-bottom: 10px; background: #f8fafc; }
-            table { width: 100%; border-collapse: collapse; margin-bottom: 10px; font-size: 10.5px; }
-            th, td { border: 1px solid #cbd5e1; padding: 5px; text-align: left; }
-            th { background: #e2e8f0; }
-          </style>
-        </head>
-        <body>
-          <h1>${BRAND.nomeEnte} — SCHEDA RAPPORTO / CONTRATTO &amp; RENDICONTAZIONE</h1>
-          <div class="sub">
-            ${BRAND.codiceFiscaleEnte ? `C.F. Ente: <strong>${BRAND.codiceFiscaleEnte}</strong> · ` : ''}
-            Categoria: <strong>${ETICHETTE_CATEGORIA_RAPPORTO[r.categoria]}</strong> · Sottotipo: <strong>${r.sottotipo}</strong>
-            ${r.protocollo ? ` · Protocollo: <strong>${r.protocollo}</strong>` : ''}
-          </div>
-          <div class="box">
-            <div><strong>Controparte:</strong> ${r.denominazioneControparte} ${r.cfPivaControparte ? `(CF/P.IVA ${r.cfPivaControparte})` : ''}</div>
-            <div><strong>Oggetto:</strong> ${r.oggetto}</div>
-            <div><strong>Validità:</strong> dal ${r.dataInizio}${r.dataScadenza ? ` al ${r.dataScadenza}` : ' (a tempo indeterminato)'} · <strong>Stato:</strong> ${r.stato.toUpperCase()}</div>
-            ${r.iban ? `<div><strong>IBAN:</strong> ${r.iban} ${r.filialeBanca ? `· Filiale ${r.filialeBanca}` : ''}</div>` : ''}
-            ${r.numeroPolizza ? `<div><strong>Polizza N.:</strong> ${r.numeroPolizza} ${r.massimaleEur ? `· Massimale ${formatEuro(r.massimaleEur)}` : ''}</div>` : ''}
-            ${r.cupCodice || r.cigCodice ? `<div><strong>CUP:</strong> ${r.cupCodice || '-'} · <strong>CIG:</strong> ${r.cigCodice || '-'}</div>` : ''}
-            ${r.deliberaCdRif ? `<div><strong>Delibera CD:</strong> ${r.deliberaCdRif}</div>` : ''}
-            <div><strong>Costi fissi / Franchigia:</strong> ${r.costoFissoEur ? `${formatEuro(r.costoFissoEur)} (${r.periodicitaFissa || '-'})` : 'Nessuno'} · Franchigia: ${r.franchigiaEur ? formatEuro(r.franchigiaEur) : 'N/D'}</div>
-          </div>
+    const corpoHtml = `
+      <div class="pdf-box">
+        <div><strong>Controparte:</strong> ${escapeHtml(r.denominazioneControparte)} ${r.cfPivaControparte ? `(CF/P.IVA ${escapeHtml(r.cfPivaControparte)})` : ''}</div>
+        <div><strong>Oggetto:</strong> ${escapeHtml(r.oggetto)}</div>
+        <div><strong>Validità:</strong> dal ${escapeHtml(r.dataInizio)}${r.dataScadenza ? ` al ${escapeHtml(r.dataScadenza)}` : ' (a tempo indeterminato)'} · <strong>Stato:</strong> ${escapeHtml(r.stato.toUpperCase())}</div>
+        ${r.iban ? `<div><strong>IBAN:</strong> ${escapeHtml(r.iban)} ${r.filialeBanca ? `· Filiale ${escapeHtml(r.filialeBanca)}` : ''}</div>` : ''}
+        ${r.numeroPolizza ? `<div><strong>Polizza N.:</strong> ${escapeHtml(r.numeroPolizza)} ${r.massimaleEur ? `· Massimale ${escapeHtml(formatEuro(r.massimaleEur))}` : ''}</div>` : ''}
+        ${r.cupCodice || r.cigCodice ? `<div><strong>CUP:</strong> ${escapeHtml(r.cupCodice || '-')} · <strong>CIG:</strong> ${escapeHtml(r.cigCodice || '-')}</div>` : ''}
+        ${r.deliberaCdRif ? `<div><strong>Delibera CD:</strong> ${escapeHtml(r.deliberaCdRif)}</div>` : ''}
+        <div><strong>Costi fissi / Franchigia:</strong> ${r.costoFissoEur ? `${escapeHtml(formatEuro(r.costoFissoEur))} (${escapeHtml(r.periodicitaFissa || '-')})` : 'Nessuno'} · Franchigia: ${r.franchigiaEur ? escapeHtml(formatEuro(r.franchigiaEur)) : 'N/D'}</div>
+      </div>
 
-          ${
-            righeScaglioniHtml
-              ? `<p><strong>Scaglioni &amp; Parametri Variabili</strong></p>
-                 <table><thead><tr><th>Voce / Fascia</th><th>Soglia</th><th style="text-align:right;">Tariffa</th></tr></thead><tbody>${righeScaglioniHtml}</tbody></table>`
-              : ''
-          }
+      ${
+        righeScaglioniHtml
+          ? `<div class="sec-title">Scaglioni &amp; Parametri Variabili</div>
+             <table><thead><tr><th>Voce / Fascia</th><th>Soglia</th><th class="pdf-text-right">Tariffa</th></tr></thead><tbody>${righeScaglioniHtml}</tbody></table>`
+          : ''
+      }
 
-          <div class="box">
-            <strong>Rendicontazione Finanziaria Reale (Prima Nota RUNTS)</strong><br/>
-            Entrate collegate: <strong>${formatEuro(st.totaleEntrate)}</strong> · Uscite collegate: <strong>${formatEuro(st.totaleUscite)}</strong> · Saldo netto: <strong>${formatEuro(st.saldoNettoMovimenti)}</strong>
-            ${r.budgetTotaleEur ? ` · Budget approvato: <strong>${formatEuro(r.budgetTotaleEur)}</strong> (Residuo: ${formatEuro(st.residuoBudget || 0)})` : ''}
-          </div>
+      <div class="pdf-box">
+        <div class="sec-title" style="margin-top:0;">Rendicontazione Finanziaria Reale (Prima Nota RUNTS)</div>
+        Entrate collegate: <strong>${escapeHtml(formatEuro(st.totaleEntrate))}</strong> · Uscite collegate: <strong>${escapeHtml(formatEuro(st.totaleUscite))}</strong> · Saldo netto: <strong>${escapeHtml(formatEuro(st.saldoNettoMovimenti))}</strong>
+        ${r.budgetTotaleEur ? ` · Budget approvato: <strong>${escapeHtml(formatEuro(r.budgetTotaleEur))}</strong> (Residuo: ${escapeHtml(formatEuro(st.residuoBudget || 0))})` : ''}
+      </div>
 
-          <table>
-            <thead><tr><th>Data</th><th>Protocollo</th><th>Tipo / RUNTS</th><th>Descrizione Movimento</th><th style="text-align:right;">Importo</th></tr></thead>
-            <tbody>${righeMovHtml || '<tr><td colspan="5">Nessun movimento di Prima Nota collegato.</td></tr>'}</tbody>
-          </table>
-          <script>window.print();</script>
-        </body>
-      </html>
-    `);
-    w.document.close();
+      <div class="sec-title">Movimenti Prima Nota Collegati</div>
+      <table>
+        <thead><tr><th style="width:12%;">Data</th><th style="width:17%;">Protocollo</th><th style="width:16%;">Tipo / RUNTS</th><th style="width:40%;">Descrizione Movimento</th><th style="width:15%;" class="pdf-text-right">Importo</th></tr></thead>
+        <tbody>${righeMovHtml || '<tr><td colspan="5" class="pdf-empty">Nessun movimento di Prima Nota collegato.</td></tr>'}</tbody>
+      </table>
+    `;
+
+    stampaDocumentoHtml('Scheda Rapporto / Contratto & Rendicontazione', corpoHtml, {
+      orientamento: 'portrait',
+      mostraIntestazioneStandard: true,
+      sottotitolo: `Categoria: <strong>${escapeHtml(ETICHETTE_CATEGORIA_RAPPORTO[r.categoria])}</strong> · Sottotipo: <strong>${escapeHtml(r.sottotipo)}</strong>${r.protocollo ? ` · Protocollo: <strong>${escapeHtml(r.protocollo)}</strong>` : ''}`,
+      stiliExtra: 'body { font-size: 10.5px; } table { font-size: 10px; }',
+    });
   };
 
   return (

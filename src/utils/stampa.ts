@@ -1,9 +1,144 @@
+import { BRAND } from '../branding';
+
+export type OrientamentoStampa = 'portrait' | 'landscape';
+
+export interface OpzioniStampaDocumento {
+  orientamento?: OrientamentoStampa;
+  sottotitolo?: string;
+  nomeEntePersonalizzato?: string;
+  cfEntePersonalizzato?: string;
+  stiliExtra?: string;
+  mostraIntestazioneStandard?: boolean;
+}
+
+/**
+ * Restituisce data e ora corrente in formato italiano DD/MM/YYYY, HH:MM.
+ */
+export function formatDataOraStampa(data: Date = new Date()): string {
+  const giorno = String(data.getDate()).padStart(2, '0');
+  const mese = String(data.getMonth() + 1).padStart(2, '0');
+  const anno = data.getFullYear();
+  const ore = String(data.getHours()).padStart(2, '0');
+  const minuti = String(data.getMinutes()).padStart(2, '0');
+  return `${giorno}/${mese}/${anno}, ${ore}:${minuti}`;
+}
+
+export function getLogoUrlAssoluto(): string {
+  if (typeof window === 'undefined') return BRAND.logoUrl;
+  return `${window.location.origin}${BRAND.logoUrl}`;
+}
+
+function escapeCssContent(val: string): string {
+  return val.replace(/\\/g, '\\\\').replace(/"/g, '\\"').replace(/\r?\n/g, ' ');
+}
+
+export function escapeHtml(val: unknown): string {
+  return String(val ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+/**
+ * Genera l'intestazione istituzionale standard PDF con logo, nome associazione in grassetto,
+ * fonte gestionale "E2S gestionale", data e ora in alto a destra.
+ */
+export function creaIntestazioneStampaHtml(params: {
+  titoloDocumento: string;
+  sottotitoloHtml?: string;
+  nomeEnte?: string;
+  cfEnte?: string;
+  dataOra?: string;
+}): string {
+  const logoSrc = getLogoUrlAssoluto();
+  const ente = (params.nomeEnte || BRAND.nomeEnte).trim() || BRAND.nomeEnte;
+  const cf = (params.cfEnte ?? BRAND.codiceFiscaleEnte).trim();
+  const dataOra = params.dataOra || formatDataOraStampa();
+
+  return `
+    <div class="pdf-letterhead">
+      <div class="pdf-lh-left">
+        <img src="${escapeHtml(logoSrc)}" alt="${escapeHtml(ente)}" class="pdf-logo" />
+        <div class="pdf-lh-brand">
+          <div class="pdf-ente"><strong>${escapeHtml(ente)}</strong>${cf ? `<span class="pdf-cf"> · C.F. ${escapeHtml(cf)}</span>` : ''}</div>
+          <div class="pdf-doc-title">${escapeHtml(params.titoloDocumento)}</div>
+          ${params.sottotitoloHtml ? `<div class="pdf-doc-sub">${params.sottotitoloHtml}</div>` : ''}
+        </div>
+      </div>
+      <div class="pdf-lh-right">
+        <div class="pdf-datetime">${escapeHtml(dataOra)}</div>
+        <div class="pdf-source">Fonte: <strong>${escapeHtml(BRAND.nomeApp)}</strong></div>
+      </div>
+    </div>
+  `;
+}
+
+/**
+ * Costruisce le regole CSS @page condivise con data/ora in alto a destra,
+ * fonte "E2S gestionale" in basso a sinistra e numerazione "Pagina X di Y" in basso a destra.
+ */
+function creaCssPagina(orientamento: OrientamentoStampa, dataOra: string, nomeEnte: string): string {
+  const margini = orientamento === 'landscape' ? '15mm 11mm 15mm 11mm' : '16mm 12mm 16mm 12mm';
+  const dataOraCss = escapeCssContent(dataOra);
+  const fonteCss = escapeCssContent(`${BRAND.nomeApp} — ${nomeEnte}`);
+
+  return `
+    @page {
+      size: A4 ${orientamento};
+      margin: ${margini};
+      @top-left { content: ""; }
+      @top-center { content: ""; }
+      @top-right {
+        content: "${dataOraCss}";
+        font-family: Arial, Helvetica, sans-serif;
+        font-size: 8.5pt;
+        color: #475569;
+        vertical-align: bottom;
+        padding-bottom: 3mm;
+      }
+      @bottom-left {
+        content: "${fonteCss}";
+        font-family: Arial, Helvetica, sans-serif;
+        font-size: 8pt;
+        color: #64748b;
+        vertical-align: top;
+        padding-top: 3mm;
+      }
+      @bottom-center { content: ""; }
+      @bottom-right {
+        content: "Pagina " counter(page) " di " counter(pages);
+        font-family: Arial, Helvetica, sans-serif;
+        font-size: 8.5pt;
+        font-weight: bold;
+        color: #334155;
+        vertical-align: top;
+        padding-top: 3mm;
+      }
+    }
+  `;
+}
+
 /**
  * Utility di stampa HTML sicura basata su iframe nascosto same-origin.
  * Evita popup blocker e window.open negli ambienti iframe / PWA.
  */
-export function stampaDocumentoHtml(titolo: string, corpoHtml: string, stiliExtra = ''): boolean {
+export function stampaDocumentoHtml(
+  titolo: string,
+  corpoHtml: string,
+  stiliExtraOrOpzioni: string | OpzioniStampaDocumento = {}
+): boolean {
   if (typeof document === 'undefined') return false;
+
+  const opts: OpzioniStampaDocumento =
+    typeof stiliExtraOrOpzioni === 'string'
+      ? { stiliExtra: stiliExtraOrOpzioni }
+      : stiliExtraOrOpzioni;
+
+  const orientamento: OrientamentoStampa = opts.orientamento || 'portrait';
+  const dataOra = formatDataOraStampa();
+  const ente = (opts.nomeEntePersonalizzato || BRAND.nomeEnte).trim() || BRAND.nomeEnte;
 
   const iframe = document.createElement('iframe');
   iframe.setAttribute('aria-hidden', 'true');
@@ -22,28 +157,222 @@ export function stampaDocumentoHtml(titolo: string, corpoHtml: string, stiliExtr
     return false;
   }
 
+  const headerHtml = opts.mostraIntestazioneStandard
+    ? creaIntestazioneStampaHtml({
+        titoloDocumento: titolo,
+        sottotitoloHtml: opts.sottotitolo,
+        nomeEnte: ente,
+        cfEnte: opts.cfEntePersonalizzato,
+        dataOra,
+      })
+    : '';
+
   const html = `<!doctype html>
 <html lang="it">
   <head>
     <meta charset="utf-8" />
-    <title>${escapeHtml(titolo)}</title>
+    <title>${escapeHtml(titolo)} — ${escapeHtml(ente)} (${escapeHtml(BRAND.nomeApp)})</title>
     <style>
-      @page { size: A4 portrait; margin: 16mm; }
-      body { font-family: Arial, Helvetica, sans-serif; color: #0f172a; font-size: 12px; line-height: 1.5; margin: 0; }
-      .doc-box { border: 1.5px solid #1E3A6D; padding: 24px; border-radius: 6px; }
-      .doc-header { border-bottom: 1px solid #cbd5e1; padding-bottom: 10px; margin-bottom: 16px; }
-      .doc-title { font-size: 15px; font-weight: bold; color: #1E3A6D; margin: 4px 0 0 0; }
-      .doc-sub { font-size: 11px; color: #475569; margin-top: 2px; }
-      .doc-amount { font-size: 18px; font-weight: bold; background: #f1f5f9; padding: 8px 14px; display: inline-block; margin: 12px 0; border-radius: 6px; }
-      .doc-note { font-size: 10.5px; color: #475569; margin-top: 18px; border-top: 1px dashed #cbd5e1; padding-top: 10px; }
-      .doc-sign-row { margin-top: 34px; display: flex; justify-content: space-between; gap: 24px; font-size: 11px; }
+      ${creaCssPagina(orientamento, dataOra, ente)}
+      * {
+        box-sizing: border-box;
+        -webkit-print-color-adjust: exact !important;
+        print-color-adjust: exact !important;
+      }
+      html, body {
+        margin: 0;
+        padding: 0;
+        font-family: Arial, Helvetica, sans-serif;
+        color: #0f172a;
+        background: #ffffff;
+        font-size: ${orientamento === 'landscape' ? '10px' : '11.5px'};
+        line-height: 1.45;
+      }
+      .pdf-letterhead {
+        display: flex;
+        justify-content: space-between;
+        align-items: flex-start;
+        gap: 14px;
+        border-bottom: 2px solid #012169;
+        padding-bottom: 9px;
+        margin-bottom: 13px;
+        break-inside: avoid;
+        page-break-inside: avoid;
+      }
+      .pdf-lh-left {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        min-width: 0;
+        flex: 1;
+      }
+      .pdf-logo {
+        height: ${orientamento === 'landscape' ? '38px' : '42px'};
+        width: auto;
+        max-width: 110px;
+        object-fit: contain;
+        flex-shrink: 0;
+      }
+      .pdf-lh-brand {
+        min-width: 0;
+      }
+      .pdf-ente {
+        font-size: ${orientamento === 'landscape' ? '12.5px' : '13px'};
+        color: #012169;
+        line-height: 1.25;
+      }
+      .pdf-ente strong {
+        font-weight: 700;
+      }
+      .pdf-cf {
+        font-size: 9.5px;
+        color: #475569;
+        font-weight: normal;
+      }
+      .pdf-doc-title {
+        font-size: ${orientamento === 'landscape' ? '13px' : '14px'};
+        font-weight: bold;
+        color: #1E3A6D;
+        text-transform: uppercase;
+        letter-spacing: 0.2px;
+        margin-top: 2px;
+        line-height: 1.25;
+      }
+      .pdf-doc-sub {
+        font-size: 9.8px;
+        color: #475569;
+        margin-top: 2px;
+        line-height: 1.35;
+      }
+      .pdf-lh-right {
+        text-align: right;
+        flex-shrink: 0;
+        white-space: nowrap;
+        font-size: 9.5px;
+        color: #475569;
+        line-height: 1.4;
+      }
+      .pdf-datetime {
+        font-weight: bold;
+        color: #334155;
+        font-variant-numeric: tabular-nums;
+      }
+      .pdf-source {
+        color: #64748b;
+        margin-top: 2px;
+      }
+      .pdf-source strong {
+        color: #012169;
+      }
+      .doc-box {
+        border: 1.5px solid #1E3A6D;
+        padding: 18px 20px;
+        border-radius: 6px;
+        break-inside: avoid;
+        page-break-inside: avoid;
+      }
+      .doc-header {
+        border-bottom: 1px solid #cbd5e1;
+        padding-bottom: 10px;
+        margin-bottom: 14px;
+      }
+      .doc-title { font-size: 14px; font-weight: bold; color: #1E3A6D; margin: 4px 0 0 0; }
+      .doc-sub { font-size: 10.5px; color: #475569; margin-top: 2px; }
+      .doc-amount { font-size: 16px; font-weight: bold; background: #f1f5f9; border: 1px solid #cbd5e1; padding: 8px 14px; display: inline-block; margin: 10px 0; border-radius: 6px; }
+      .doc-note { font-size: 10px; color: #475569; margin-top: 14px; border-top: 1px dashed #cbd5e1; padding-top: 8px; break-inside: avoid; }
+      .doc-sign-row { margin-top: 28px; display: flex; justify-content: space-between; gap: 24px; font-size: 10.5px; break-inside: avoid; page-break-inside: avoid; }
       .doc-sign-col { flex: 1; }
       .doc-check { display: inline-block; width: 12px; height: 12px; border: 1px solid #334155; text-align: center; line-height: 11px; font-size: 10px; margin-right: 6px; font-weight: bold; }
-      h3.doc-sec { font-size: 11.5px; text-transform: uppercase; color: #1E3A6D; margin: 14px 0 6px 0; border-bottom: 1px solid #e2e8f0; padding-bottom: 2px; }
-      ${stiliExtra}
+      h1, h2, h3, .sec-title, .sec, .doc-sec, .turno-title {
+        break-after: avoid;
+        page-break-after: avoid;
+      }
+      h3.doc-sec, .sec-title {
+        font-size: 10.5px;
+        font-weight: bold;
+        text-transform: uppercase;
+        color: #1E3A6D;
+        margin: 12px 0 5px 0;
+        border-bottom: 1px solid #e2e8f0;
+        padding-bottom: 2px;
+      }
+      table {
+        width: 100%;
+        border-collapse: collapse;
+        margin-top: 8px;
+        margin-bottom: 10px;
+        overflow-wrap: anywhere;
+        word-wrap: break-word;
+      }
+      thead { display: table-header-group; }
+      tfoot { display: table-footer-group; }
+      tr, .box, .decl, .delibera, .turno-box, .totals, .sign, .signs, .sign-area, .pdf-card {
+        break-inside: avoid;
+        page-break-inside: avoid;
+      }
+      th, td {
+        border: 1px solid #94a3b8;
+        padding: 5px 7px;
+        text-align: left;
+        vertical-align: top;
+      }
+      th {
+        background: #eef2f7;
+        color: #012169;
+        text-transform: uppercase;
+        font-size: 9px;
+        font-weight: bold;
+        letter-spacing: 0.25px;
+      }
+      .pdf-box {
+        border: 1px solid #cbd5e1;
+        border-radius: 6px;
+        padding: 9px 11px;
+        margin-bottom: 10px;
+        background: #f8fafc;
+        break-inside: avoid;
+        page-break-inside: avoid;
+      }
+      .pdf-grid-2 {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 6px 14px;
+      }
+      .pdf-pre {
+        white-space: pre-line;
+      }
+      .pdf-text-right { text-align: right; }
+      .pdf-text-center { text-align: center; }
+      .pdf-nowrap { white-space: nowrap; }
+      .pdf-sign-row {
+        margin-top: 26px;
+        display: flex;
+        justify-content: space-between;
+        gap: 24px;
+        font-size: 10.5px;
+        break-inside: avoid;
+        page-break-inside: avoid;
+      }
+      .pdf-sign-col { flex: 1; }
+      .pdf-sign-right { text-align: right; }
+      .pdf-empty { color: #64748b; font-style: italic; }
+      .pdf-footer-meta {
+        margin-top: 14px;
+        padding-top: 6px;
+        border-top: 1px solid #e2e8f0;
+        display: flex;
+        justify-content: space-between;
+        font-size: 8.5px;
+        color: #64748b;
+        break-inside: avoid;
+      }
+      ${opts.stiliExtra || ''}
     </style>
   </head>
-  <body>${corpoHtml}</body>
+  <body>
+    ${headerHtml}
+    ${corpoHtml}
+  </body>
 </html>`;
 
   docIframe.open();
@@ -55,26 +384,66 @@ export function stampaDocumentoHtml(titolo: string, corpoHtml: string, stiliExtr
       if (iframe.parentNode) {
         iframe.parentNode.removeChild(iframe);
       }
-    }, 1000);
+    }, 1200);
+  };
+
+  const attesaImmagini = async () => {
+    const imgs = Array.from(docIframe.images || []);
+    if (imgs.length === 0) return;
+    await Promise.race([
+      Promise.all(
+        imgs.map((img) =>
+          img.complete
+            ? Promise.resolve()
+            : new Promise<void>((resolve) => {
+                img.addEventListener('load', () => resolve(), { once: true });
+                img.addEventListener('error', () => resolve(), { once: true });
+              })
+        )
+      ),
+      new Promise<void>((resolve) => setTimeout(resolve, 600)),
+    ]);
   };
 
   setTimeout(() => {
-    try {
-      win.focus();
-      win.print();
-    } finally {
-      cleanup();
-    }
-  }, 150);
+    attesaImmagini().finally(() => {
+      try {
+        win.focus();
+        win.print();
+      } finally {
+        cleanup();
+      }
+    });
+  }, 120);
 
   return true;
 }
 
-export function escapeHtml(val: unknown): string {
-  return String(val ?? '')
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&#39;');
+/**
+ * Stampa la pagina corrente (es. Rendiconto Modello D RUNTS) iniettando regole @page dinamiche
+ * con data/ora aggiornata in alto a destra, fonte "E2S gestionale" e "Pagina X di Y" in basso a destra.
+ */
+export function stampaPaginaCorrente(params?: {
+  orientamento?: OrientamentoStampa;
+  nomeEnte?: string;
+}): void {
+  if (typeof document === 'undefined' || typeof window === 'undefined') return;
+  const orientamento = params?.orientamento || 'portrait';
+  const nomeEnte = (params?.nomeEnte || BRAND.nomeEnte).trim() || BRAND.nomeEnte;
+  const dataOra = formatDataOraStampa();
+
+  const styleId = 'e2s-dynamic-print-page-style';
+  document.getElementById(styleId)?.remove();
+
+  const styleEl = document.createElement('style');
+  styleEl.id = styleId;
+  styleEl.textContent = `@media print { ${creaCssPagina(orientamento, dataOra, nomeEnte)} }`;
+  document.head.appendChild(styleEl);
+
+  const rimuovi = () => {
+    document.getElementById(styleId)?.remove();
+    window.removeEventListener('afterprint', rimuovi);
+  };
+  window.addEventListener('afterprint', rimuovi);
+  setTimeout(() => window.print(), 40);
 }

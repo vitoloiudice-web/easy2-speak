@@ -21,7 +21,12 @@ import {
   calcolaTestAttivitaDiverseArt6,
 } from '../utils/contabilita';
 import { SOGLIA_TRASPARENZA_L124, calcolaTrasparenzaLegge124 } from '../utils/rapporti';
-import { escapeHtml, stampaDocumentoHtml } from '../utils/stampa';
+import {
+  escapeHtml,
+  formatDataOraStampa,
+  stampaDocumentoHtml,
+  stampaPaginaCorrente,
+} from '../utils/stampa';
 import {
   Printer,
   FileCheck2,
@@ -204,11 +209,6 @@ export default function ModuloRunts({
 
     const bodyHtml = `
       <div class="doc-box">
-        <div class="doc-header">
-          <strong>${escapeHtml(nomeAssociazione)}</strong>
-          ${cfAssociazione ? `<br/>Codice Fiscale: ${escapeHtml(cfAssociazione)}` : ''}
-          <div class="doc-title">${escapeHtml(titoloDoc)}</div>
-        </div>
         <p><strong>Documento N.:</strong> ${escapeHtml(m.protocollo || m.numeroRicevuta || m.id.slice(0, 6).toUpperCase())} &nbsp;|&nbsp; <strong>Data:</strong> ${escapeHtml(m.data)}</p>
         <p><strong>Soggetto:</strong> ${socio ? `${escapeHtml(socio.cognome)} ${escapeHtml(socio.nome)} (C.F. ${escapeHtml(socio.codiceFiscale || 'non indicato')})` : 'Vedi causale'}</p>
         <p><strong>Causale:</strong> ${escapeHtml(m.descrizione)}</p>
@@ -225,7 +225,13 @@ export default function ModuloRunts({
         </div>
       </div>
     `;
-    stampaDocumentoHtml(titoloDoc, bodyHtml);
+    stampaDocumentoHtml(titoloDoc, bodyHtml, {
+      orientamento: 'portrait',
+      mostraIntestazioneStandard: true,
+      nomeEntePersonalizzato: nomeAssociazione,
+      cfEntePersonalizzato: cfAssociazione,
+      sottotitolo: `Documento N.: <strong>${escapeHtml(m.protocollo || m.numeroRicevuta || m.id.slice(0, 6).toUpperCase())}</strong> · Data: <strong>${escapeHtml(m.data)}</strong>`,
+    });
   };
 
   const movimentiRicevute = useMemo(
@@ -273,7 +279,7 @@ export default function ModuloRunts({
 
         <button
           type="button"
-          onClick={() => window.print()}
+          onClick={() => stampaPaginaCorrente({ orientamento: 'portrait', nomeEnte: nomeAssociazione })}
           style={{ backgroundColor: BRAND.colorePrimarioHex }}
           className="inline-flex items-center gap-2 px-4 py-2 hover:opacity-95 text-white rounded-lg text-sm font-semibold transition cursor-pointer"
         >
@@ -328,15 +334,40 @@ export default function ModuloRunts({
       </div>
 
       {/* PROSPETTO RENDICONTO PER CASSA MODELLO D RUNTS */}
-      <div className="bg-white rounded-xl border border-slate-200 p-5 shadow-xs space-y-5">
-        <div className="border-b border-slate-200 pb-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+      <div className="bg-white rounded-xl border border-slate-200 p-5 shadow-xs space-y-5 print:shadow-none print:border-0 print:p-0">
+        {/* TESTATA ISTITUZIONALE DEDICATA ALLA STAMPA PDF */}
+        <div className="hidden print:flex justify-between items-start gap-4 border-b-2 border-[#012169] pb-3 mb-3 print-avoid-break">
+          <div className="flex items-center gap-3 min-w-0">
+            <img src={BRAND.logoUrl} alt={nomeAssociazione} className="h-11 w-auto object-contain shrink-0" />
+            <div className="min-w-0">
+              <div className="text-[13px] text-[#012169] leading-tight">
+                <strong>{nomeAssociazione}</strong>
+                {cfAssociazione ? <span className="text-[10px] font-normal text-slate-600"> · C.F. {cfAssociazione}</span> : null}
+              </div>
+              <div className="text-[14px] font-bold uppercase text-[#1E3A6D] leading-tight mt-0.5">
+                Rendiconto per Cassa (Modello D — D.M. 05/03/2020)
+              </div>
+              <div className="text-[10px] text-slate-600 mt-0.5">
+                Esercizio Finanziario <strong>{annoBilancio}</strong> · Riclassificazione automatica
+              </div>
+            </div>
+          </div>
+          <div className="text-right shrink-0 text-[9.5px] text-slate-600 leading-snug whitespace-nowrap">
+            <div className="font-bold text-slate-800 font-mono">{formatDataOraStampa()}</div>
+            <div>
+              Fonte: <strong className="text-[#012169]">{BRAND.nomeApp}</strong>
+            </div>
+          </div>
+        </div>
+
+        <div className="border-b border-slate-200 pb-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2 print:hidden">
           <div>
             <h3 className="font-bold text-base text-slate-900 flex items-center gap-2">
               <FileCheck2 className="w-5 h-5 text-blue-900" />
               Rendiconto per Cassa (Modello D — D.M. 05/03/2020)
             </h3>
             <p className="text-xs text-slate-500">
-              {nomeAssociazione} {cfAssociazione ? `· CF ${cfAssociazione}` : ''} · Esercizio Finanziario {annoBilancio} · Riclassificazione automatica
+              <strong className="text-slate-800">{nomeAssociazione}</strong> {cfAssociazione ? `· CF ${cfAssociazione}` : ''} · Esercizio Finanziario {annoBilancio} · Riclassificazione automatica
             </p>
           </div>
           <div className="sm:text-right">
@@ -345,6 +376,13 @@ export default function ModuloRunts({
               {formatEuro(bilancioRunts.avanzo)}
             </div>
           </div>
+        </div>
+
+        <div className="hidden print:flex justify-between items-center px-3 py-2 rounded-lg bg-slate-50 border border-slate-300 text-xs print-avoid-break">
+          <span className="font-bold uppercase text-slate-700">Avanzo / Disavanzo Esercizio {annoBilancio}</span>
+          <span className={`text-sm font-mono font-bold ${bilancioRunts.avanzo >= 0 ? 'text-emerald-700' : 'text-red-700'}`}>
+            {formatEuro(bilancioRunts.avanzo)}
+          </span>
         </div>
 
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
@@ -402,7 +440,7 @@ export default function ModuloRunts({
         </div>
 
         {/* RICONCILIAZIONE CASSA / BANCA & GIROCONTI INTERNI (CALCE MODELLO D) */}
-        <div className="border border-slate-200 rounded-xl p-4 bg-slate-50/70 space-y-3">
+        <div className="border border-slate-200 rounded-xl p-4 bg-slate-50/70 space-y-3 print-avoid-break">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
             <h4 className="text-xs font-bold uppercase text-slate-800 flex items-center gap-1.5">
               <ArrowLeftRight className="w-4 h-4 text-indigo-700" />

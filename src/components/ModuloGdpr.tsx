@@ -249,58 +249,99 @@ export default function ModuloGdpr({ voci, soci }: Props) {
     const nomine = voci.filter((v) => v.tipologia === 'nomina');
     const richieste = voci.filter((v) => v.tipologia === 'richiesta_interessato');
 
+    const righeTrattamenti = trattamenti
+      .map(
+        (t) => `
+        <tr>
+          <td><strong>${escapeHtml(t.titolo)}</strong><br/><small>${escapeHtml(t.dataRiferimento)} · ${escapeHtml(t.stato)}</small></td>
+          <td>${escapeHtml(t.finalita || '-')}</td>
+          <td>${escapeHtml(t.baseGiuridica || '-')}</td>
+          <td>${escapeHtml(t.categorieDati || '-')}</td>
+          <td>${escapeHtml(t.tempoConservazione || '-')}</td>
+          <td>${escapeHtml(t.misureSicurezza || '-')}</td>
+        </tr>`
+      )
+      .join('');
+
+    const righeNomine = nomine
+      .map(
+        (n) => `
+        <tr>
+          <td><strong>${escapeHtml(n.soggettoCoinvolto || n.titolo)}</strong></td>
+          <td>${escapeHtml(n.ruoloOdiritto || n.titolo)}</td>
+          <td class="pdf-nowrap">${escapeHtml(n.dataRiferimento)}</td>
+          <td>${escapeHtml(n.stato)}</td>
+        </tr>`
+      )
+      .join('');
+
+    const righeRichieste = richieste
+      .map(
+        (r) => `
+        <tr>
+          <td><strong>${escapeHtml(r.titolo)}</strong></td>
+          <td>${escapeHtml(r.soggettoCoinvolto || '-')}</td>
+          <td>${escapeHtml(r.ruoloOdiritto || '-')}</td>
+          <td class="pdf-nowrap">${escapeHtml(r.scadenzaRisposta || '-')}</td>
+          <td>${escapeHtml(r.stato)}</td>
+        </tr>`
+      )
+      .join('');
+
     const bodyHtml = `
-      <div class="doc-box">
-        <div class="doc-header">
-          <strong>${escapeHtml(BRAND.nomeEnte)}</strong>${BRAND.codiceFiscaleEnte ? ` · CF ${escapeHtml(BRAND.codiceFiscaleEnte)}` : ''}
-          <div class="doc-title">REGISTRO GDPR SEMPLIFICATO &amp; TRATTAMENTI DATI (Reg. UE 2016/679)</div>
-          <div class="doc-sub">Generato il ${escapeHtml(oggi)} · Soci attivi con informativa acquisita: ${statistiche.conPrivacy}/${statistiche.sociAttiviCount}</div>
-        </div>
-        <h3 class="doc-sec">1. Registro delle Attività di Trattamento (${trattamenti.length})</h3>
-        ${
-          trattamenti.length === 0
-            ? '<p>Nessun trattamento censito.</p>'
-            : trattamenti
-                .map(
-                  (t) => `<p style="margin:6px 0;padding:6px;border:1px solid #cbd5e1;border-radius:4px;">
-                    <strong>${escapeHtml(t.titolo)}</strong> (${escapeHtml(t.dataRiferimento)} · ${escapeHtml(t.stato)})<br/>
-                    <em>Finalità:</em> ${escapeHtml(t.finalita || '-')}<br/>
-                    <em>Base giuridica:</em> ${escapeHtml(t.baseGiuridica || '-')}<br/>
-                    <em>Dati:</em> ${escapeHtml(t.categorieDati || '-')} · <em>Conservazione:</em> ${escapeHtml(t.tempoConservazione || '-')}<br/>
-                    <em>Misure sicurezza:</em> ${escapeHtml(t.misureSicurezza || '-')}
-                  </p>`
-                )
-                .join('')
-        }
-        <h3 class="doc-sec">2. Nomine Autorizzati al Trattamento (${nomine.length})</h3>
-        ${
-          nomine.length === 0
-            ? '<p>Nessuna nomina registrata.</p>'
-            : `<ul>${nomine
-                .map(
-                  (n) =>
-                    `<li><strong>${escapeHtml(n.soggettoCoinvolto || n.titolo)}</strong> — ${escapeHtml(n.ruoloOdiritto || n.titolo)} (${escapeHtml(n.dataRiferimento)})</li>`
-                )
-                .join('')}</ul>`
-        }
-        <h3 class="doc-sec">3. Registro Richieste Interessati (${richieste.length})</h3>
-        ${
-          richieste.length === 0
-            ? '<p>Nessuna richiesta interessati registrata.</p>'
-            : `<ul>${richieste
-                .map(
-                  (r) =>
-                    `<li><strong>${escapeHtml(r.titolo)}</strong> — ${escapeHtml(r.soggettoCoinvolto || '-')} · ${escapeHtml(r.ruoloOdiritto || '-')} · Stato: ${escapeHtml(r.stato)}${r.scadenzaRisposta ? ` (scad. ${escapeHtml(r.scadenzaRisposta)})` : ''}</li>`
-                )
-                .join('')}</ul>`
-        }
-        <div class="doc-sign-row">
-          <div class="doc-sign-col">Titolare del Trattamento (${escapeHtml(BRAND.nomeEnte)})<br/><br/>___________________________</div>
-          <div class="doc-sign-col" style="text-align:right;">Data e Firma<br/><br/>___________________________</div>
-        </div>
+      <h3 class="doc-sec" style="margin-top:0;">1. Registro delle Attività di Trattamento (${trattamenti.length})</h3>
+      <table>
+        <thead>
+          <tr>
+            <th style="width:18%;">Trattamento</th>
+            <th style="width:18%;">Finalità</th>
+            <th style="width:18%;">Base Giuridica</th>
+            <th style="width:16%;">Categorie Dati</th>
+            <th style="width:12%;">Conservazione</th>
+            <th style="width:18%;">Misure Sicurezza</th>
+          </tr>
+        </thead>
+        <tbody>${righeTrattamenti || '<tr><td colspan="6" class="pdf-empty">Nessun trattamento censito.</td></tr>'}</tbody>
+      </table>
+
+      <h3 class="doc-sec">2. Nomine Autorizzati al Trattamento (${nomine.length})</h3>
+      <table>
+        <thead>
+          <tr>
+            <th style="width:32%;">Soggetto Incaricato</th>
+            <th style="width:40%;">Ruolo / Ambito</th>
+            <th style="width:14%;">Data</th>
+            <th style="width:14%;">Stato</th>
+          </tr>
+        </thead>
+        <tbody>${righeNomine || '<tr><td colspan="4" class="pdf-empty">Nessuna nomina registrata.</td></tr>'}</tbody>
+      </table>
+
+      <h3 class="doc-sec">3. Registro Richieste Interessati — Art. 15–22 GDPR (${richieste.length})</h3>
+      <table>
+        <thead>
+          <tr>
+            <th style="width:28%;">Oggetto</th>
+            <th style="width:22%;">Interessato</th>
+            <th style="width:22%;">Diritto Esercitato</th>
+            <th style="width:14%;">Scadenza</th>
+            <th style="width:14%;">Stato</th>
+          </tr>
+        </thead>
+        <tbody>${righeRichieste || '<tr><td colspan="5" class="pdf-empty">Nessuna richiesta interessati registrata.</td></tr>'}</tbody>
+      </table>
+
+      <div class="pdf-sign-row">
+        <div class="pdf-sign-col">Titolare del Trattamento (<strong>${escapeHtml(BRAND.nomeEnte)}</strong>)<br/><br/>___________________________</div>
+        <div class="pdf-sign-col pdf-sign-right">Data e Firma<br/><br/>___________________________</div>
       </div>
     `;
-    stampaDocumentoHtml(`Registro GDPR - ${BRAND.nomeEnte}`, bodyHtml);
+
+    stampaDocumentoHtml('Registro GDPR Semplificato & Trattamenti Dati', bodyHtml, {
+      orientamento: 'landscape',
+      mostraIntestazioneStandard: true,
+      sottotitolo: `Reg. UE 2016/679 (GDPR) · Soci attivi con informativa acquisita: <strong>${statistiche.conPrivacy}/${statistiche.sociAttiviCount}</strong>`,
+    });
   };
 
   return (

@@ -14,6 +14,7 @@ import {
   type StatoFatturaCalcolato,
 } from '../utils/contabilita';
 import { ETICHETTE_CATEGORIA_RAPPORTO } from '../utils/rapporti';
+import { escapeHtml, stampaDocumentoHtml } from '../utils/stampa';
 import {
   VOCI_RUNTS_ENTRATE,
   VOCI_RUNTS_USCITE,
@@ -720,77 +721,60 @@ export default function ModuloTesoreriaFatture({
   };
 
   const stampaFattura = (f: FatturaTesoriere) => {
-    const w = window.open('', '_blank', 'width=900,height=650');
-    if (!w) return;
     const tipo = getTipoDocumentoFattura(f);
     const titoloStampa =
       tipo === 'proforma'
-        ? 'AVVISO PRO-FORMA / RICHIESTA PAGAMENTO (NON VALIDO AI FINI FISCALI — Art. 6 DPR 633/72)'
+        ? 'Avviso Pro-Forma / Richiesta Pagamento (Non valido ai fini fiscali — Art. 6 DPR 633/72)'
         : tipo === 'nota_credito'
-          ? `NOTA DI CREDITO TD04 ${f.direzione === 'emessa_vs_terzi' ? 'EMESSA' : 'RICEVUTA'}`
+          ? `Nota di Credito TD04 ${f.direzione === 'emessa_vs_terzi' ? 'Emessa' : 'Ricevuta'}`
           : f.direzione === 'emessa_vs_terzi'
-            ? 'FATTURA EMESSA VS TERZI'
-            : 'FATTURA RICEVUTA DA TERZI';
+            ? 'Fattura Emessa vs Terzi'
+            : 'Fattura Ricevuta da Terzi';
 
     const righeHtml = (f.righe || [])
       .map(
         (r) => `
         <tr>
-          <td>${escapeXml(r.descrizione)}</td>
-          <td style="text-align:right">${r.quantita}</td>
-          <td style="text-align:right">${formatEuro(r.prezzoUnitario)}</td>
-          <td style="text-align:right">${r.aliquotaIvaPct}%</td>
-          <td style="text-align:right">${formatEuro(r.quantita * r.prezzoUnitario)}</td>
+          <td>${escapeHtml(r.descrizione)}</td>
+          <td class="pdf-text-right pdf-nowrap">${r.quantita}</td>
+          <td class="pdf-text-right pdf-nowrap">${escapeHtml(formatEuro(r.prezzoUnitario))}</td>
+          <td class="pdf-text-right pdf-nowrap">${r.aliquotaIvaPct}%</td>
+          <td class="pdf-text-right pdf-nowrap"><strong>${escapeHtml(formatEuro(r.quantita * r.prezzoUnitario))}</strong></td>
         </tr>
       `
       )
       .join('');
 
-    w.document.write(`
-      <html>
-        <head>
-          <title>${escapeXml(f.numeroFattura)}</title>
-          <style>
-            @page { size: A4 portrait; margin: 18mm; }
-            body { font-family: Arial, sans-serif; color: #0f172a; font-size: 12px; }
-            h1 { font-size: 15px; margin: 0 0 4px 0; color: ${BRAND.colorePrimarioHex}; }
-            .meta { font-size: 11px; color: #475569; margin-bottom: 16px; border-bottom: 1px solid #cbd5e1; padding-bottom: 8px; }
-            .proforma-note { background: #fffbeb; border: 1px solid #f59e0b; padding: 8px 10px; font-size: 11px; margin-bottom: 12px; }
-            table { width: 100%; border-collapse: collapse; margin-top: 12px; }
-            th, td { border: 1px solid #94a3b8; padding: 6px 8px; text-align: left; font-size: 11px; }
-            th { background: #f1f5f9; text-transform: uppercase; font-size: 10px; }
-            .totals { margin-top: 14px; text-align: right; font-size: 12px; }
-          </style>
-        </head>
-        <body>
-          <h1>${escapeXml(BRAND.nomeEnte)} — ${titoloStampa}</h1>
-          <div class="meta">
-            Numero: <strong>${escapeXml(f.numeroFattura)}</strong> · Data: <strong>${escapeXml(f.dataEmissione)}</strong>${f.dataScadenza ? ` · Scadenza: <strong>${escapeXml(f.dataScadenza)}</strong>` : ''} · Controparte: <strong>${escapeXml(f.soggettoTerzo)}</strong>
-            ${f.cfPivaTerzo ? ` · C.F./P.IVA: ${escapeXml(f.cfPivaTerzo)}` : ''}
-          </div>
-          ${tipo === 'proforma' ? `<div class="proforma-note">Documento privo di valenza fiscale e IVA (Art. 6 DPR 633/72). La fattura elettronica definitiva verrà emessa entro 12 giorni dall'incasso (Art. 21 DPR 633/72).</div>` : ''}
-          <table>
-            <thead>
-              <tr>
-                <th>Descrizione</th>
-                <th style="text-align:right">Q.tà</th>
-                <th style="text-align:right">Prezzo Un.</th>
-                <th style="text-align:right">IVA</th>
-                <th style="text-align:right">Imponibile Riga</th>
-              </tr>
-            </thead>
-            <tbody>${righeHtml}</tbody>
-          </table>
-          <div class="totals">
-            <div>Imponibile: <strong>${formatEuro(f.imponibile)}</strong></div>
-            <div>IVA: <strong>${formatEuro(f.ivaTotale)}</strong></div>
-            <div>Totale Documento: <strong>${formatEuro(f.totaleDocumento)}</strong></div>
-          </div>
-          <script>window.print();</script>
-        </body>
-      </html>
-    `);
-    w.document.close();
+    const corpoHtml = `
+      ${
+        tipo === 'proforma'
+          ? `<div style="background:#fffbeb;border:1px solid #d97706;border-radius:6px;padding:8px 10px;font-size:10.5px;margin-bottom:10px;break-inside:avoid;">Documento privo di valenza fiscale e IVA (Art. 6 DPR 633/72). La fattura elettronica definitiva verrà emessa entro 12 giorni dall&apos;incasso (Art. 21 DPR 633/72).</div>`
+          : ''
+      }
+      <table>
+        <thead>
+          <tr>
+            <th style="width:48%;">Descrizione</th>
+            <th style="width:10%;" class="pdf-text-right">Q.tà</th>
+            <th style="width:15%;" class="pdf-text-right">Prezzo Un.</th>
+            <th style="width:10%;" class="pdf-text-right">IVA</th>
+            <th style="width:17%;" class="pdf-text-right">Imponibile Riga</th>
+          </tr>
+        </thead>
+        <tbody>${righeHtml}</tbody>
+      </table>
+      <div class="pdf-box pdf-text-right totals" style="margin-top:12px;">
+        <div>Imponibile: <strong>${escapeHtml(formatEuro(f.imponibile))}</strong></div>
+        <div>IVA: <strong>${escapeHtml(formatEuro(f.ivaTotale))}</strong></div>
+        <div style="font-size:13px;color:#012169;margin-top:4px;">Totale Documento: <strong>${escapeHtml(formatEuro(f.totaleDocumento))}</strong></div>
+      </div>
+    `;
+
+    stampaDocumentoHtml(titoloStampa, corpoHtml, {
+      orientamento: 'portrait',
+      mostraIntestazioneStandard: true,
+      sottotitolo: `Numero: <strong>${escapeHtml(f.numeroFattura)}</strong> · Data: <strong>${escapeHtml(f.dataEmissione)}</strong>${f.dataScadenza ? ` · Scadenza: <strong>${escapeHtml(f.dataScadenza)}</strong>` : ''} · Controparte: <strong>${escapeHtml(f.soggettoTerzo)}</strong>${f.cfPivaTerzo ? ` · C.F./P.IVA: ${escapeHtml(f.cfPivaTerzo)}` : ''}`,
+    });
   };
 
   const vociMovimentoDisponibili = useMemo(() => {

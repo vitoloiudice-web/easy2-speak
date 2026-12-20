@@ -1,8 +1,8 @@
 # Project State — E2S gestionale (`easy2speak APS`)
 
 - **Ultimo aggiornamento**: 2026-12-20
-- **Richiesta corrente**: #60 (2026-12-20)
-- **Sprint attivo / completato**: Sprint 19, 20, 22, 23, 24 (2026-12-20; **Sprint 21 RBAC saltato** su indicazione utente) + UX nav PC/smartphone (`soci-organi`: `Libro Soci`, `Cariche`, `Volontari & QR`, `Eventi & Turni`; `normativa-privacy`: `Costituzione & Statuto`, `GDPR & Privacy`, `RUNTS & PDF`; bottone attivo `#FFDC00` / `#012169`). Precedenti cristallizzati: Sprint 01–18 (2026-12-18).
+- **Richiesta corrente**: #61 (2026-12-20)
+- **Sprint attivo / completato**: Sprint 19, 20, 22, 23, 24 + UX nav PC/smartphone (`soci-organi`, `normativa-privacy`, attivo `#FFDC00`/`#012169`) + **Standardizzazione PDF/Stampa** (`src/utils/stampa.ts`, `BRAND.nomeEnte = 'Easy2Speak APS'`, 16 output unificati con logo, fonte `E2S gestionale`, data/ora `@top-right`, `Pagina X di Y` `@bottom-right`, A4 portrait/landscape, zero `window.open` legacy). Precedenti cristallizzati: Sprint 01–18.
 - **Stato build / typecheck**: `vite build` OK, `tsc --noEmit` OK, verifica SSR/funzionale OK (`SPRINTS_19_20_22_23_24_COHERENCE_OK`)
 
 ## Architettura Cristallizzata
@@ -15,12 +15,12 @@
 - **Core (`src/`)**:
   - `src/firebase.ts`: inizializzazione progetto `easy2-speak` (`auth`, `db` IndexedDB multi-tab, `storage`), fallback da config / env `VITE_FIREBASE_*`.
   - `src/index.css`: token semantici riposanti `--e2s-*` (`#f3f5f9`, `#dde3ed`, `#162238`, `#1e3a6d`, `#b47b00`, `#a62639`, `#1b7a54`), tipografia `Plus Jakarta Sans` + `JetBrains Mono` con `tabular-nums`, `:focus-visible`, `@media (prefers-reduced-motion: reduce)` e `@media print` (Sprint 18).
-  - `src/branding.ts`: `BRAND` (`E2S gestionale`, `easy2speak APS`, palette riposante `#1E3A6D` / `#C69214` / `#A62639` + colori logo esatti `coloreLogoBluHex: '#012169'` / `coloreLogoGialloHex: '#FFDC00'`).
+  - `src/branding.ts`: `BRAND` (`E2S gestionale`, **`Easy2Speak APS`**, palette riposante `#1E3A6D` / `#C69214` / `#A62639` + colori logo esatti `coloreLogoBluHex: '#012169'` / `coloreLogoGialloHex: '#FFDC00'`).
   - `src/components/ui/GraficiAssociativi.tsx`: componenti puri SVG interattivi `PALETTE_RIPOSANTE`, `GraficoCiambella` (hover/click + centro dinamico + stato vuoto con CTA), `BarraDistribuzione` (barra proporzionale cliccabile per filtrare), `GraficoBarreConfronto` (barre comparative con note).
   - `src/components/ui/GuidaModulo.tsx`: pannello didattico espandibile/collassabile cliccabile (`Spiegazione semplice`) con 3 schede e `avvisoNormativo` (`print:hidden`).
   - `src/types.ts`: modelli dominio APS, `TipoMovimento`, `canaleDestinazione`, `accantonamentoId`, `rapportoId`, `tagProgetto?`, `eventoId?` su `MovimentoPrimaNota`, `consensoPrivacyData?`/`consensoImmagini?`/`consensoComunicazioni?` su `Socio`, `StorageProviderAllegato` e `storageProvider?`/`storagePath?`/`downloadUrl?` su `AllegatoDocumento`, `TipologiaVoceGdpr`, `VoceRegistroGdpr`, `PreventivoRunts`, `RiservaAccantonamento`, `TipoDocumentoFattura` e `rapportoId` su `FatturaTesoriere`, `VoceSpesaRimborso` con campi analitici ACI (`kmPercorsi`, `tariffaKm`, `tratta`, `veicoloTarga`), `CategoriaDocumentoStatutario`, `DocumentoStatutario`, `CategoriaRapportoIstituzionale`, `ScaglioneCostoRapporto`, `CapitoloBudgetRapporto`, `RapportoIstituzionale`, `VoceAlboProtocollo` (inclusa area `'Rapporti & Contratti'`), `VOCI_RUNTS_ENTRATE` / `VOCI_RUNTS_USCITE`.
   - `src/utils/contabilita.ts`: motore contabile puro con `calcolaStatoRiserve`, `calcolaSaldiLiquidita`, `calcolaBilancioRunts`, `getTipoDocumentoFattura`, `calcolaStatoFattura`, `calcolaCreditiDebitiApertiAl31Dic`, `calcolaTestAttivitaDiverseArt6`, `getGuidaFiscaleVoceRunts`, `calcolaRiepilogoTagProgetto` e `calcolaRiepilogo5x1000`.
-  - `src/utils/stampa.ts`: helper stampa sicura `stampaDocumentoHtml` + `escapeHtml` via iframe nascosto (evita `window.open`).
+  - `src/utils/stampa.ts`: motore stampa PDF centralizzato (`stampaDocumentoHtml`, `stampaPaginaCorrente`, `creaIntestazioneStampaHtml`, `formatDataOraStampa`, `escapeHtml`) via iframe nascosto con attesa caricamento logo, **Easy2Speak APS** grassetto, fonte `E2S gestionale`, `@top-right` data/ora, `@bottom-right` `Pagina X di Y`, A4 portrait/landscape e anti-rottura tabelle/riquadri.
   - `src/utils/templateVerbali.ts`: modelli editabili italiani `TEMPLATE_VERBALI_ASSEMBLEA` (5) e `TEMPLATE_VERBALI_CONSIGLIO` (5).
   - `src/utils/rimborsi.ts`: calcolo cumulativo `calcolaPlafondRimborsiSocio` (soglie giornaliere 10 €/gg e mensili 150 €/mese su tutto lo storico non respinto, cumulo annuale documentato vs autocertificato, verifica polizza Art. 18 CTS).
   - `src/utils/rapporti.ts`: costante `SOGLIA_TRASPARENZA_L124 = 10000`, `ETICHETTE_CATEGORIA_RAPPORTO`, `SOTTO_TIPI_PER_CATEGORIA`, `VOCE_RUNTS_CONSIGLIATA_RAPPORTO`, `stimaCostoAnnuoFisso`, `calcolaStatoRapporti` (movimenti reali, budget residuo, alert scadenze/disdetta/rendiconti) e `calcolaTrasparenzaLegge124` (entrate PA + A.8 non collegate).
@@ -57,4 +57,4 @@
 - Login applicativo richiede utente Email/Password registrato in Firebase Auth su progetto `easy2-speak`.
 - **Firebase Storage**: verificare attivazione bucket e security rules su `easy2-speak` prima di caricare allegati `> 700 KB` (fino `10 MB`). Allegati `<= 700 KB` continuano offline-first su Firestore Base64.
 - **PDF/A RUNTS**: stampa browser genera PDF standard (non ISO PDF/A); usare checklist in `ModuloRunts` per eventuale conversione esterna prima del deposito.
-- Stampe nuove/aggiornate (`ModuloSoci`, `ModuloGdpr`, `ModuloRunts`) usano `stampaDocumentoHtml` (iframe nascosto, nessun popup blocker). Altri moduli legacy possono ancora usare `window.open` / `window.print`.
+- **Stampe PDF unificate**: tutti i 16 output usano `src/utils/stampa.ts` (`stampaDocumentoHtml` / `stampaPaginaCorrente`) con logo, **Easy2Speak APS** grassetto, `E2S gestionale`, data/ora `@top-right`, `Pagina X di Y` `@bottom-right` e zero `window.open`. In Chromium/Edge deselezionare eventuale opzione browser "Intestazioni e piè di pagina" se comparisse doppio `about:blank`.

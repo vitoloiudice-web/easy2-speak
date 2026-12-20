@@ -168,11 +168,6 @@ export default function ModuloSoci({ soci, protocolliEsistenti = [] }: Props) {
     );
     const bodyHtml = `
       <div class="doc-box">
-        <div class="doc-header">
-          <strong>${escapeHtml(BRAND.nomeEnte)}</strong>
-          ${BRAND.codiceFiscaleEnte ? `<br/>Codice Fiscale: ${escapeHtml(BRAND.codiceFiscaleEnte)}` : ''}
-          <div class="doc-title">RICEVUTA DI INCASSO QUOTA ASSOCIATIVA</div>
-        </div>
         <p><strong>Protocollo / N.:</strong> ${escapeHtml(params.protocollo)} &nbsp;|&nbsp; <strong>Data:</strong> ${escapeHtml(params.dataPagamento)}</p>
         <p><strong>Socio:</strong> ${escapeHtml(params.socio.cognome)} ${escapeHtml(params.socio.nome)} (Tessera #${params.socio.numeroTessera})</p>
         <p><strong>Codice Fiscale:</strong> ${escapeHtml(params.socio.codiceFiscale || 'non indicato')}</p>
@@ -186,7 +181,11 @@ export default function ModuloSoci({ soci, protocolliEsistenti = [] }: Props) {
         </div>
       </div>
     `;
-    stampaDocumentoHtml(`Ricevuta Quota ${params.socio.cognome} ${params.socio.nome}`, bodyHtml);
+    stampaDocumentoHtml('Ricevuta di Incasso Quota Associativa', bodyHtml, {
+      orientamento: 'portrait',
+      mostraIntestazioneStandard: true,
+      sottotitolo: `Socio: <strong>${escapeHtml(params.socio.cognome)} ${escapeHtml(params.socio.nome)}</strong> · Tessera #${params.socio.numeroTessera}`,
+    });
   };
 
   const confermaRinnovoQuota = async (e: React.FormEvent) => {
@@ -255,13 +254,7 @@ export default function ModuloSoci({ soci, protocolliEsistenti = [] }: Props) {
   const stampaDomandaAmmissione = (s: Socio) => {
     const bodyHtml = `
       <div class="doc-box">
-        <div class="doc-header">
-          <strong>${escapeHtml(BRAND.nomeEnte)}</strong>
-          ${BRAND.codiceFiscaleEnte ? ` · C.F. ${escapeHtml(BRAND.codiceFiscaleEnte)}` : ''}
-          <div class="doc-title">DOMANDA DI AMMISSIONE A SOCIO E CONSENSO PRIVACY (GDPR)</div>
-          <div class="doc-sub">Ai sensi del D.Lgs. 117/2017 (CTS) e Reg. UE 2016/679 (GDPR) · Tessera #${s.numeroTessera}</div>
-        </div>
-        <h3 class="doc-sec">Dati Anagrafici del Richiedente</h3>
+        <h3 class="doc-sec" style="margin-top:0;">Dati Anagrafici del Richiedente</h3>
         <p>
           <strong>Cognome e Nome:</strong> ${escapeHtml(s.cognome)} ${escapeHtml(s.nome)}<br/>
           <strong>Codice Fiscale:</strong> ${escapeHtml(s.codiceFiscale || '________________')}<br/>
@@ -275,7 +268,7 @@ export default function ModuloSoci({ soci, protocolliEsistenti = [] }: Props) {
           dichiarando di condividere le finalità istituzionali e di accettare lo Statuto sociale e gli eventuali regolamenti interni.
         </p>
         <h3 class="doc-sec">Informativa Sintetica e Consensi Privacy (Art. 13 GDPR)</h3>
-        <p style="font-size:10.5px;color:#334155;">
+        <p style="font-size:10px;color:#334155;">
           I dati personali saranno trattati esclusivamente per gestione del rapporto associativo, obblighi di legge (RUNTS, fiscali, assicurativi Art. 18 CTS) e comunicazioni istituzionali. L'interessato può esercitare in ogni momento i diritti di accesso, rettifica e cancellazione (Artt. 15–22 GDPR) rivolgendosi al Titolare del trattamento.
         </p>
         <p style="margin-top:8px;">
@@ -292,7 +285,11 @@ export default function ModuloSoci({ soci, protocolliEsistenti = [] }: Props) {
         </div>
       </div>
     `;
-    stampaDocumentoHtml(`Domanda Ammissione ${s.cognome} ${s.nome}`, bodyHtml);
+    stampaDocumentoHtml('Domanda di Ammissione a Socio e Consenso Privacy (GDPR)', bodyHtml, {
+      orientamento: 'portrait',
+      mostraIntestazioneStandard: true,
+      sottotitolo: `Ai sensi del D.Lgs. 117/2017 (CTS) e Reg. UE 2016/679 (GDPR) · Tessera #${s.numeroTessera}`,
+    });
   };
 
   // Generatore link WhatsApp precompilato

@@ -19,6 +19,7 @@ import {
   MessageCircle, Copy, RotateCcw, Check, Search
 } from 'lucide-react';
 import { useDialog } from './DialogProvider';
+import { escapeHtml, stampaDocumentoHtml } from '../utils/stampa';
 import {
   buildTitoloCorpoConsiglio,
   buildWhatsAppUrl,
@@ -294,35 +295,22 @@ export default function ModuloConsiglioDirettivo({
   };
 
   const stampaConvocazione = (c: ConvocazioneConsiglio) => {
-    const w = window.open('', '_blank', 'width=900,height=650');
-    if (!w) return;
+    const corpoHtml = `
+      <p>I Signori Consiglieri sono convocati in seduta <strong>${escapeHtml(c.tipoSeduta)}</strong> del Consiglio Direttivo per il giorno <strong>${escapeHtml(c.dataSeduta)}</strong> alle ore <strong>${escapeHtml(c.oraSeduta)}</strong> presso <strong>${escapeHtml(c.luogo)}</strong>.</p>
+      <div class="sec-title">Ordine del Giorno</div>
+      <div class="pdf-pre">${escapeHtml(c.ordineDelGiorno)}</div>
+      ${c.note ? `<div class="sec-title">Note</div><div class="pdf-pre">${escapeHtml(c.note)}</div>` : ''}
+      <div class="pdf-sign-row">
+        <div class="pdf-sign-col"></div>
+        <div class="pdf-sign-col pdf-sign-right">Il Presidente<br/><br/>___________________________</div>
+      </div>
+    `;
 
-    w.document.write(`
-      <html>
-        <head>
-          <title>Convocazione Consiglio Direttivo - ${c.protocollo}</title>
-          <style>
-            @page { size: A4 portrait; margin: 18mm; }
-            body { font-family: Arial, sans-serif; color: #0f172a; font-size: 12px; line-height: 1.5; }
-            h1 { font-size: 16px; margin: 0 0 4px 0; color: ${BRAND.colorePrimarioHex}; }
-            .sub { font-size: 11px; color: #475569; border-bottom: 1px solid #cbd5e1; padding-bottom: 8px; margin-bottom: 14px; }
-            .sec-title { font-weight: bold; text-transform: uppercase; font-size: 11px; color: #334155; margin-top: 12px; margin-bottom: 4px; }
-            .sign { margin-top: 32px; font-size: 11px; }
-          </style>
-        </head>
-        <body>
-          <h1>${BRAND.nomeEnte} — CONVOCAZIONE CONSIGLIO DIRETTIVO (${c.tipoSeduta.toUpperCase()})</h1>
-          <div class="sub">Protocollo: <strong>${c.protocollo}</strong> · Data invio: ${c.dataInvio}</div>
-          <p>I Signori Consiglieri sono convocati in seduta ${c.tipoSeduta} del Consiglio Direttivo per il giorno <strong>${c.dataSeduta}</strong> alle ore <strong>${c.oraSeduta}</strong> presso <strong>${c.luogo}</strong>.</p>
-          <div class="sec-title">Ordine del Giorno</div>
-          <div style="white-space: pre-line;">${c.ordineDelGiorno}</div>
-          ${c.note ? `<div class="sec-title">Note</div><div>${c.note}</div>` : ''}
-          <div class="sign">Il Presidente: ___________________________</div>
-          <script>window.print();</script>
-        </body>
-      </html>
-    `);
-    w.document.close();
+    stampaDocumentoHtml(`Convocazione Consiglio Direttivo (${c.tipoSeduta})`, corpoHtml, {
+      orientamento: 'portrait',
+      mostraIntestazioneStandard: true,
+      sottotitolo: `Protocollo: <strong>${escapeHtml(c.protocollo)}</strong> · Data invio: <strong>${escapeHtml(c.dataInvio)}</strong>`,
+    });
   };
 
   const togglePresente = (id: string) => {
@@ -538,68 +526,43 @@ export default function ModuloConsiglioDirettivo({
 
   const stampaVerbale = () => {
     if (!verbaleAttivo) return;
-    const w = window.open('', '_blank', 'width=900,height=650');
-    if (!w) return;
 
     const delibereHtml = (verbaleAttivo.delibere || [])
       .map(
         (d) => `
-        <div class="delibera">
-          <div class="del-title">${d.protocollo ? `[${d.protocollo}] ` : ''}${d.numero} — ${d.oggetto} (${d.esito.toUpperCase()})</div>
-          <p>${d.testoDelibera}</p>
-          <div class="votes">Voti: Favorevoli ${d.votiFavorevoli} · Contrari ${d.votiContrari} · Astenuti ${d.astenuti}</div>
+        <div class="pdf-box delibera">
+          <div style="font-weight:bold;color:#012169;margin-bottom:3px;">
+            ${d.protocollo ? `[${escapeHtml(d.protocollo)}] ` : ''}${escapeHtml(d.numero)} — ${escapeHtml(d.oggetto)} (${escapeHtml(d.esito.toUpperCase())})
+          </div>
+          <div class="pdf-pre">${escapeHtml(d.testoDelibera)}</div>
+          <div style="font-size:9.5px;color:#475569;margin-top:5px;">
+            Voti: Favorevoli <strong>${d.votiFavorevoli}</strong> · Contrari <strong>${d.votiContrari}</strong> · Astenuti <strong>${d.astenuti}</strong>
+          </div>
         </div>
       `
       )
       .join('');
 
-    w.document.write(`
-      <html>
-        <head>
-          <title>${verbaleAttivo.numeroVerbale} - ${verbaleAttivo.protocollo}</title>
-          <style>
-            @page { size: A4 portrait; margin: 18mm; }
-            body { font-family: Arial, sans-serif; color: #0f172a; font-size: 12px; line-height: 1.5; }
-            h1 { font-size: 16px; margin: 0 0 4px 0; color: ${BRAND.colorePrimarioHex}; }
-            .sub { color: #475569; font-size: 11px; margin-bottom: 14px; border-bottom: 1px solid #cbd5e1; padding-bottom: 8px; }
-            .sec { margin-top: 12px; }
-            .sec-title { font-weight: bold; text-transform: uppercase; font-size: 11px; color: #334155; margin-bottom: 4px; }
-            .delibera { border: 1px solid #cbd5e1; border-radius: 6px; padding: 10px; margin-top: 8px; background: #f8fafc; }
-            .del-title { font-weight: bold; color: #0f172a; margin-bottom: 4px; }
-            .votes { font-size: 11px; color: #475569; margin-top: 6px; }
-            .sign { margin-top: 32px; display: flex; justify-content: space-between; font-size: 11px; }
-          </style>
-        </head>
-        <body>
-          <h1>${BRAND.nomeEnte} — ${verbaleAttivo.numeroVerbale}</h1>
-          <div class="sub">
-            Protocollo: <strong>${verbaleAttivo.protocollo}</strong> · Seduta ${verbaleAttivo.tipoSeduta} del ${verbaleAttivo.dataSeduta} (${verbaleAttivo.oraInizio} - ${verbaleAttivo.oraFine}) · Luogo: ${verbaleAttivo.luogo}
-          </div>
-          <div class="sec">
-            <div class="sec-title">Presenti</div>
-            <div>${getNomiSoci(verbaleAttivo.presentiIds || [])}</div>
-          </div>
-          <div class="sec">
-            <div class="sec-title">Ordine del Giorno</div>
-            <div style="white-space: pre-line;">${verbaleAttivo.ordineDelGiorno}</div>
-          </div>
-          <div class="sec">
-            <div class="sec-title">Discussione</div>
-            <div style="white-space: pre-line;">${verbaleAttivo.discussione || 'Nessuna nota aggiuntiva.'}</div>
-          </div>
-          <div class="sec">
-            <div class="sec-title">Delibere Adottate</div>
-            ${delibereHtml || '<div>Nessuna delibera registrata in questa seduta.</div>'}
-          </div>
-          <div class="sign">
-            <div>Il Segretario Verbalizzante<br/><br/>___________________________</div>
-            <div>Il Presidente<br/><br/>___________________________</div>
-          </div>
-          <script>window.print();</script>
-        </body>
-      </html>
-    `);
-    w.document.close();
+    const corpoHtml = `
+      <div class="sec-title">Presenti</div>
+      <div>${escapeHtml(getNomiSoci(verbaleAttivo.presentiIds || []))}</div>
+      <div class="sec-title">Ordine del Giorno</div>
+      <div class="pdf-pre">${escapeHtml(verbaleAttivo.ordineDelGiorno)}</div>
+      <div class="sec-title">Discussione</div>
+      <div class="pdf-pre">${escapeHtml(verbaleAttivo.discussione || 'Nessuna nota aggiuntiva.')}</div>
+      <div class="sec-title">Delibere Adottate</div>
+      ${delibereHtml || '<div class="pdf-empty">Nessuna delibera registrata in questa seduta.</div>'}
+      <div class="pdf-sign-row">
+        <div class="pdf-sign-col">Il Segretario Verbalizzante<br/><br/>___________________________</div>
+        <div class="pdf-sign-col pdf-sign-right">Il Presidente<br/><br/>___________________________</div>
+      </div>
+    `;
+
+    stampaDocumentoHtml(`Verbale Consiglio — ${verbaleAttivo.numeroVerbale}`, corpoHtml, {
+      orientamento: 'portrait',
+      mostraIntestazioneStandard: true,
+      sottotitolo: `Protocollo: <strong>${escapeHtml(verbaleAttivo.protocollo)}</strong> · Seduta ${escapeHtml(verbaleAttivo.tipoSeduta)} del <strong>${escapeHtml(verbaleAttivo.dataSeduta)}</strong> (${escapeHtml(verbaleAttivo.oraInizio)}–${escapeHtml(verbaleAttivo.oraFine)}) · Luogo: ${escapeHtml(verbaleAttivo.luogo)}`,
+    });
   };
 
   return (

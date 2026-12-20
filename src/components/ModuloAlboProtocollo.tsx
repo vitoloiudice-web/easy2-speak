@@ -18,6 +18,7 @@ import {
   BookMarked, Search, Printer, AlertTriangle, Plus, Edit2, Trash2, X
 } from 'lucide-react';
 import { useDialog } from './DialogProvider';
+import { escapeHtml, stampaDocumentoHtml } from '../utils/stampa';
 
 interface Props {
   voci: VoceAlboProtocollo[];
@@ -453,59 +454,46 @@ export default function ModuloAlboProtocollo({
   };
 
   const stampaRegistroAlbo = () => {
-    const w = window.open('', '_blank', 'width=950,height=650');
-    if (!w) return;
-
     const righe = vociFiltrate
       .map(
         (v) => `
         <tr>
-          <td><strong>${v.protocollo}</strong></td>
-          <td>${v.data}</td>
-          <td>${v.area}</td>
-          <td>${v.tipologia}${v.direzione ? ` (${ETICHETTA_DIREZIONE[v.direzione]})` : ''}</td>
-          <td>${v.oggetto}</td>
-          <td>${v.soggettoRiferimento || '-'}</td>
+          <td class="pdf-nowrap"><strong>${escapeHtml(v.protocollo)}</strong></td>
+          <td class="pdf-nowrap">${escapeHtml(v.data)}</td>
+          <td>${escapeHtml(v.area)}</td>
+          <td>${escapeHtml(v.tipologia)}${v.direzione ? ` (${escapeHtml(ETICHETTA_DIREZIONE[v.direzione])})` : ''}</td>
+          <td>${escapeHtml(v.oggetto)}</td>
+          <td>${escapeHtml(v.soggettoRiferimento || '-')}</td>
         </tr>
       `
       )
       .join('');
 
-    w.document.write(`
-      <html>
-        <head>
-          <title>Albo e Protocollo Atti - ${BRAND.nomeEnte}</title>
-          <style>
-            @page { size: A4 landscape; margin: 15mm; }
-            body { font-family: Arial, sans-serif; color: #0f172a; font-size: 11px; }
-            h1 { font-size: 15px; margin: 0 0 4px 0; color: ${BRAND.colorePrimarioHex}; }
-            p { margin: 0 0 12px 0; color: #475569; }
-            table { width: 100%; border-collapse: collapse; }
-            th, td { border: 1px solid #94a3b8; padding: 6px 8px; text-align: left; }
-            th { background: #f1f5f9; text-transform: uppercase; font-size: 10px; }
-          </style>
-        </head>
-        <body>
-          <h1>${BRAND.nomeEnte} — ALBO E REGISTRO PROTOCOLLO ATTI</h1>
-          <p>Voci elencate: ${vociFiltrate.length} · Anno: ${filtroAnno} · Organo: ${filtroAcronimo} · Area: ${filtroArea}</p>
-          <table>
-            <thead>
-              <tr>
-                <th>Protocollo</th>
-                <th>Data</th>
-                <th>Area</th>
-                <th>Tipologia Atto</th>
-                <th>Oggetto</th>
-                <th>Riferimento</th>
-              </tr>
-            </thead>
-            <tbody>${righe || '<tr><td colspan="6">Nessun atto protocollato.</td></tr>'}</tbody>
-          </table>
-          <script>window.print();</script>
-        </body>
-      </html>
-    `);
-    w.document.close();
+    const corpoHtml = `
+      <table>
+        <thead>
+          <tr>
+            <th style="width:12%;">Protocollo</th>
+            <th style="width:9%;">Data</th>
+            <th style="width:13%;">Area</th>
+            <th style="width:16%;">Tipologia Atto</th>
+            <th style="width:32%;">Oggetto</th>
+            <th style="width:18%;">Riferimento</th>
+          </tr>
+        </thead>
+        <tbody>${righe || '<tr><td colspan="6" class="pdf-empty">Nessun atto protocollato.</td></tr>'}</tbody>
+      </table>
+      <div class="pdf-footer-meta">
+        <span>Totale atti elencati: <strong>${vociFiltrate.length}</strong></span>
+        <span>${escapeHtml(BRAND.nomeApp)} · <strong>${escapeHtml(BRAND.nomeEnte)}</strong></span>
+      </div>
+    `;
+
+    stampaDocumentoHtml('Albo e Registro Protocollo Atti', corpoHtml, {
+      orientamento: 'landscape',
+      mostraIntestazioneStandard: true,
+      sottotitolo: `Voci elencate: <strong>${vociFiltrate.length}</strong> · Anno: <strong>${escapeHtml(filtroAnno)}</strong> · Organo: <strong>${escapeHtml(filtroAcronimo)}</strong> · Area: <strong>${escapeHtml(filtroArea)}</strong>`,
+    });
   };
 
   const isModificaAutonoma = !voceInModifica || voceInModifica.sourceCollection === 'albo_protocollo';

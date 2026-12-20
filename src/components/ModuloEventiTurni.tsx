@@ -11,6 +11,7 @@ import {
 import { BarraDistribuzione, PALETTE_RIPOSANTE } from './ui/GraficiAssociativi';
 import { GuidaModulo } from './ui/GuidaModulo';
 import { useDialog } from './DialogProvider';
+import { escapeHtml, stampaDocumentoHtml } from '../utils/stampa';
 
 interface Props {
   eventi: EventoAssocia[];
@@ -302,8 +303,6 @@ export default function ModuloEventiTurni({ eventi, turni, soci }: Props) {
 
   const stampaFoglioPresenzeA4 = () => {
     if (!eventoAttivo) return;
-    const w = window.open('', '_blank', 'width=900,height=650');
-    if (!w) return;
 
     const sezioniTurni = turniEventoAttivo
       .map((t) => {
@@ -317,33 +316,33 @@ export default function ModuloEventiTurni({ eventi, turni, soci }: Props) {
                   const presente = (t.presentiIds || []).includes(pid);
                   return `
                   <tr>
-                    <td>${s ? `#${s.numeroTessera}` : '-'}</td>
-                    <td><strong>${s ? `${s.cognome} ${s.nome}` : pid}</strong></td>
-                    <td>${s?.codiceFiscale || '-'}</td>
-                    <td>${presente ? 'PRESENTE' : 'ASSENTE'}</td>
-                    <td>${presente ? `${ore} h` : '0 h'}</td>
-                    <td>_______________________</td>
+                    <td class="pdf-nowrap">${s ? `#${escapeHtml(s.numeroTessera)}` : '-'}</td>
+                    <td><strong>${escapeHtml(s ? `${s.cognome} ${s.nome}` : pid)}</strong></td>
+                    <td class="pdf-nowrap">${escapeHtml(s?.codiceFiscale || '-')}</td>
+                    <td class="pdf-nowrap">${presente ? 'PRESENTE' : 'ASSENTE'}</td>
+                    <td class="pdf-text-center pdf-nowrap">${presente ? `${ore} h` : '0 h'}</td>
+                    <td style="height:24px;">&nbsp;</td>
                   </tr>
                 `;
                 })
                 .join('')
-            : `<tr><td colspan="6">Nessun partecipante registrato per questo turno</td></tr>`;
+            : `<tr><td colspan="6" class="pdf-empty">Nessun partecipante registrato per questo turno.</td></tr>`;
 
         return `
-          <div class="turno-box">
-            <div class="turno-title">
-              Turno: <strong>${t.ruolo}</strong> (${t.oraInizio} - ${t.oraFine} · Durata: ${ore} h)
-              — Copertura: ${(t.assegnatiIds || []).length}/${t.volontariRichiesti}
+          <div class="turno-box" style="margin-bottom:14px;">
+            <div class="turno-title" style="background:#eef2f7;padding:5px 8px;border:1px solid #94a3b8;border-bottom:none;font-size:10px;color:#012169;">
+              Turno: <strong>${escapeHtml(t.ruolo)}</strong> (${escapeHtml(t.oraInizio)}–${escapeHtml(t.oraFine)} · Durata: <strong>${ore} h</strong>)
+              — Copertura: <strong>${(t.assegnatiIds || []).length}/${t.volontariRichiesti}</strong>
             </div>
-            <table>
+            <table style="margin-top:0;">
               <thead>
                 <tr>
-                  <th>Tessera</th>
-                  <th>Cognome e Nome</th>
-                  <th>Codice Fiscale</th>
-                  <th>Stato</th>
-                  <th>Ore</th>
-                  <th>Firma</th>
+                  <th style="width:9%;">Tessera</th>
+                  <th style="width:26%;">Cognome e Nome</th>
+                  <th style="width:19%;">Codice Fiscale</th>
+                  <th style="width:11%;">Stato</th>
+                  <th style="width:8%;" class="pdf-text-center">Ore</th>
+                  <th style="width:27%;">Firma Autografa</th>
                 </tr>
               </thead>
               <tbody>${righePersone}</tbody>
@@ -353,41 +352,19 @@ export default function ModuloEventiTurni({ eventi, turni, soci }: Props) {
       })
       .join('');
 
-    w.document.write(`
-      <html>
-        <head>
-          <title>Foglio Presenze A4 - ${eventoAttivo.titolo}</title>
-          <style>
-            @page { size: A4 portrait; margin: 15mm; }
-            body { font-family: Arial, sans-serif; color: #0f172a; font-size: 11px; }
-            h1 { font-size: 16px; color: #1e3a8a; margin: 0 0 6px 0; }
-            .meta { margin-bottom: 14px; padding-bottom: 8px; border-bottom: 1px solid #cbd5e1; color: #334155; }
-            .turno-box { margin-bottom: 16px; }
-            .turno-title { background: #f1f5f9; padding: 6px 8px; border: 1px solid #cbd5e1; border-bottom: none; font-size: 11px; }
-            table { width: 100%; border-collapse: collapse; }
-            th, td { border: 1px solid #94a3b8; padding: 5px 7px; text-align: left; }
-            th { background: #f8fafc; font-size: 10px; text-transform: uppercase; }
-            .sign-area { margin-top: 24px; display: flex; justify-content: space-between; font-size: 11px; }
-          </style>
-        </head>
-        <body>
-          <h1>FOGLIO PRESENZE E TURNI ATTIVITÀ (FORMATO A4)</h1>
-          <div class="meta">
-            <strong>Evento:</strong> ${eventoAttivo.titolo} &nbsp;|&nbsp;
-            <strong>Data:</strong> ${eventoAttivo.data} &nbsp;|&nbsp;
-            <strong>Orario:</strong> ${eventoAttivo.oraInizio} - ${eventoAttivo.oraFine} &nbsp;|&nbsp;
-            <strong>Luogo:</strong> ${eventoAttivo.luogo}
-          </div>
-          ${sezioniTurni || '<p>Nessun turno configurato per questo evento.</p>'}
-          <div class="sign-area">
-            <div>Redatto il: ${oggi}</div>
-            <div>Il Responsabile / Presidente: ___________________________</div>
-          </div>
-          <script>window.print();</script>
-        </body>
-      </html>
-    `);
-    w.document.close();
+    const corpoHtml = `
+      ${sezioniTurni || '<p class="pdf-empty">Nessun turno configurato per questo evento.</p>'}
+      <div class="pdf-sign-row">
+        <div class="pdf-sign-col">Redatto il: <strong>${escapeHtml(oggi)}</strong></div>
+        <div class="pdf-sign-col pdf-sign-right">Il Responsabile / Presidente<br/><br/>___________________________</div>
+      </div>
+    `;
+
+    stampaDocumentoHtml('Foglio Presenze e Turni Attività', corpoHtml, {
+      orientamento: 'landscape',
+      mostraIntestazioneStandard: true,
+      sottotitolo: `Evento: <strong>${escapeHtml(eventoAttivo.titolo)}</strong> · Data: <strong>${escapeHtml(eventoAttivo.data)}</strong> · Orario: <strong>${escapeHtml(eventoAttivo.oraInizio)}–${escapeHtml(eventoAttivo.oraFine)}</strong> · Luogo: ${escapeHtml(eventoAttivo.luogo)}`,
+    });
   };
 
   const turniCopertiTotali = Math.max(0, turni.length - turniScopertiTotali);

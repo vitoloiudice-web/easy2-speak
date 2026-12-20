@@ -18,6 +18,7 @@ import {
   Briefcase, Plus, Printer, Trash2, Search, Wallet, X, Edit2
 } from 'lucide-react';
 import { useDialog } from './DialogProvider';
+import { escapeHtml, stampaDocumentoHtml } from '../utils/stampa';
 
 interface Props {
   atti: AttoPresidente[];
@@ -230,47 +231,33 @@ export default function ModuloAttiPresidente({ atti, protocolliEsistenti }: Prop
   };
 
   const stampaAtto = (atto: AttoPresidente) => {
-    const w = window.open('', '_blank', 'width=900,height=650');
-    if (!w) return;
-
     const labelCat = CATEGORIE_ATTI.find((c) => c.id === atto.categoria)?.label || atto.categoria;
     const labelDir = atto.direzioneProgetto
       ? DIREZIONI_PROGETTO.find((d) => d.id === atto.direzioneProgetto)?.label
       : undefined;
 
-    w.document.write(`
-      <html>
-        <head>
-          <title>${atto.protocollo} - ${atto.titolo}</title>
-          <style>
-            @page { size: A4 portrait; margin: 18mm; }
-            body { font-family: Arial, sans-serif; color: #0f172a; font-size: 12px; line-height: 1.55; }
-            h1 { font-size: 16px; margin: 0 0 4px 0; color: ${BRAND.colorePrimarioHex}; }
-            .sub { font-size: 11px; color: #475569; border-bottom: 1px solid #cbd5e1; padding-bottom: 8px; margin-bottom: 14px; }
-            .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; background: #f8fafc; border: 1px solid #cbd5e1; border-radius: 6px; padding: 10px; margin-bottom: 14px; font-size: 11px; }
-            .sec-title { font-weight: bold; text-transform: uppercase; font-size: 11px; color: #334155; margin-bottom: 4px; }
-            .sign { margin-top: 36px; font-size: 11px; }
-          </style>
-        </head>
-        <body>
-          <h1>${BRAND.nomeEnte} — ${labelCat.toUpperCase()}</h1>
-          <div class="sub">Protocollo: <strong>${atto.protocollo}</strong> · Data: ${atto.dataAtto} · Stato: ${atto.stato}</div>
-          <div class="grid">
-            <div><strong>Oggetto / Titolo:</strong> ${atto.titolo}</div>
-            <div><strong>Controparte / Soggetto:</strong> ${atto.controparte}</div>
-            ${atto.cfPivaControparte ? `<div><strong>C.F. / P.IVA:</strong> ${atto.cfPivaControparte}</div>` : ''}
-            ${atto.importoEur !== undefined && atto.importoEur !== null ? `<div><strong>Importo:</strong> ${formatEuro(atto.importoEur)}</div>` : ''}
-            ${atto.scadenzaOrTermini ? `<div><strong>Termini / Scadenza:</strong> ${atto.scadenzaOrTermini}</div>` : ''}
-            ${labelDir ? `<div><strong>Direzione Progetto:</strong> ${labelDir}</div>` : ''}
-          </div>
-          <div class="sec-title">Contenuto / Clausole / Disposizioni</div>
-          <div style="white-space: pre-line;">${atto.dettagli || 'Nessun dettaglio aggiuntivo.'}</div>
-          <div class="sign">Il Presidente / Legale Rappresentante<br/><br/>___________________________</div>
-          <script>window.print();</script>
-        </body>
-      </html>
-    `);
-    w.document.close();
+    const corpoHtml = `
+      <div class="pdf-box pdf-grid-2">
+        <div><strong>Oggetto / Titolo:</strong> ${escapeHtml(atto.titolo)}</div>
+        <div><strong>Controparte / Soggetto:</strong> ${escapeHtml(atto.controparte)}</div>
+        ${atto.cfPivaControparte ? `<div><strong>C.F. / P.IVA:</strong> ${escapeHtml(atto.cfPivaControparte)}</div>` : ''}
+        ${atto.importoEur !== undefined && atto.importoEur !== null ? `<div><strong>Importo:</strong> ${escapeHtml(formatEuro(atto.importoEur))}</div>` : ''}
+        ${atto.scadenzaOrTermini ? `<div><strong>Termini / Scadenza:</strong> ${escapeHtml(atto.scadenzaOrTermini)}</div>` : ''}
+        ${labelDir ? `<div><strong>Direzione Progetto:</strong> ${escapeHtml(labelDir)}</div>` : ''}
+      </div>
+      <div class="sec-title">Contenuto / Clausole / Disposizioni</div>
+      <div class="pdf-pre">${escapeHtml(atto.dettagli || 'Nessun dettaglio aggiuntivo.')}</div>
+      <div class="pdf-sign-row">
+        <div class="pdf-sign-col"></div>
+        <div class="pdf-sign-col pdf-sign-right">Il Presidente / Legale Rappresentante<br/><br/>___________________________</div>
+      </div>
+    `;
+
+    stampaDocumentoHtml(labelCat.toUpperCase(), corpoHtml, {
+      orientamento: 'portrait',
+      mostraIntestazioneStandard: true,
+      sottotitolo: `Protocollo: <strong>${escapeHtml(atto.protocollo)}</strong> · Data: <strong>${escapeHtml(atto.dataAtto)}</strong> · Stato: <strong>${escapeHtml(atto.stato)}</strong>`,
+    });
   };
 
   const getLabelCategoria = (cat: CategoriaAttoPresidente) =>

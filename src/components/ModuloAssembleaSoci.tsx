@@ -17,6 +17,7 @@ import {
   MessageCircle, Copy, RotateCcw, Check, Search
 } from 'lucide-react';
 import { useDialog } from './DialogProvider';
+import { escapeHtml, stampaDocumentoHtml } from '../utils/stampa';
 import {
   buildTitoloCorpoAssemblea,
   buildWhatsAppUrl,
@@ -283,40 +284,26 @@ export default function ModuloAssembleaSoci({
   };
 
   const stampaConvocazione = (c: ConvocazioneAssemblea) => {
-    const w = window.open('', '_blank', 'width=900,height=650');
-    if (!w) return;
+    const corpoHtml = `
+      <p>I Signori Soci sono convocati in Assemblea <strong>${escapeHtml(c.tipoAssemblea)}</strong> secondo il seguente calendario:</p>
+      <div class="pdf-box">
+        <div><strong>1ª Convocazione:</strong> giorno <strong>${escapeHtml(c.primaData)}</strong> alle ore <strong>${escapeHtml(c.primaOra)}</strong> presso <strong>${escapeHtml(c.primaLuogo)}</strong>.</div>
+        <div style="margin-top:4px;"><strong>2ª Convocazione:</strong> giorno <strong>${escapeHtml(c.secondaData)}</strong> alle ore <strong>${escapeHtml(c.secondaOra)}</strong> presso <strong>${escapeHtml(c.secondaLuogo)}</strong>.</div>
+      </div>
+      <div class="sec-title">Ordine del Giorno</div>
+      <div class="pdf-pre">${escapeHtml(c.ordineDelGiorno)}</div>
+      ${c.note ? `<div class="sec-title">Note</div><div class="pdf-pre">${escapeHtml(c.note)}</div>` : ''}
+      <div class="pdf-sign-row">
+        <div class="pdf-sign-col"></div>
+        <div class="pdf-sign-col pdf-sign-right">Il Presidente / Legale Rappresentante<br/><br/>___________________________</div>
+      </div>
+    `;
 
-    w.document.write(`
-      <html>
-        <head>
-          <title>Avviso Convocazione Assemblea - ${c.protocollo}</title>
-          <style>
-            @page { size: A4 portrait; margin: 18mm; }
-            body { font-family: Arial, sans-serif; color: #0f172a; font-size: 12px; line-height: 1.5; }
-            h1 { font-size: 16px; margin: 0 0 4px 0; color: ${BRAND.colorePrimarioHex}; }
-            .sub { font-size: 11px; color: #475569; border-bottom: 1px solid #cbd5e1; padding-bottom: 8px; margin-bottom: 14px; }
-            .box { border: 1px solid #cbd5e1; border-radius: 6px; padding: 10px 12px; margin: 10px 0; background: #f8fafc; }
-            .sec-title { font-weight: bold; text-transform: uppercase; font-size: 11px; color: #334155; margin-top: 14px; margin-bottom: 4px; }
-            .sign { margin-top: 32px; font-size: 11px; }
-          </style>
-        </head>
-        <body>
-          <h1>${BRAND.nomeEnte} — AVVISO DI CONVOCAZIONE ASSEMBLEA ${c.tipoAssemblea.toUpperCase()}</h1>
-          <div class="sub">Protocollo: <strong>${c.protocollo}</strong> · Data avviso: ${c.dataConvocazione}</div>
-          <p>I Signori Soci sono convocati in Assemblea ${c.tipoAssemblea} secondo il seguente calendario:</p>
-          <div class="box">
-            <strong>1ª Convocazione:</strong> giorno <strong>${c.primaData}</strong> alle ore <strong>${c.primaOra}</strong> presso <strong>${c.primaLuogo}</strong>.<br/>
-            <strong>2ª Convocazione:</strong> giorno <strong>${c.secondaData}</strong> alle ore <strong>${c.secondaOra}</strong> presso <strong>${c.secondaLuogo}</strong>.
-          </div>
-          <div class="sec-title">Ordine del Giorno</div>
-          <div style="white-space: pre-line;">${c.ordineDelGiorno}</div>
-          ${c.note ? `<div class="sec-title">Note</div><div>${c.note}</div>` : ''}
-          <div class="sign">Il Presidente / Legale Rappresentante: ___________________________</div>
-          <script>window.print();</script>
-        </body>
-      </html>
-    `);
-    w.document.close();
+    stampaDocumentoHtml(`Avviso di Convocazione Assemblea ${c.tipoAssemblea}`, corpoHtml, {
+      orientamento: 'portrait',
+      mostraIntestazioneStandard: true,
+      sottotitolo: `Protocollo: <strong>${escapeHtml(c.protocollo)}</strong> · Data avviso: <strong>${escapeHtml(c.dataConvocazione)}</strong>`,
+    });
   };
 
   const apriNuovoVerbale = (conv?: ConvocazioneAssemblea) => {
@@ -431,44 +418,26 @@ export default function ModuloAssembleaSoci({
   };
 
   const stampaVerbale = (v: VerbaleAssemblea) => {
-    const w = window.open('', '_blank', 'width=900,height=650');
-    if (!w) return;
+    const corpoHtml = `
+      <div class="sec-title">Soci Presenti (${(v.presentiIds || []).length})</div>
+      <div>${escapeHtml(getNomiPresenti(v.presentiIds || []))}</div>
+      <div class="sec-title">Ordine del Giorno</div>
+      <div class="pdf-pre">${escapeHtml(v.ordineDelGiorno)}</div>
+      <div class="sec-title">Svolgimento della Seduta</div>
+      <div class="pdf-pre">${escapeHtml(v.svolgimento || 'Seduta regolarmente aperta e discussi i punti all’ordine del giorno.')}</div>
+      <div class="sec-title">Delibere Assembleari</div>
+      <div class="pdf-pre">${escapeHtml(v.delibereSintesi || 'Nessuna delibera annotata.')}</div>
+      <div class="pdf-sign-row">
+        <div class="pdf-sign-col">Il Segretario Verbalizzante<br/><br/>___________________________</div>
+        <div class="pdf-sign-col pdf-sign-right">Il Presidente dell&apos;Assemblea<br/><br/>___________________________</div>
+      </div>
+    `;
 
-    w.document.write(`
-      <html>
-        <head>
-          <title>${v.numeroVerbale} - ${v.protocollo}</title>
-          <style>
-            @page { size: A4 portrait; margin: 18mm; }
-            body { font-family: Arial, sans-serif; color: #0f172a; font-size: 12px; line-height: 1.5; }
-            h1 { font-size: 16px; margin: 0 0 4px 0; color: ${BRAND.colorePrimarioHex}; }
-            .sub { font-size: 11px; color: #475569; border-bottom: 1px solid #cbd5e1; padding-bottom: 8px; margin-bottom: 14px; }
-            .sec-title { font-weight: bold; text-transform: uppercase; font-size: 11px; color: #334155; margin-top: 12px; margin-bottom: 4px; }
-            .sign { margin-top: 32px; display: flex; justify-content: space-between; font-size: 11px; }
-          </style>
-        </head>
-        <body>
-          <h1>${BRAND.nomeEnte} — ${v.numeroVerbale}</h1>
-          <div class="sub">
-            Protocollo: <strong>${v.protocollo}</strong> · Data: ${v.dataSeduta} (${v.oraInizio}-${v.oraFine}) · ${v.convocazioneRiferimento} · Luogo: ${v.luogo}
-          </div>
-          <div class="sec-title">Soci Presenti (${(v.presentiIds || []).length})</div>
-          <div>${getNomiPresenti(v.presentiIds || [])}</div>
-          <div class="sec-title">Ordine del Giorno</div>
-          <div style="white-space: pre-line;">${v.ordineDelGiorno}</div>
-          <div class="sec-title">Svolgimento della Seduta</div>
-          <div style="white-space: pre-line;">${v.svolgimento || 'Seduta regolarmente aperta e discussi i punti all’ordine del giorno.'}</div>
-          <div class="sec-title">Delibere Assembleari</div>
-          <div style="white-space: pre-line;">${v.delibereSintesi || 'Nessuna delibera annotata.'}</div>
-          <div class="sign">
-            <div>Il Segretario Verbalizzante<br/><br/>___________________________</div>
-            <div>Il Presidente dell'Assemblea<br/><br/>___________________________</div>
-          </div>
-          <script>window.print();</script>
-        </body>
-      </html>
-    `);
-    w.document.close();
+    stampaDocumentoHtml(`Verbale Assemblea — ${v.numeroVerbale}`, corpoHtml, {
+      orientamento: 'portrait',
+      mostraIntestazioneStandard: true,
+      sottotitolo: `Protocollo: <strong>${escapeHtml(v.protocollo)}</strong> · Data: <strong>${escapeHtml(v.dataSeduta)}</strong> (${escapeHtml(v.oraInizio)}–${escapeHtml(v.oraFine)}) · ${escapeHtml(v.convocazioneRiferimento)} · Luogo: ${escapeHtml(v.luogo)}`,
+    });
   };
 
   return (
