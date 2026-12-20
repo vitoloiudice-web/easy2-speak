@@ -723,3 +723,21 @@ export interface PreventivoRunts {
   note?: string;
   aggiornatoIl?: string;
 }
+
+// Dati sociali e anagrafica ente (collezione Firestore: anagrafica_ente, doc: profilo_principale)
+export interface AnagraficaEnte {
+  id: string;
+  denominazione: string;
+  iscrittaRunts: boolean;
+  numeroRepertorioRunts?: string;
+  codiceFiscale: string;
+  partitaIva?: string;
+  indirizzoSedeLegale: string;
+  capSedeLegale: string;
+  comuneSedeLegale: string;
+  provinciaSedeLegale: string;
+  email?: string;
+  telefono?: string;
+  pec?: string;
+  aggiornatoIl?: string;
+}

@@ -2,6 +2,7 @@ import { useState, useMemo, useEffect } from 'react';
 import { doc, setDoc } from 'firebase/firestore';
 import { db } from '../firebase';
 import {
+  type AnagraficaEnte,
   type FatturaTesoriere,
   type MovimentoPrimaNota,
   type PreventivoRunts,
@@ -24,6 +25,8 @@ import { SOGLIA_TRASPARENZA_L124, calcolaTrasparenzaLegge124 } from '../utils/ra
 import {
   escapeHtml,
   formatDataOraStampa,
+  formatDenominazioneEnte,
+  formatIndirizzoSedeLegale,
   stampaDocumentoHtml,
   stampaPaginaCorrente,
 } from '../utils/stampa';
@@ -56,6 +59,7 @@ interface Props {
   rapporti?: RapportoIstituzionale[];
   preventivi?: PreventivoRunts[];
   soci: Socio[];
+  anagraficaEnte?: AnagraficaEnte | null;
 }
 
 export default function ModuloRunts({
@@ -65,12 +69,31 @@ export default function ModuloRunts({
   rapporti = [],
   preventivi = [],
   soci,
+  anagraficaEnte = null,
 }: Props) {
   const { notifica } = useDialog();
   const annoCorrente = String(new Date().getFullYear());
   const [annoBilancio, setAnnoBilancio] = useState(annoCorrente);
-  const [nomeAssociazione, setNomeAssociazione] = useState(BRAND.nomeEnte);
-  const [cfAssociazione, setCfAssociazione] = useState(BRAND.codiceFiscaleEnte);
+  const [nomeAssociazione, setNomeAssociazione] = useState(anagraficaEnte?.denominazione || BRAND.nomeEnte);
+  const [cfAssociazione, setCfAssociazione] = useState(
+    anagraficaEnte?.codiceFiscale || BRAND.codiceFiscaleEnte
+  );
+  const [dataOraStampaModelloD, setDataOraStampaModelloD] = useState(() => formatDataOraStampa());
+
+  useEffect(() => {
+    if (!anagraficaEnte) return;
+    setNomeAssociazione(anagraficaEnte.denominazione || BRAND.nomeEnte);
+    setCfAssociazione(anagraficaEnte.codiceFiscale || BRAND.codiceFiscaleEnte || '');
+  }, [anagraficaEnte]);
+
+  const denominazioneStampa = formatDenominazioneEnte(anagraficaEnte, nomeAssociazione);
+  const sedeLegaleStampa = formatIndirizzoSedeLegale(anagraficaEnte);
+  const cfStampa = (cfAssociazione || anagraficaEnte?.codiceFiscale || BRAND.codiceFiscaleEnte || '').trim();
+  const pivaStampa = (anagraficaEnte?.partitaIva || '').trim();
+  const repRuntsStampa = (anagraficaEnte?.numeroRepertorioRunts || '').trim();
+  const emailStampa = (anagraficaEnte?.email || '').trim();
+  const telStampa = (anagraficaEnte?.telefono || '').trim();
+  const hasDatiSociali = Boolean(cfStampa || pivaStampa || sedeLegaleStampa || emailStampa || telStampa || (anagraficaEnte?.iscrittaRunts && repRuntsStampa));
 
   const anniDisponibili = useMemo(() => {
     const s = new Set<string>([annoCorrente, String(Number(annoCorrente) - 1)]);
@@ -279,7 +302,10 @@ export default function ModuloRunts({
 
         <button
           type="button"
-          onClick={() => stampaPaginaCorrente({ orientamento: 'portrait', nomeEnte: nomeAssociazione })}
+          onClick={() => {
+            setDataOraStampaModelloD(formatDataOraStampa());
+            stampaPaginaCorrente({ orientamento: 'portrait', nomeEnte: nomeAssociazione });
+          }}
           style={{ backgroundColor: BRAND.colorePrimarioHex }}
           className="inline-flex items-center gap-2 px-4 py-2 hover:opacity-95 text-white rounded-lg text-sm font-semibold transition cursor-pointer"
         >
@@ -335,25 +361,50 @@ export default function ModuloRunts({
 
       {/* PROSPETTO RENDICONTO PER CASSA MODELLO D RUNTS */}
       <div className="bg-white rounded-xl border border-slate-200 p-5 shadow-xs space-y-5 print:shadow-none print:border-0 print:p-0">
-        {/* TESTATA ISTITUZIONALE DEDICATA ALLA STAMPA PDF */}
-        <div className="hidden print:flex justify-between items-start gap-4 border-b-2 border-[#012169] pb-3 mb-3 print-avoid-break">
-          <div className="flex items-center gap-3 min-w-0">
-            <img src={BRAND.logoUrl} alt={nomeAssociazione} className="h-11 w-auto object-contain shrink-0" />
+        {/* TESTATA ISTITUZIONALE A 3 COLONNE DEDICATA ALLA STAMPA PDF */}
+        <div className="hidden print:grid grid-cols-[minmax(0,1.2fr)_minmax(0,1.15fr)_auto] items-center gap-3 border-b-2 border-[#012169] pb-2.5 mb-3 print-avoid-break">
+          <div className="flex items-start gap-2.5 min-w-0">
+            <img src={BRAND.logoUrl} alt={denominazioneStampa} className="h-10 w-auto object-contain shrink-0 mt-0.5" />
             <div className="min-w-0">
-              <div className="text-[13px] text-[#012169] leading-tight">
-                <strong>{nomeAssociazione}</strong>
-                {cfAssociazione ? <span className="text-[10px] font-normal text-slate-600"> · C.F. {cfAssociazione}</span> : null}
+              <div className="text-[11.5px] text-[#012169] leading-tight">
+                <strong>{denominazioneStampa}</strong>
               </div>
-              <div className="text-[14px] font-bold uppercase text-[#1E3A6D] leading-tight mt-0.5">
-                Rendiconto per Cassa (Modello D — D.M. 05/03/2020)
-              </div>
-              <div className="text-[10px] text-slate-600 mt-0.5">
-                Esercizio Finanziario <strong>{annoBilancio}</strong> · Riclassificazione automatica
+              <div className="text-[7.5px] text-slate-600 leading-[1.32] mt-0.5 break-words">
+                {(cfStampa || pivaStampa) && (
+                  <div>
+                    {[
+                      cfStampa ? `C.F.: ${cfStampa}` : '',
+                      pivaStampa ? `P.IVA: ${pivaStampa}` : '',
+                    ]
+                      .filter(Boolean)
+                      .join(' · ')}
+                  </div>
+                )}
+                {anagraficaEnte?.iscrittaRunts && repRuntsStampa && (
+                  <div>RUNTS rep.: {repRuntsStampa}</div>
+                )}
+                {sedeLegaleStampa && <div>Sede legale: {sedeLegaleStampa}</div>}
+                {(emailStampa || telStampa) && (
+                  <div>
+                    {[emailStampa, telStampa ? `Tel. ${telStampa}` : ''].filter(Boolean).join(' · ')}
+                  </div>
+                )}
+                {!hasDatiSociali && (
+                  <div className="italic text-slate-400">Dati sociali da completare in Anagrafica Ente</div>
+                )}
               </div>
             </div>
           </div>
-          <div className="text-right shrink-0 text-[9.5px] text-slate-600 leading-snug whitespace-nowrap">
-            <div className="font-bold text-slate-800 font-mono">{formatDataOraStampa()}</div>
+          <div className="text-center min-w-0 px-1">
+            <div className="text-[12px] font-bold uppercase text-[#1E3A6D] leading-tight">
+              Rendiconto per Cassa (Modello D — D.M. 05/03/2020)
+            </div>
+            <div className="text-[8.5px] text-slate-600 mt-0.5">
+              Esercizio Finanziario <strong>{annoBilancio}</strong> · Riclassificazione automatica
+            </div>
+          </div>
+          <div className="text-right shrink-0 text-[8.5px] text-slate-600 leading-snug whitespace-nowrap">
+            <div className="font-bold text-slate-800 font-mono">{dataOraStampaModelloD}</div>
             <div>
               Fonte: <strong className="text-[#012169]">{BRAND.nomeApp}</strong>
             </div>
@@ -367,7 +418,7 @@ export default function ModuloRunts({
               Rendiconto per Cassa (Modello D — D.M. 05/03/2020)
             </h3>
             <p className="text-xs text-slate-500">
-              <strong className="text-slate-800">{nomeAssociazione}</strong> {cfAssociazione ? `· CF ${cfAssociazione}` : ''} · Esercizio Finanziario {annoBilancio} · Riclassificazione automatica
+              <strong className="text-slate-800">{denominazioneStampa}</strong> {cfStampa ? `· CF ${cfStampa}` : ''} · Esercizio Finanziario {annoBilancio} · Riclassificazione automatica
             </p>
           </div>
           <div className="sm:text-right">

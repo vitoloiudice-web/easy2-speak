@@ -2,6 +2,7 @@ import { collection, doc, getDoc, getDocs, writeBatch } from 'firebase/firestore
 import { db } from '../firebase';
 import { BRAND } from '../branding';
 import {
+  type AnagraficaEnte,
   type AttoPresidente,
   type CaricaAssociativa,
   type ConvocazioneAssemblea,
@@ -59,6 +60,7 @@ export interface DatiBackupIntegraleInput {
   alboProtocolloUnificato: VoceAlboProtocollo[];
   gdprRegistri?: VoceRegistroGdpr[];
   preventiviRunts?: PreventivoRunts[];
+  anagraficaEnte?: AnagraficaEnte[];
   allegatiDocumenti: AllegatoDocumentoBackup[];
   allegatiNonTrovati?: string[];
 }
@@ -88,6 +90,7 @@ export const MAPPA_COLLEZIONI_BACKUP: VoceMappaCollezioneBackup[] = [
   { jsonKey: 'alboProtocollo', firestoreCollection: 'albo_protocollo', etichetta: 'Albo Protocollo (voci autonome)' },
   { jsonKey: 'gdprRegistri', firestoreCollection: 'gdpr_registri', etichetta: 'GDPR & Privacy' },
   { jsonKey: 'preventiviRunts', firestoreCollection: 'preventivi_runts', etichetta: 'Preventivi Modello D RUNTS' },
+  { jsonKey: 'anagraficaEnte', firestoreCollection: 'anagrafica_ente', etichetta: 'Anagrafica Ente & Dati Sociali' },
   { jsonKey: 'allegatiDocumenti', firestoreCollection: 'allegati_documenti', etichetta: 'File Allegati (Base64 / Storage)' },
 ];
 
@@ -168,14 +171,15 @@ export function costruisciPayloadBackupIntegrale(input: DatiBackupIntegraleInput
   const rapportiIstituzionali = input.rapportiIstituzionali || [];
   const gdprRegistri = input.gdprRegistri || [];
   const preventiviRunts = input.preventiviRunts || [];
+  const anagraficaEnte = input.anagraficaEnte || [];
   const allegatiFirebaseStorage = input.allegatiDocumenti.filter(
     (a) => a.storageProvider === 'firebase_storage' || Boolean(a.storagePath)
   ).length;
 
   return {
     dataEsportazione,
-    versione: '2.7',
-    ente: BRAND.nomeEnte,
+    versione: '2.8',
+    ente: anagraficaEnte[0]?.denominazione || BRAND.nomeEnte,
     riepilogoConteggi: {
       soci: input.soci.length,
       primanota: input.primanota.length,
@@ -196,6 +200,7 @@ export function costruisciPayloadBackupIntegrale(input: DatiBackupIntegraleInput
       alboProtocolloUnificato: input.alboProtocolloUnificato.length,
       gdprRegistri: gdprRegistri.length,
       preventiviRunts: preventiviRunts.length,
+      anagraficaEnte: anagraficaEnte.length,
       allegatiDocumenti: input.allegatiDocumenti.length,
       allegatiFirebaseStorage,
       allegatiNonTrovati: allegatiNonTrovati.length,
@@ -219,6 +224,7 @@ export function costruisciPayloadBackupIntegrale(input: DatiBackupIntegraleInput
     alboProtocolloUnificato: input.alboProtocolloUnificato,
     gdprRegistri,
     preventiviRunts,
+    anagraficaEnte,
     allegatiDocumenti: input.allegatiDocumenti,
     allegatiNonTrovati,
   };

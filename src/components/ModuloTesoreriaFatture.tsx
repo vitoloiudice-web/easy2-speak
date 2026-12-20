@@ -14,7 +14,12 @@ import {
   type StatoFatturaCalcolato,
 } from '../utils/contabilita';
 import { ETICHETTE_CATEGORIA_RAPPORTO } from '../utils/rapporti';
-import { escapeHtml, stampaDocumentoHtml } from '../utils/stampa';
+import {
+  escapeHtml,
+  formatDenominazioneEnte,
+  getAnagraficaEnteStampa,
+  stampaDocumentoHtml,
+} from '../utils/stampa';
 import {
   VOCI_RUNTS_ENTRATE,
   VOCI_RUNTS_USCITE,
@@ -666,13 +671,17 @@ export default function ModuloTesoreriaFatture({
     </DatiFattureCollegate>`
       : '';
 
+    const anagEnte = getAnagraficaEnteStampa();
+    const cfEnteXml = (anagEnte?.codiceFiscale || BRAND.codiceFiscaleEnte || '00000000000').trim();
+    const denomEnteXml = formatDenominazioneEnte(anagEnte);
+
     const xml = `<?xml version="1.0" encoding="UTF-8"?>
 <p:FatturaElettronica versione="FPR12" xmlns:p="http://ivaservizi.agenziaentrate.gov.it/docs/xsd/fatture/v1.2">
   <FatturaElettronicaHeader>
     <DatiTrasmissione>
       <IdTrasmittente>
         <IdPaese>IT</IdPaese>
-        <IdCodice>${escapeXml(BRAND.codiceFiscaleEnte || '00000000000')}</IdCodice>
+        <IdCodice>${escapeXml(cfEnteXml)}</IdCodice>
       </IdTrasmittente>
       <ProgressivoInvio>${escapeXml(f.numeroFattura)}</ProgressivoInvio>
       <FormatoTrasmissione>FPR12</FormatoTrasmissione>
@@ -681,9 +690,9 @@ export default function ModuloTesoreriaFatture({
     </DatiTrasmissione>
     <CedentePrestatore>
       <DatiAnagrafici>
-        <CodiceFiscale>${escapeXml(BRAND.codiceFiscaleEnte || '00000000000')}</CodiceFiscale>
+        <CodiceFiscale>${escapeXml(cfEnteXml)}</CodiceFiscale>
         <Anagrafica>
-          <Denominazione>${escapeXml(BRAND.nomeEnte)}</Denominazione>
+          <Denominazione>${escapeXml(denomEnteXml)}</Denominazione>
         </Anagrafica>
       </DatiAnagrafici>
     </CedentePrestatore>

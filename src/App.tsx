@@ -1,6 +1,6 @@
 import { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { onAuthStateChanged, signInWithEmailAndPassword, signOut, type User } from 'firebase/auth';
-import { collection, onSnapshot } from 'firebase/firestore';
+import { collection, doc, onSnapshot } from 'firebase/firestore';
 import { auth, db } from './firebase';
 import { BRAND } from './branding';
 import { costruisciAlboProtocollo, formatEuro } from './utils/protocollo';
@@ -46,6 +46,7 @@ import {
   type RapportoIstituzionale,
   type VoceRegistroGdpr,
   type PreventivoRunts,
+  type AnagraficaEnte,
 } from './types';
 import ModuloSoci from './components/ModuloSoci';
 import ModuloPrimaNota from './components/ModuloPrimaNota';
@@ -63,13 +64,19 @@ import ModuloRapportiIstituzionali from './components/ModuloRapportiIstituzional
 import ModuloAlboProtocollo from './components/ModuloAlboProtocollo';
 import ModuloGdpr from './components/ModuloGdpr';
 import ModaleRipristinaBackup from './components/ModaleRipristinaBackup';
+import ModaleAnagraficaEnte, { ANAGRAFICA_ENTE_DOC_ID } from './components/ModaleAnagraficaEnte';
+import {
+  formatDenominazioneEnte,
+  formatIndirizzoSedeLegale,
+  setAnagraficaEnteStampa,
+} from './utils/stampa';
 import { DialogProvider } from './components/DialogProvider';
 import { PWAInstallButton } from './components/PWAInstallButton';
 import {
   Users, Wallet, HeartHandshake, FileSpreadsheet, CalendarRange,
   Award, Landmark, FileText, Briefcase, Receipt, BookMarked,
   LogOut, Wifi, WifiOff, ShieldCheck, LayoutDashboard, DatabaseBackup,
-  ReceiptText, Scale, Building2, UploadCloud
+  ReceiptText, Scale, Building2, UploadCloud, Pencil
 } from 'lucide-react';
 
 type ModuloAttivo =
@@ -138,6 +145,8 @@ export default function App() {
   const [rapporti, setRapporti] = useState<RapportoIstituzionale[]>([]);
   const [gdprRegistri, setGdprRegistri] = useState<VoceRegistroGdpr[]>([]);
   const [preventiviRunts, setPreventiviRunts] = useState<PreventivoRunts[]>([]);
+  const [anagraficaEnte, setAnagraficaEnte] = useState<AnagraficaEnte | null>(null);
+  const [modaleAnagraficaAperto, setModaleAnagraficaAperto] = useState(false);
   const [modaleRipristinaAperto, setModaleRipristinaAperto] = useState(false);
   const [protocolloFocusAlbo, setProtocolloFocusAlbo] = useState<string | null>(null);
   const [backupInCorso, setBackupInCorso] = useState(false);
@@ -195,6 +204,8 @@ export default function App() {
       setRapporti([]);
       setGdprRegistri([]);
       setPreventiviRunts([]);
+      setAnagraficaEnte(null);
+      setAnagraficaEnteStampa(null);
       return;
     }
 
@@ -261,6 +272,13 @@ export default function App() {
           snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<PreventivoRunts, 'id'>) }))
         )
       ),
+      onSnapshot(doc(db, 'anagrafica_ente', ANAGRAFICA_ENTE_DOC_ID), (snap) => {
+        const data = snap.exists()
+          ? ({ id: snap.id, ...(snap.data() as Omit<AnagraficaEnte, 'id'>) } as AnagraficaEnte)
+          : null;
+        setAnagraficaEnte(data);
+        setAnagraficaEnteStampa(data);
+      }),
     ];
 
     return () => unsubs.forEach((u) => u());
@@ -350,7 +368,8 @@ export default function App() {
       attiPresidente.length +
       alboAutonomo.length +
       gdprRegistri.length +
-      preventiviRunts.length;
+      preventiviRunts.length +
+      (anagraficaEnte ? 1 : 0);
     return { totaleRecord, allegatiAttesiCount };
   }, [
     soci.length,
@@ -371,6 +390,7 @@ export default function App() {
     alboAutonomo.length,
     gdprRegistri.length,
     preventiviRunts.length,
+    anagraficaEnte,
   ]);
 
   const scaricaBackupIntegrale = async () => {
@@ -413,6 +433,7 @@ export default function App() {
         alboProtocolloUnificato: vociAlbo,
         gdprRegistri,
         preventiviRunts,
+        anagraficaEnte: anagraficaEnte ? [anagraficaEnte] : [],
         allegatiDocumenti: allegati,
         allegatiNonTrovati: idMancanti,
       });
@@ -434,8 +455,8 @@ export default function App() {
         nomeFile,
         testo:
           idMancanti.length > 0
-            ? `Backup v2.7 pronto con ${riepilogoBackupLive.totaleRecord} record e ${allegati.length} file allegati (${idMancanti.length} offline non raggiungibili).`
-            : `Backup integrale v2.7 pronto (${riepilogoBackupLive.totaleRecord} record · ${allegati.length} file allegati inclusi).`,
+            ? `Backup v2.8 pronto con ${riepilogoBackupLive.totaleRecord} record e ${allegati.length} file allegati (${idMancanti.length} offline non raggiungibili).`
+            : `Backup integrale v2.8 pronto (${riepilogoBackupLive.totaleRecord} record · ${allegati.length} file allegati inclusi).`,
       });
     } catch (err: any) {
       setEsitoBackup({
@@ -650,13 +671,21 @@ export default function App() {
     <div className="min-h-screen bg-[#F3F5F9] text-slate-800 flex flex-col md:flex-row">
       <aside className="hidden md:flex md:w-64 md:flex-col bg-[#162238] text-slate-200 p-4 justify-between print:hidden shrink-0 border-r border-[#0F192B]">
         <div>
-          <div className="flex items-center gap-3 text-white px-2 py-3 border-b border-white/10">
+          <button
+            type="button"
+            onClick={() => setModaleAnagraficaAperto(true)}
+            title="Modifica Anagrafica Associativa & Dati Sociali (PDF)"
+            className="w-full flex items-center gap-3 text-white px-2 py-3 border-b border-white/10 hover:bg-white/5 rounded-t-lg transition text-left cursor-pointer group"
+          >
             <BrandLogo sizeClass="w-9 h-9" />
-            <div className="min-w-0">
+            <div className="min-w-0 flex-1">
               <div className="font-bold text-sm leading-tight truncate">{BRAND.nomeApp}</div>
-              <div className="text-[11px] text-slate-300/80 truncate">{BRAND.nomeEnte}</div>
+              <div className="text-[11px] text-slate-300/80 truncate">
+                {formatDenominazioneEnte(anagraficaEnte)}
+              </div>
             </div>
-          </div>
+            <Pencil className="w-3.5 h-3.5 text-slate-400 group-hover:text-[#FFDC00] shrink-0 transition" />
+          </button>
           <nav className="mt-3 space-y-2 max-h-[75vh] overflow-y-auto pr-1">
             {navBlocks.map((block) => {
               const buttons = block.items.map((item) => {
@@ -1060,15 +1089,88 @@ export default function App() {
               />
 
               <div className="bg-white p-5 rounded-xl border border-[#DDE3ED] flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
+                <div className="min-w-0 space-y-1">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h3 className="font-bold text-sm text-slate-900 flex items-center gap-2">
+                      <Building2 className="w-4 h-4 text-[#1E3A6D] shrink-0" />
+                      Anagrafica Associativa &amp; Dati Sociali (PDF)
+                    </h3>
+                    <span
+                      className={`text-[11px] font-semibold px-2 py-0.5 rounded-md ${
+                        anagraficaEnte?.codiceFiscale || anagraficaEnte?.indirizzoSedeLegale
+                          ? 'bg-[#EDF7F2] text-[#1B7A54]'
+                          : 'bg-[#FEF8E7] text-[#8A5D00]'
+                      }`}
+                    >
+                      {anagraficaEnte?.codiceFiscale || anagraficaEnte?.indirizzoSedeLegale
+                        ? 'Configurata'
+                        : 'Da completare'}
+                    </span>
+                  </div>
+                  <div className="text-xs text-[#526075] space-y-0.5">
+                    <div className="font-bold text-[#012169]">
+                      {formatDenominazioneEnte(anagraficaEnte)}
+                    </div>
+                    {anagraficaEnte ? (
+                      <>
+                        {(anagraficaEnte.codiceFiscale || anagraficaEnte.partitaIva) && (
+                          <div className="font-mono text-[11px]">
+                            {[
+                              anagraficaEnte.codiceFiscale
+                                ? `C.F.: ${anagraficaEnte.codiceFiscale}`
+                                : '',
+                              anagraficaEnte.partitaIva
+                                ? `P.IVA: ${anagraficaEnte.partitaIva}`
+                                : '',
+                              anagraficaEnte.iscrittaRunts && anagraficaEnte.numeroRepertorioRunts
+                                ? `RUNTS rep. ${anagraficaEnte.numeroRepertorioRunts}`
+                                : '',
+                            ]
+                              .filter(Boolean)
+                              .join(' · ')}
+                          </div>
+                        )}
+                        {formatIndirizzoSedeLegale(anagraficaEnte) && (
+                          <div>Sede legale: {formatIndirizzoSedeLegale(anagraficaEnte)}</div>
+                        )}
+                        {(anagraficaEnte.email || anagraficaEnte.telefono) && (
+                          <div>
+                            {[
+                              anagraficaEnte.email,
+                              anagraficaEnte.telefono ? `Tel. ${anagraficaEnte.telefono}` : '',
+                            ]
+                              .filter(Boolean)
+                              .join(' · ')}
+                          </div>
+                        )}
+                      </>
+                    ) : (
+                      <div className="italic">
+                        Inserisci C.F., eventuale P.IVA, stato RUNTS (ETS), sede legale, email e telefono: verranno stampati automaticamente su tutti i 16 output PDF e nell&apos;XML FatturaPA.
+                      </div>
+                    )}
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setModaleAnagraficaAperto(true)}
+                  className="inline-flex items-center gap-2 px-4 py-2 bg-[#1E3A6D] hover:bg-[#294982] text-white rounded-lg text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  <Pencil className="w-3.5 h-3.5" />
+                  Modifica Dati Sociali
+                </button>
+              </div>
+
+              <div className="bg-white p-5 rounded-xl border border-[#DDE3ED] flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
                 <div>
                   <div className="flex flex-wrap items-center gap-2">
                     <h3 className="font-bold text-sm text-slate-900">Sicurezza e Portabilità Dati</h3>
                     <span className="text-[11px] font-mono tabular-nums font-semibold text-[#1E3A6D] bg-[#EAF0F8] px-2 py-0.5 rounded-md">
-                      19 collezioni · {riepilogoBackupLive.totaleRecord} record · {riepilogoBackupLive.allegatiAttesiCount} allegati
+                      20 collezioni · {riepilogoBackupLive.totaleRecord} record · {riepilogoBackupLive.allegatiAttesiCount} allegati
                     </span>
                   </div>
                   <p className="text-xs text-[#526075] mt-0.5">
-                    Scarica o ripristina copia integrale JSON v2.7 (compatibile con v2.6). Include tutte le sezioni associative, GDPR, Preventivi RUNTS e file allegati Base64 / metadati Storage.
+                    Scarica o ripristina copia integrale JSON v2.8 (compatibile con v2.6/v2.7). Include tutte le sezioni associative, Anagrafica Ente, GDPR, Preventivi RUNTS e file allegati Base64 / metadati Storage.
                   </p>
                   {esitoBackup && (
                     <div
@@ -1203,10 +1305,17 @@ export default function App() {
               rapporti={rapporti}
               preventivi={preventiviRunts}
               soci={soci}
+              anagraficaEnte={anagraficaEnte}
             />
           )}
         </main>
       </div>
+
+      <ModaleAnagraficaEnte
+        aperto={modaleAnagraficaAperto}
+        anagrafica={anagraficaEnte}
+        onChiudi={() => setModaleAnagraficaAperto(false)}
+      />
 
       <ModaleRipristinaBackup
         aperto={modaleRipristinaAperto}
@@ -1230,6 +1339,7 @@ export default function App() {
           alboProtocollo: alboAutonomo.length,
           gdprRegistri: gdprRegistri.length,
           preventiviRunts: preventiviRunts.length,
+          anagraficaEnte: anagraficaEnte ? 1 : 0,
           allegatiDocumenti: riepilogoBackupLive.allegatiAttesiCount,
         }}
         onCompletato={(messaggio) =>
