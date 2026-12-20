@@ -1,5 +1,7 @@
 import { BRAND } from '../branding';
 import { type AnagraficaEnte } from '../types';
+import { generaPdfDaHtml } from './pdfHtmlEngine';
+import { separaTitoloEDidascaliaPdf } from './pdfCore';
 
 export type OrientamentoStampa = 'portrait' | 'landscape';
 
@@ -11,6 +13,7 @@ export interface OpzioniStampaDocumento {
   anagraficaOverride?: AnagraficaEnte | null;
   stiliExtra?: string;
   mostraIntestazioneStandard?: boolean;
+  notaFeq?: string;
 }
 
 let anagraficaEnteCorrente: AnagraficaEnte | null = null;
@@ -160,6 +163,7 @@ export function creaIntestazioneStampaHtml(params: {
     cfOverride: params.cfEnte,
   });
   const dataOra = params.dataOra || formatDataOraStampa();
+  const { titoloPrincipale, didascalie } = separaTitoloEDidascaliaPdf(params.titoloDocumento);
 
   return `
     <div class="pdf-letterhead">
@@ -171,11 +175,13 @@ export function creaIntestazioneStampaHtml(params: {
         </div>
       </div>
       <div class="pdf-lh-center">
-        <div class="pdf-doc-title">${escapeHtml(params.titoloDocumento)}</div>
+        <div class="pdf-doc-title">
+          ${escapeHtml(titoloPrincipale)}
+          ${didascalie.map((d) => `<div class="pdf-doc-title-caption">${escapeHtml(d)}</div>`).join('')}
+        </div>
         ${params.sottotitoloHtml ? `<div class="pdf-doc-sub">${params.sottotitoloHtml}</div>` : ''}
       </div>
       <div class="pdf-lh-right">
-        <div class="pdf-datetime">${escapeHtml(dataOra)}</div>
         <div class="pdf-source">Fonte: <strong>${escapeHtml(BRAND.nomeApp)}</strong></div>
       </div>
     </div>
@@ -228,8 +234,9 @@ function creaCssPagina(orientamento: OrientamentoStampa, dataOra: string, nomeEn
 }
 
 /**
- * Utility di stampa HTML sicura basata su iframe nascosto same-origin.
- * Evita popup blocker e window.open negli ambienti iframe / PWA.
+ * Genera e scarica un file .pdf binario vettoriale (pdfmake + font Roboto offline Unicode)
+ * eliminando righe native browser (about:blank, 1/1) e dipendenze dalla casella "Intestazioni e piè di pagina".
+ * Mantiene il motore iframe come fallback automatico in caso di errore imprevisto.
  */
 export function stampaDocumentoHtml(
   titolo: string,
@@ -242,6 +249,38 @@ export function stampaDocumentoHtml(
     typeof stiliExtraOrOpzioni === 'string'
       ? { stiliExtra: stiliExtraOrOpzioni }
       : stiliExtraOrOpzioni;
+
+  const orientamento: OrientamentoStampa = opts.orientamento || 'portrait';
+  const dataOra = formatDataOraStampa();
+  const anag = opts.anagraficaOverride !== undefined ? opts.anagraficaOverride : anagraficaEnteCorrente;
+  const ente = formatDenominazioneEnte(anag, opts.nomeEntePersonalizzato);
+  const sedeLegale = formatIndirizzoSedeLegale(anag);
+
+  void generaPdfDaHtml({
+    titolo,
+    corpoHtml,
+    orientamento,
+    sottotitolo: opts.sottotitolo,
+    denominazioneEnte: ente,
+    anagrafica: anag,
+    cfOverride: opts.cfEntePersonalizzato,
+    sedeLegale,
+    dataOra,
+    notaFeq: opts.notaFeq,
+  }).catch((err) => {
+    console.error('[E2S PDF] Fallback stampa iframe dopo errore generazione binaria:', err);
+    stampaDocumentoHtmlViaIframe(titolo, corpoHtml, opts);
+  });
+
+  return true;
+}
+
+function stampaDocumentoHtmlViaIframe(
+  titolo: string,
+  corpoHtml: string,
+  opts: OpzioniStampaDocumento = {}
+): boolean {
+  if (typeof document === 'undefined') return false;
 
   const orientamento: OrientamentoStampa = opts.orientamento || 'portrait';
   const dataOra = formatDataOraStampa();
@@ -363,6 +402,11 @@ export function stampaDocumentoHtml(
         text-transform: uppercase;
         letter-spacing: 0.2px;
         line-height: 1.22;
+      }
+      .pdf-doc-title-caption {
+        font-size: 0.84em;
+        margin-top: 1.5px;
+        line-height: 1.2;
       }
       .pdf-doc-sub {
         font-size: ${orientamento === 'landscape' ? '9.2px' : '8.5px'};

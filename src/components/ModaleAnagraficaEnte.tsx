@@ -1,6 +1,6 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { deleteDoc, doc, setDoc } from 'firebase/firestore';
-import { Building2, CheckCircle2, Save, Trash2, X } from 'lucide-react';
+import { Building2, CheckCircle2, Eraser, PenTool, Save, ShieldAlert, Trash2, Upload, X } from 'lucide-react';
 import { db } from '../firebase';
 import { BRAND } from '../branding';
 import { type AnagraficaEnte } from '../types';
@@ -30,7 +30,17 @@ export default function ModaleAnagraficaEnte({ aperto, anagrafica, onChiudi }: P
   const [email, setEmail] = useState('');
   const [telefono, setTelefono] = useState('');
   const [pec, setPec] = useState('');
+  const [nomeCognomePresidente, setNomeCognomePresidente] = useState('');
+  const [qualificaFirmatario, setQualificaFirmatario] = useState('Il Presidente / Legale Rappresentante');
+  const [firmaGraficaDataUrl, setFirmaGraficaDataUrl] = useState('');
+  const [applicaFirmaSuPdf, setApplicaFirmaSuPdf] = useState(false);
+  const [mostraDicituraFeq, setMostraDicituraFeq] = useState(true);
+  const [canvasSporco, setCanvasSporco] = useState(false);
   const [salvataggio, setSalvataggio] = useState(false);
+
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const disegnoAttivoRef = useRef(false);
+  const ultimoPuntoRef = useRef<{ x: number; y: number } | null>(null);
 
   useEffect(() => {
     if (!aperto) return;
@@ -46,7 +56,123 @@ export default function ModaleAnagraficaEnte({ aperto, anagrafica, onChiudi }: P
     setEmail(anagrafica?.email || '');
     setTelefono(anagrafica?.telefono || '');
     setPec(anagrafica?.pec || '');
+    setNomeCognomePresidente(anagrafica?.nomeCognomePresidente || '');
+    setQualificaFirmatario(
+      anagrafica?.qualificaFirmatario || 'Il Presidente / Legale Rappresentante'
+    );
+    setFirmaGraficaDataUrl(anagrafica?.firmaGraficaDataUrl || '');
+    setApplicaFirmaSuPdf(Boolean(anagrafica?.applicaFirmaSuPdf));
+    setMostraDicituraFeq(anagrafica?.mostraDicituraFeq ?? true);
+    setCanvasSporco(false);
   }, [aperto, anagrafica]);
+
+  const coordCanvas = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    const canvas = canvasRef.current;
+    if (!canvas) return null;
+    const rect = canvas.getBoundingClientRect();
+    const scaleX = canvas.width / rect.width;
+    const scaleY = canvas.height / rect.height;
+    return {
+      x: (e.clientX - rect.left) * scaleX,
+      y: (e.clientY - rect.top) * scaleY,
+    };
+  };
+
+  const iniziaTratto = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    const pt = coordCanvas(e);
+    if (!pt) return;
+    e.currentTarget.setPointerCapture(e.pointerId);
+    disegnoAttivoRef.current = true;
+    ultimoPuntoRef.current = pt;
+  };
+
+  const muoviTratto = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    if (!disegnoAttivoRef.current) return;
+    const canvas = canvasRef.current;
+    const ctx = canvas?.getContext('2d');
+    const pt = coordCanvas(e);
+    const prev = ultimoPuntoRef.current;
+    if (!ctx || !pt || !prev) return;
+    ctx.strokeStyle = '#012169';
+    ctx.lineWidth = 2.4;
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    ctx.beginPath();
+    ctx.moveTo(prev.x, prev.y);
+    ctx.lineTo(pt.x, pt.y);
+    ctx.stroke();
+    ultimoPuntoRef.current = pt;
+    if (!canvasSporco) setCanvasSporco(true);
+  };
+
+  const terminaTratto = () => {
+    disegnoAttivoRef.current = false;
+    ultimoPuntoRef.current = null;
+  };
+
+  const pulisciCanvas = () => {
+    const canvas = canvasRef.current;
+    const ctx = canvas?.getContext('2d');
+    if (canvas && ctx) {
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+    }
+    setCanvasSporco(false);
+  };
+
+  const acquisisciDaCanvas = () => {
+    const canvas = canvasRef.current;
+    if (!canvas || !canvasSporco) {
+      notifica('Traccia prima la firma nel riquadro.', 'error');
+      return;
+    }
+    const dataUrl = canvas.toDataURL('image/png');
+    setFirmaGraficaDataUrl(dataUrl);
+    setApplicaFirmaSuPdf(true);
+    pulisciCanvas();
+    notifica('Firma acquisita dal riquadro. Ricorda di cliccare "Salva Dati Sociali".', 'success');
+  };
+
+  const caricaFileFirma = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    if (!/^image\/(png|jpeg|webp)$/i.test(file.type)) {
+      notifica('Seleziona un file immagine PNG, JPG o WEBP.', 'error');
+      return;
+    }
+    if (file.size > 2 * 1024 * 1024) {
+      notifica('Immagine firma troppo grande (max 2 MB prima della compressione).', 'error');
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => {
+      const img = new Image();
+      img.onload = () => {
+        const maxW = 420;
+        const maxH = 140;
+        const scale = Math.min(1, maxW / img.width, maxH / img.height);
+        const w = Math.max(1, Math.round(img.width * scale));
+        const h = Math.max(1, Math.round(img.height * scale));
+        const off = document.createElement('canvas');
+        off.width = w;
+        off.height = h;
+        const ctx = off.getContext('2d');
+        if (!ctx) return;
+        ctx.drawImage(img, 0, 0, w, h);
+        const pngUrl = off.toDataURL('image/png');
+        if (pngUrl.length > 220_000) {
+          notifica('Immagine firma troppo pesante dopo ridimensionamento. Usa un PNG più leggero.', 'error');
+          return;
+        }
+        setFirmaGraficaDataUrl(pngUrl);
+        setApplicaFirmaSuPdf(true);
+        notifica('Firma caricata e ridimensionata. Ricorda di salvare.', 'success');
+      };
+      img.onerror = () => notifica('Impossibile leggere immagine firma.', 'error');
+      img.src = String(reader.result || '');
+    };
+    reader.readAsDataURL(file);
+  };
 
   if (!aperto) return null;
 
@@ -94,6 +220,11 @@ export default function ModaleAnagraficaEnte({ aperto, anagrafica, onChiudi }: P
 
     setSalvataggio(true);
     try {
+      const firmaFinale =
+        canvasSporco && canvasRef.current
+          ? canvasRef.current.toDataURL('image/png')
+          : firmaGraficaDataUrl;
+
       const payload: Omit<AnagraficaEnte, 'id'> = {
         denominazione: denomPulita,
         iscrittaRunts,
@@ -107,10 +238,16 @@ export default function ModaleAnagraficaEnte({ aperto, anagrafica, onChiudi }: P
         email: emailPulita,
         telefono: telefono.trim(),
         pec: pec.trim(),
+        nomeCognomePresidente: nomeCognomePresidente.trim(),
+        qualificaFirmatario:
+          qualificaFirmatario.trim() || 'Il Presidente / Legale Rappresentante',
+        firmaGraficaDataUrl: firmaFinale || '',
+        applicaFirmaSuPdf: Boolean(applicaFirmaSuPdf && firmaFinale),
+        mostraDicituraFeq,
         aggiornatoIl: new Date().toISOString(),
       };
       await setDoc(doc(db, 'anagrafica_ente', ANAGRAFICA_ENTE_DOC_ID), payload, { merge: true });
-      notifica('Dati sociali salvati. Aggiornati automaticamente su tutti gli output PDF.', 'success');
+      notifica('Dati sociali e firma salvati. Aggiornati automaticamente su tutti gli output PDF.', 'success');
       onChiudi();
     } catch (err: any) {
       notifica(err?.message || 'Errore salvataggio anagrafica ente.', 'error');
@@ -350,6 +487,162 @@ export default function ModaleAnagraficaEnte({ aperto, anagrafica, onChiudi }: P
                 placeholder="easy2speak@pec.it"
                 className="w-full px-3 py-2 border border-slate-300 rounded-lg"
               />
+            </div>
+          </div>
+
+          {/* Firma riutilizzabile Presidente / Legale Rappresentante */}
+          <div className="space-y-3 pt-3 border-t border-[#DDE3ED]">
+            <div className="flex items-center gap-2 text-xs font-bold uppercase text-[#1E3A6D]">
+              <PenTool className="w-4 h-4" />
+              Firma Riutilizzabile Presidente / Legale Rappresentante
+            </div>
+
+            <div className="p-2.5 rounded-lg bg-[#FEF8E7] border border-[#EBD596] flex items-start gap-2 text-[11px] text-[#8A5D00] leading-snug">
+              <ShieldAlert className="w-4 h-4 shrink-0 mt-0.5" />
+              <div>
+                <strong>Nota legale (CAD / eIDAS / RUNTS):</strong> la firma grafica PNG/Canvas vale solo per
+                documenti interni, convocazioni e quietanze. Non sostituisce la{' '}
+                <strong>Firma Elettronica Qualificata (FEQ / Firma Digitale PAdES o CAdES .p7m)</strong>{' '}
+                rilasciata da certificatore accreditato AgID per deposito RUNTS, vidimazione digitale e libri
+                informatici.
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              <div>
+                <label className="block text-xs font-semibold text-slate-600 mb-1">
+                  Nome e Cognome Firmatario
+                </label>
+                <input
+                  type="text"
+                  value={nomeCognomePresidente}
+                  onChange={(e) => setNomeCognomePresidente(e.target.value)}
+                  placeholder="es. Mario Rossi"
+                  className="w-full px-3 py-2 border border-slate-300 rounded-lg"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-600 mb-1">
+                  Qualifica (usata su Modello D)
+                </label>
+                <input
+                  type="text"
+                  value={qualificaFirmatario}
+                  onChange={(e) => setQualificaFirmatario(e.target.value)}
+                  placeholder="Il Presidente / Legale Rappresentante"
+                  className="w-full px-3 py-2 border border-slate-300 rounded-lg"
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              {/* Pad disegno Canvas */}
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between text-[11px] font-semibold text-slate-600">
+                  <span>Disegna firma (mouse o touch)</span>
+                  <button
+                    type="button"
+                    onClick={pulisciCanvas}
+                    className="inline-flex items-center gap-1 text-slate-500 hover:text-slate-800 cursor-pointer"
+                  >
+                    <Eraser className="w-3 h-3" /> Pulisci
+                  </button>
+                </div>
+                <canvas
+                  ref={canvasRef}
+                  width={420}
+                  height={120}
+                  onPointerDown={iniziaTratto}
+                  onPointerMove={muoviTratto}
+                  onPointerUp={terminaTratto}
+                  onPointerLeave={terminaTratto}
+                  onPointerCancel={terminaTratto}
+                  className="w-full h-24 rounded-lg border border-dashed border-slate-400 bg-white touch-none cursor-crosshair"
+                />
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={acquisisciDaCanvas}
+                    className="px-2.5 py-1.5 rounded-lg bg-[#EAF0F8] hover:bg-[#DCE7F4] text-[#012169] text-[11px] font-semibold cursor-pointer"
+                  >
+                    Usa questo tratto
+                  </button>
+                  <label className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-300 hover:bg-slate-50 text-slate-700 text-[11px] font-semibold cursor-pointer">
+                    <Upload className="w-3 h-3" /> Carica PNG/JPG
+                    <input
+                      type="file"
+                      accept="image/png,image/jpeg,image/webp"
+                      onChange={caricaFileFirma}
+                      className="hidden"
+                    />
+                  </label>
+                </div>
+              </div>
+
+              {/* Anteprima firma salvata */}
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between text-[11px] font-semibold text-slate-600">
+                  <span>Firma salvata corrente</span>
+                  {firmaGraficaDataUrl && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setFirmaGraficaDataUrl('');
+                        setApplicaFirmaSuPdf(false);
+                      }}
+                      className="text-red-600 hover:underline cursor-pointer"
+                    >
+                      Rimuovi
+                    </button>
+                  )}
+                </div>
+                <div className="h-24 rounded-lg border border-[#DDE3ED] bg-[#F8FAFC] flex flex-col items-center justify-center p-2">
+                  {firmaGraficaDataUrl ? (
+                    <img
+                      src={firmaGraficaDataUrl}
+                      alt="Anteprima firma"
+                      className="max-h-16 max-w-full object-contain"
+                    />
+                  ) : (
+                    <span className="text-[11px] text-slate-400 italic text-center">
+                      Nessuna firma salvata. I PDF mostreranno riga vuota per firma autografa / FEQ.
+                    </span>
+                  )}
+                </div>
+                {nomeCognomePresidente.trim() && (
+                  <div className="text-[11px] text-slate-600 text-center font-medium">
+                    {nomeCognomePresidente.trim()}
+                  </div>
+                )}
+              </div>
+            </div>
+
+            <div className="space-y-1.5 pt-1">
+              <label className="flex items-start gap-2 text-xs text-slate-800 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={applicaFirmaSuPdf}
+                  disabled={!firmaGraficaDataUrl}
+                  onChange={(e) => setApplicaFirmaSuPdf(e.target.checked)}
+                  className="mt-0.5 rounded disabled:opacity-50"
+                />
+                <span>
+                  Applica firma grafica riutilizzabile negli slot <strong>Presidente / Legale Rappresentante / Titolare / Tesoriere</strong>{' '}
+                  (escluse firme di Richiedente e Segretario).
+                </span>
+              </label>
+              <label className="flex items-start gap-2 text-xs text-slate-800 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={mostraDicituraFeq}
+                  onChange={(e) => setMostraDicituraFeq(e.target.checked)}
+                  className="mt-0.5 rounded"
+                />
+                <span>
+                  Mostra dicitura normativa <strong>Firma Elettronica Qualificata (FEQ / PAdES / CAdES esterna)</strong>{' '}
+                  sui documenti CTS, RUNTS e GDPR.
+                </span>
+              </label>
             </div>
           </div>
 

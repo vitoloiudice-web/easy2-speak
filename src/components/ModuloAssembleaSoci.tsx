@@ -437,6 +437,7 @@ export default function ModuloAssembleaSoci({
       orientamento: 'portrait',
       mostraIntestazioneStandard: true,
       sottotitolo: `Protocollo: <strong>${escapeHtml(v.protocollo)}</strong> · Data: <strong>${escapeHtml(v.dataSeduta)}</strong> (${escapeHtml(v.oraInizio)}–${escapeHtml(v.oraFine)}) · ${escapeHtml(v.convocazioneRiferimento)} · Luogo: ${escapeHtml(v.luogo)}`,
+      notaFeq: 'Libro Verbali Assemblea (Art. 15 CTS): sottoscrivere in originale autografo oppure, se conservato digitalmente a norma, con Firma Elettronica Qualificata (FEQ PAdES/CAdES) esterna di Presidente e Segretario.',
     });
   };
 

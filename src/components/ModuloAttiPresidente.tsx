@@ -257,6 +257,7 @@ export default function ModuloAttiPresidente({ atti, protocolliEsistenti }: Prop
       orientamento: 'portrait',
       mostraIntestazioneStandard: true,
       sottotitolo: `Protocollo: <strong>${escapeHtml(atto.protocollo)}</strong> · Data: <strong>${escapeHtml(atto.dataAtto)}</strong> · Stato: <strong>${escapeHtml(atto.stato)}</strong>`,
+      notaFeq: 'Per trasmissione formale a Pubblica Amministrazione o soggetti terzi è consigliata la sottoscrizione esterna con Firma Elettronica Qualificata (FEQ PAdES/CAdES .p7m) del Legale Rappresentante.',
     });
   };
 

@@ -739,5 +739,11 @@ export interface AnagraficaEnte {
   email?: string;
   telefono?: string;
   pec?: string;
+  // Firma riutilizzabile Presidente / Legale Rappresentante (solo uso interno; non sostituisce FEQ AgID)
+  nomeCognomePresidente?: string;
+  qualificaFirmatario?: string;
+  firmaGraficaDataUrl?: string;
+  applicaFirmaSuPdf?: boolean;
+  mostraDicituraFeq?: boolean;
   aggiornatoIl?: string;
 }

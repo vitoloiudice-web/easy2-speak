@@ -341,6 +341,7 @@ export default function ModuloGdpr({ voci, soci }: Props) {
       orientamento: 'landscape',
       mostraIntestazioneStandard: true,
       sottotitolo: `Reg. UE 2016/679 (GDPR) · Soci attivi con informativa acquisita: <strong>${statistiche.conPrivacy}/${statistiche.sociAttiviCount}</strong>`,
+      notaFeq: 'Registro GDPR (Art. 30 / Art. 5 c.2 Reg. UE 2016/679): la firma grafica vale per uso interno; in caso di conservazione sostitutiva o esibizione formale apporre esternamente Firma Elettronica Qualificata (FEQ) del Titolare del Trattamento.',
     });
   };
 

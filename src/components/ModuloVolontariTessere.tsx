@@ -95,6 +95,7 @@ export default function ModuloVolontariTessere({ soci }: Props) {
       orientamento: 'landscape',
       mostraIntestazioneStandard: true,
       sottotitolo: `Tenuto ai sensi dell&apos;art. 17, comma 1, D.Lgs. 117/2017 e D.M. 06/10/2021 · Iscritti: <strong>${volontari.length}</strong>`,
+      notaFeq: 'Registro Volontari (Art. 17 c.1 CTS, D.M. 06/10/2021): se tenuto in modalità informatica richiede vidimazione/apposizione esterna di Firma Elettronica Qualificata (FEQ) e marca temporale del Legale Rappresentante. La firma grafica ha valore solo per copia interna.',
     });
   };
 

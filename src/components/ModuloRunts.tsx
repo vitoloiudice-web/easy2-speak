@@ -24,12 +24,12 @@ import {
 import { SOGLIA_TRASPARENZA_L124, calcolaTrasparenzaLegge124 } from '../utils/rapporti';
 import {
   escapeHtml,
-  formatDataOraStampa,
   formatDenominazioneEnte,
   formatIndirizzoSedeLegale,
   stampaDocumentoHtml,
   stampaPaginaCorrente,
 } from '../utils/stampa';
+import { scaricaPdfModelloD } from '../utils/pdfModelloD';
 import {
   Printer,
   FileCheck2,
@@ -78,7 +78,7 @@ export default function ModuloRunts({
   const [cfAssociazione, setCfAssociazione] = useState(
     anagraficaEnte?.codiceFiscale || BRAND.codiceFiscaleEnte
   );
-  const [dataOraStampaModelloD, setDataOraStampaModelloD] = useState(() => formatDataOraStampa());
+  const [generazionePdfInCorso, setGenerazionePdfInCorso] = useState(false);
 
   useEffect(() => {
     if (!anagraficaEnte) return;
@@ -254,6 +254,9 @@ export default function ModuloRunts({
       nomeEntePersonalizzato: nomeAssociazione,
       cfEntePersonalizzato: cfAssociazione,
       sottotitolo: `Documento N.: <strong>${escapeHtml(m.protocollo || m.numeroRicevuta || m.id.slice(0, 6).toUpperCase())}</strong> · Data: <strong>${escapeHtml(m.data)}</strong>`,
+      notaFeq: isErogazione
+        ? 'Attestazione fiscale erogazione liberale (Art. 83 CTS): per trasmissione formale/archiviazione digitale esterna apporre Firma Elettronica Qualificata (FEQ PAdES/CAdES); la firma grafica ha valore per copia interna.'
+        : 'Per invio digitale formale o conservazione sostitutiva è raccomandata Firma Elettronica Qualificata (FEQ PAdES/CAdES).',
     });
   };
 
@@ -302,14 +305,35 @@ export default function ModuloRunts({
 
         <button
           type="button"
-          onClick={() => {
-            setDataOraStampaModelloD(formatDataOraStampa());
-            stampaPaginaCorrente({ orientamento: 'portrait', nomeEnte: nomeAssociazione });
+          disabled={generazionePdfInCorso}
+          onClick={async () => {
+            if (generazionePdfInCorso) return;
+            setGenerazionePdfInCorso(true);
+            try {
+              await scaricaPdfModelloD({
+                annoBilancio,
+                nomeAssociazione,
+                cfAssociazione,
+                anagraficaEnte,
+                bilancioRunts,
+                creditiDebiti31Dic,
+                contiCorrentiAttivi,
+                trasparenzaL124,
+                testArt6,
+              });
+              notifica(`PDF Modello D ${annoBilancio} scaricato.`, 'success');
+            } catch (err) {
+              console.error('[E2S PDF Modello D] Fallback stampa pagina:', err);
+              stampaPaginaCorrente({ orientamento: 'portrait', nomeEnte: nomeAssociazione });
+            } finally {
+              setGenerazionePdfInCorso(false);
+            }
           }}
           style={{ backgroundColor: BRAND.colorePrimarioHex }}
-          className="inline-flex items-center gap-2 px-4 py-2 hover:opacity-95 text-white rounded-lg text-sm font-semibold transition cursor-pointer"
+          className="inline-flex items-center gap-2 px-4 py-2 hover:opacity-95 disabled:opacity-60 text-white rounded-lg text-sm font-semibold transition cursor-pointer"
         >
-          <Printer className="w-4 h-4" /> Stampa / Salva PDF Modello D
+          <Printer className="w-4 h-4" />
+          {generazionePdfInCorso ? 'Generazione PDF...' : 'Scarica PDF Modello D'}
         </button>
       </div>
 
@@ -397,14 +421,14 @@ export default function ModuloRunts({
           </div>
           <div className="text-center min-w-0 px-1">
             <div className="text-[12px] font-bold uppercase text-[#1E3A6D] leading-tight">
-              Rendiconto per Cassa (Modello D — D.M. 05/03/2020)
+              <div>Rendiconto per Cassa</div>
+              <div className="text-[10px] mt-0.5">(Modello D — D.M. 05/03/2020)</div>
             </div>
             <div className="text-[8.5px] text-slate-600 mt-0.5">
               Esercizio Finanziario <strong>{annoBilancio}</strong> · Riclassificazione automatica
             </div>
           </div>
           <div className="text-right shrink-0 text-[8.5px] text-slate-600 leading-snug whitespace-nowrap">
-            <div className="font-bold text-slate-800 font-mono">{dataOraStampaModelloD}</div>
             <div>
               Fonte: <strong className="text-[#012169]">{BRAND.nomeApp}</strong>
             </div>
@@ -853,6 +877,46 @@ export default function ModuloRunts({
               </div>
             </div>
           </div>
+        </div>
+
+        {/* BLOCCO FIRMA OBBLIGATORIO (SOLO STAMPA FALLBACK BROWSER MODELLO D) */}
+        <div className="hidden print:block pt-4 border-t border-slate-200 print-avoid-break space-y-2 text-[10px]">
+          <div className="flex justify-between items-end gap-8">
+            <div className="space-y-3 text-slate-600 max-w-[54%]">
+              <p>
+                Il presente Rendiconto per Cassa (Modello D — D.M. 05/03/2020) è redatto in conformità alle
+                scritture contabili dell&apos;ente.
+              </p>
+              <div>Luogo e data: __________________________</div>
+            </div>
+            <div className="text-right min-w-[200px]">
+              <div className="font-bold text-slate-800">
+                {anagraficaEnte?.qualificaFirmatario || 'Il Presidente / Legale Rappresentante'}
+              </div>
+              {anagraficaEnte?.applicaFirmaSuPdf && anagraficaEnte?.firmaGraficaDataUrl ? (
+                <img
+                  src={anagraficaEnte.firmaGraficaDataUrl}
+                  alt="Firma Legale Rappresentante"
+                  className="h-9 ml-auto my-1 object-contain"
+                />
+              ) : (
+                <div className="h-8" />
+              )}
+              <div className="text-slate-600">__________________________________</div>
+              {anagraficaEnte?.nomeCognomePresidente && (
+                <div className="text-[9.5px] text-slate-600 mt-0.5">
+                  {anagraficaEnte.nomeCognomePresidente}
+                </div>
+              )}
+            </div>
+          </div>
+          {anagraficaEnte?.mostraDicituraFeq !== false && (
+            <div className="p-2 rounded border border-slate-300 bg-slate-50 text-[8.5px] text-slate-600">
+              <strong>Nota firma elettronica (CAD / eIDAS / RUNTS):</strong> per il deposito telematico sul
+              portale RUNTS convertire in PDF/A e apporre esternamente Firma Elettronica Qualificata (FEQ
+              PAdES/CAdES .p7m) del Legale Rappresentante.
+            </div>
+          )}
         </div>
       </div>
 

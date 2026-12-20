@@ -562,6 +562,7 @@ export default function ModuloConsiglioDirettivo({
       orientamento: 'portrait',
       mostraIntestazioneStandard: true,
       sottotitolo: `Protocollo: <strong>${escapeHtml(verbaleAttivo.protocollo)}</strong> · Seduta ${escapeHtml(verbaleAttivo.tipoSeduta)} del <strong>${escapeHtml(verbaleAttivo.dataSeduta)}</strong> (${escapeHtml(verbaleAttivo.oraInizio)}–${escapeHtml(verbaleAttivo.oraFine)}) · Luogo: ${escapeHtml(verbaleAttivo.luogo)}`,
+      notaFeq: 'Libro Verbali Organo di Amministrazione (Art. 15 CTS): sottoscrivere in originale autografo oppure, se conservato digitalmente a norma, con Firma Elettronica Qualificata (FEQ PAdES/CAdES) esterna di Presidente e Segretario.',
     });
   };
 
