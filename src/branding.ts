@@ -7,6 +7,8 @@ export interface BrandConfig {
   colorePrimarioHex: string;
   coloreSecondarioHex: string;
   coloreAccentoHex: string;
+  coloreLogoBluHex: string;
+  coloreLogoGialloHex: string;
 }
 
 export const BRAND: BrandConfig = {
@@ -18,4 +20,6 @@ export const BRAND: BrandConfig = {
   colorePrimarioHex: '#1E3A6D',
   coloreSecondarioHex: '#C69214',
   coloreAccentoHex: '#A62639',
+  coloreLogoBluHex: '#012169',
+  coloreLogoGialloHex: '#FFDC00',
 };

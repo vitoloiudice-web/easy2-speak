@@ -1,8 +1,8 @@
 # Project State — E2S gestionale (`easy2speak APS`)
 
 - **Ultimo aggiornamento**: 2026-12-20
-- **Richiesta corrente**: #59 (2026-12-20)
-- **Sprint attivo / completato**: Sprint 19, 20, 22, 23, 24 (2026-12-20; **Sprint 21 RBAC saltato** su indicazione utente) + UX nav PC/smartphone (`soci-organi`: `Libro Soci`, `Cariche`, `Volontari & QR`, `Eventi & Turni`; `normativa-privacy`: `Costituzione & Statuto`, `GDPR & Privacy`, `RUNTS & PDF`). Precedenti cristallizzati: Sprint 01–18 (2026-12-18).
+- **Richiesta corrente**: #60 (2026-12-20)
+- **Sprint attivo / completato**: Sprint 19, 20, 22, 23, 24 (2026-12-20; **Sprint 21 RBAC saltato** su indicazione utente) + UX nav PC/smartphone (`soci-organi`: `Libro Soci`, `Cariche`, `Volontari & QR`, `Eventi & Turni`; `normativa-privacy`: `Costituzione & Statuto`, `GDPR & Privacy`, `RUNTS & PDF`; bottone attivo `#FFDC00` / `#012169`). Precedenti cristallizzati: Sprint 01–18 (2026-12-18).
 - **Stato build / typecheck**: `vite build` OK, `tsc --noEmit` OK, verifica SSR/funzionale OK (`SPRINTS_19_20_22_23_24_COHERENCE_OK`)
 
 ## Architettura Cristallizzata
@@ -15,7 +15,7 @@
 - **Core (`src/`)**:
   - `src/firebase.ts`: inizializzazione progetto `easy2-speak` (`auth`, `db` IndexedDB multi-tab, `storage`), fallback da config / env `VITE_FIREBASE_*`.
   - `src/index.css`: token semantici riposanti `--e2s-*` (`#f3f5f9`, `#dde3ed`, `#162238`, `#1e3a6d`, `#b47b00`, `#a62639`, `#1b7a54`), tipografia `Plus Jakarta Sans` + `JetBrains Mono` con `tabular-nums`, `:focus-visible`, `@media (prefers-reduced-motion: reduce)` e `@media print` (Sprint 18).
-  - `src/branding.ts`: `BRAND` (`E2S gestionale`, `easy2speak APS`, palette riposante `#1E3A6D` / `#C69214` / `#A62639`).
+  - `src/branding.ts`: `BRAND` (`E2S gestionale`, `easy2speak APS`, palette riposante `#1E3A6D` / `#C69214` / `#A62639` + colori logo esatti `coloreLogoBluHex: '#012169'` / `coloreLogoGialloHex: '#FFDC00'`).
   - `src/components/ui/GraficiAssociativi.tsx`: componenti puri SVG interattivi `PALETTE_RIPOSANTE`, `GraficoCiambella` (hover/click + centro dinamico + stato vuoto con CTA), `BarraDistribuzione` (barra proporzionale cliccabile per filtrare), `GraficoBarreConfronto` (barre comparative con note).
   - `src/components/ui/GuidaModulo.tsx`: pannello didattico espandibile/collassabile cliccabile (`Spiegazione semplice`) con 3 schede e `avvisoNormativo` (`print:hidden`).
   - `src/types.ts`: modelli dominio APS, `TipoMovimento`, `canaleDestinazione`, `accantonamentoId`, `rapportoId`, `tagProgetto?`, `eventoId?` su `MovimentoPrimaNota`, `consensoPrivacyData?`/`consensoImmagini?`/`consensoComunicazioni?` su `Socio`, `StorageProviderAllegato` e `storageProvider?`/`storagePath?`/`downloadUrl?` su `AllegatoDocumento`, `TipologiaVoceGdpr`, `VoceRegistroGdpr`, `PreventivoRunts`, `RiservaAccantonamento`, `TipoDocumentoFattura` e `rapportoId` su `FatturaTesoriere`, `VoceSpesaRimborso` con campi analitici ACI (`kmPercorsi`, `tariffaKm`, `tratta`, `veicoloTarga`), `CategoriaDocumentoStatutario`, `DocumentoStatutario`, `CategoriaRapportoIstituzionale`, `ScaglioneCostoRapporto`, `CapitoloBudgetRapporto`, `RapportoIstituzionale`, `VoceAlboProtocollo` (inclusa area `'Rapporti & Contratti'`), `VOCI_RUNTS_ENTRATE` / `VOCI_RUNTS_USCITE`.

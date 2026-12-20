@@ -665,10 +665,10 @@ export default function App() {
                   <button
                     key={item.id}
                     onClick={() => setModulo(item.id)}
-                    className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs font-semibold transition cursor-pointer whitespace-nowrap ${
+                    className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs transition cursor-pointer whitespace-nowrap ${
                       attivo
-                        ? 'bg-[#294982] text-white'
-                        : 'text-slate-300 hover:bg-[#213252] hover:text-white'
+                        ? 'bg-[#FFDC00] text-[#012169] font-bold shadow-xs'
+                        : 'text-slate-300 font-semibold hover:bg-[#213252] hover:text-white'
                     }`}
                   >
                     {item.icon}
@@ -1254,10 +1254,9 @@ export default function App() {
                     key={item.id}
                     type="button"
                     onClick={() => setModulo(item.id)}
-                    style={attivo ? { color: BRAND.colorePrimarioHex } : undefined}
                     className={`flex flex-col items-center justify-center gap-0.5 rounded-lg px-2 py-1 min-w-[54px] max-w-[74px] shrink-0 transition cursor-pointer ${
                       attivo
-                        ? 'bg-white shadow-xs ring-1 ring-[#1E3A6D]/25 font-bold'
+                        ? 'bg-[#FFDC00] text-[#012169] shadow-xs ring-1 ring-[#012169]/30 font-bold'
                         : 'text-slate-700 hover:bg-white/60 font-medium'
                     }`}
                   >
