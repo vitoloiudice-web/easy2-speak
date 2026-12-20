@@ -3,20 +3,24 @@ import {
   collection, addDoc, updateDoc, deleteDoc, doc, writeBatch
 } from 'firebase/firestore';
 import { db } from '../firebase';
-import { type Socio, type QualificaSocio } from '../types';
+import { type Socio, type QualificaSocio, type CanaleContabile } from '../types';
+import { BRAND } from '../branding';
+import { generaNumeroProtocollo } from '../utils/protocollo';
+import { escapeHtml, stampaDocumentoHtml } from '../utils/stampa';
 import { useDialog } from './DialogProvider';
 import {
   UserPlus, Search, MessageCircle, Download, Upload,
-  Edit2, Trash2, CheckCircle2, AlertCircle, X, Zap
+  Edit2, Trash2, CheckCircle2, AlertCircle, X, Zap, Printer
 } from 'lucide-react';
 import { BarraDistribuzione, PALETTE_RIPOSANTE } from './ui/GraficiAssociativi';
 import { GuidaModulo } from './ui/GuidaModulo';
 
 interface Props {
   soci: Socio[];
+  protocolliEsistenti?: string[];
 }
 
-export default function ModuloSoci({ soci }: Props) {
+export default function ModuloSoci({ soci, protocolliEsistenti = [] }: Props) {
   const { conferma, notifica } = useDialog();
   const [ricerca, setRicerca] = useState('');
   const [filtroStato, setFiltroStato] = useState<'tutti' | 'regola' | 'scaduti' | 'volontari'>('tutti');
@@ -24,6 +28,16 @@ export default function ModuloSoci({ soci }: Props) {
   const [modalitaRapida, setModalitaRapida] = useState(false);
   const [socioInModifica, setSocioInModifica] = useState<Socio | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+
+  // Modale Sprint 19: Rinnova Quota + Prima Nota (A.1) + Ricevuta
+  const [socioRinnovo, setSocioRinnovo] = useState<Socio | null>(null);
+  const [rinnovoNuovaScadenza, setRinnovoNuovaScadenza] = useState('');
+  const [rinnovoDataPagamento, setRinnovoDataPagamento] = useState('');
+  const [rinnovoImporto, setRinnovoImporto] = useState('20');
+  const [rinnovoCanale, setRinnovoCanale] = useState<CanaleContabile>('banca');
+  const [rinnovoRegistraPrimaNota, setRinnovoRegistraPrimaNota] = useState(true);
+  const [rinnovoStampaRicevuta, setRinnovoStampaRicevuta] = useState(true);
+  const [rinnovoSalvataggio, setRinnovoSalvataggio] = useState(false);
 
   const oggi = new Date().toISOString().split('T')[0];
   const fineAnnoCorrente = `${new Date().getFullYear()}-12-31`;
@@ -51,7 +65,10 @@ export default function ModuloSoci({ soci }: Props) {
     stato: 'attivo',
     isVolontario: false,
     scadenzaAssicurazioneVolontario: '',
-    note: ''
+    note: '',
+    consensoPrivacyData: '',
+    consensoImmagini: false,
+    consensoComunicazioni: false,
   });
 
   const apriNuovoSocio = (rapido = false) => {
@@ -73,7 +90,10 @@ export default function ModuloSoci({ soci }: Props) {
       stato: 'attivo',
       isVolontario: false,
       scadenzaAssicurazioneVolontario: '',
-      note: ''
+      note: '',
+      consensoPrivacyData: '',
+      consensoImmagini: false,
+      consensoComunicazioni: false,
     });
     setModaleAperto(true);
   };
@@ -120,29 +140,159 @@ export default function ModuloSoci({ soci }: Props) {
     }
   };
 
-  // Rinnovo rapido quota (+1 anno solare)
-  const rinnovaQuotaAnnuale = async (socio: Socio) => {
+  // Sprint 19: Apertura modale Rinnova Quota + Prima Nota (A.1) + Ricevuta
+  const apriModaleRinnovo = (socio: Socio) => {
     const annoProssimo = new Date().getFullYear() + 1;
     const nuovaScadenza = socio.scadenzaQuota < oggi
       ? fineAnnoCorrente
       : `${annoProssimo}-12-31`;
+    setSocioRinnovo(socio);
+    setRinnovoNuovaScadenza(nuovaScadenza);
+    setRinnovoDataPagamento(oggi);
+    setRinnovoImporto('20');
+    setRinnovoCanale('banca');
+    setRinnovoRegistraPrimaNota(true);
+    setRinnovoStampaRicevuta(true);
+  };
 
-    const ok = await conferma({
-      titolo: 'Rinnovo Quota Associativa',
-      messaggio: `Confermi il rinnovo quota per ${socio.cognome} ${socio.nome} fino al ${nuovaScadenza}?`,
-      testoConferma: 'Rinnova',
-      distruttiva: false,
-    });
-    if (!ok) return;
+  const stampaRicevutaQuota = (params: {
+    socio: Socio;
+    protocollo: string;
+    dataPagamento: string;
+    importo: number;
+    canale: CanaleContabile;
+    nuovaScadenza: string;
+  }) => {
+    const importoFmt = new Intl.NumberFormat('it-IT', { style: 'currency', currency: 'EUR' }).format(
+      params.importo
+    );
+    const bodyHtml = `
+      <div class="doc-box">
+        <div class="doc-header">
+          <strong>${escapeHtml(BRAND.nomeEnte)}</strong>
+          ${BRAND.codiceFiscaleEnte ? `<br/>Codice Fiscale: ${escapeHtml(BRAND.codiceFiscaleEnte)}` : ''}
+          <div class="doc-title">RICEVUTA DI INCASSO QUOTA ASSOCIATIVA</div>
+        </div>
+        <p><strong>Protocollo / N.:</strong> ${escapeHtml(params.protocollo)} &nbsp;|&nbsp; <strong>Data:</strong> ${escapeHtml(params.dataPagamento)}</p>
+        <p><strong>Socio:</strong> ${escapeHtml(params.socio.cognome)} ${escapeHtml(params.socio.nome)} (Tessera #${params.socio.numeroTessera})</p>
+        <p><strong>Codice Fiscale:</strong> ${escapeHtml(params.socio.codiceFiscale || 'non indicato')}</p>
+        <p><strong>Causale:</strong> Rinnovo quota associativa annuale — validità fino al ${escapeHtml(params.nuovaScadenza)}</p>
+        <p><strong>Modalità:</strong> ${params.canale === 'banca' ? 'Mezzo tracciabile (Banca/Bonifico/POS)' : 'Contanti'}</p>
+        <div class="doc-amount">Importo: ${escapeHtml(importoFmt)}</div>
+        <div class="doc-note">Operazione fuori campo IVA ai sensi dell'art. 4 D.P.R. 633/72 e art. 148 TUIR.</div>
+        <div class="doc-sign-row">
+          <div class="doc-sign-col"></div>
+          <div class="doc-sign-col" style="text-align:right;">Il Tesoriere / Legale Rappresentante<br/><br/>___________________________</div>
+        </div>
+      </div>
+    `;
+    stampaDocumentoHtml(`Ricevuta Quota ${params.socio.cognome} ${params.socio.nome}`, bodyHtml);
+  };
+
+  const confermaRinnovoQuota = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!socioRinnovo || rinnovoSalvataggio) return;
+    const importoNum = parseFloat(rinnovoImporto.replace(',', '.'));
+    if (rinnovoRegistraPrimaNota && (!Number.isFinite(importoNum) || importoNum <= 0)) {
+      notifica('Inserisci un importo quota valido superiore a zero.', 'error');
+      return;
+    }
+
+    setRinnovoSalvataggio(true);
     try {
-      await updateDoc(doc(db, 'soci', socio.id), {
-        scadenzaQuota: nuovaScadenza,
-        stato: 'attivo'
+      await updateDoc(doc(db, 'soci', socioRinnovo.id), {
+        scadenzaQuota: rinnovoNuovaScadenza,
+        stato: 'attivo',
       });
-      notifica(`Quota rinnovata fino al ${nuovaScadenza}.`, 'success');
+
+      const protQuota = generaNumeroProtocollo(rinnovoDataPagamento, protocolliEsistenti, 'TE');
+
+      if (rinnovoRegistraPrimaNota) {
+        await addDoc(collection(db, 'primanota'), {
+          protocollo: protQuota,
+          organoEmittente: 'TE',
+          data: rinnovoDataPagamento,
+          tipo: 'entrata',
+          canale: rinnovoCanale,
+          canaleDestinazione: null,
+          importo: Number(importoNum.toFixed(2)),
+          descrizione: `Quota associativa ${rinnovoNuovaScadenza.slice(0, 4)} — ${socioRinnovo.cognome} ${socioRinnovo.nome} (Tessera #${socioRinnovo.numeroTessera})`,
+          categoriaRunts: 'A.1',
+          socioId: socioRinnovo.id,
+          numeroRicevuta: protQuota,
+          allegati: [],
+        });
+      }
+
+      const socioSnapshot = socioRinnovo;
+      setSocioRinnovo(null);
+
+      notifica(
+        rinnovoRegistraPrimaNota
+          ? `Quota rinnovata al ${rinnovoNuovaScadenza} e registrata in Prima Nota (${protQuota}).`
+          : `Quota rinnovata fino al ${rinnovoNuovaScadenza}.`,
+        'success'
+      );
+
+      if (rinnovoStampaRicevuta && Number.isFinite(importoNum) && importoNum > 0) {
+        stampaRicevutaQuota({
+          socio: socioSnapshot,
+          protocollo: rinnovoRegistraPrimaNota ? protQuota : `RIC-${rinnovoDataPagamento}`,
+          dataPagamento: rinnovoDataPagamento,
+          importo: importoNum,
+          canale: rinnovoCanale,
+          nuovaScadenza: rinnovoNuovaScadenza,
+        });
+      }
     } catch (err: any) {
       notifica(err?.message || 'Errore durante il rinnovo quota.', 'error');
+    } finally {
+      setRinnovoSalvataggio(false);
     }
+  };
+
+  // Sprint 22: Stampa Domanda Ammissione Socio + Consenso Privacy GDPR A4
+  const stampaDomandaAmmissione = (s: Socio) => {
+    const bodyHtml = `
+      <div class="doc-box">
+        <div class="doc-header">
+          <strong>${escapeHtml(BRAND.nomeEnte)}</strong>
+          ${BRAND.codiceFiscaleEnte ? ` · C.F. ${escapeHtml(BRAND.codiceFiscaleEnte)}` : ''}
+          <div class="doc-title">DOMANDA DI AMMISSIONE A SOCIO E CONSENSO PRIVACY (GDPR)</div>
+          <div class="doc-sub">Ai sensi del D.Lgs. 117/2017 (CTS) e Reg. UE 2016/679 (GDPR) · Tessera #${s.numeroTessera}</div>
+        </div>
+        <h3 class="doc-sec">Dati Anagrafici del Richiedente</h3>
+        <p>
+          <strong>Cognome e Nome:</strong> ${escapeHtml(s.cognome)} ${escapeHtml(s.nome)}<br/>
+          <strong>Codice Fiscale:</strong> ${escapeHtml(s.codiceFiscale || '________________')}<br/>
+          <strong>Nato/a a:</strong> ${escapeHtml(s.luogoNascita || '________________')} <strong>il:</strong> ${escapeHtml(s.dataNascita || '____/____/______')}<br/>
+          <strong>Indirizzo:</strong> ${escapeHtml(s.indirizzo || '____________________________________')}<br/>
+          <strong>Telefono:</strong> ${escapeHtml(s.telefono || '________________')} &nbsp;|&nbsp; <strong>Email:</strong> ${escapeHtml(s.email || '________________')}<br/>
+          <strong>Qualifica richiesta:</strong> ${escapeHtml(s.qualifica)} &nbsp;|&nbsp; <strong>Volontario Art. 17 CTS:</strong> ${s.isVolontario ? 'SÌ' : 'NO'}
+        </p>
+        <p>
+          Il/La sottoscritto/a chiede di essere ammesso/a quale socio/a di <strong>${escapeHtml(BRAND.nomeEnte)}</strong>,
+          dichiarando di condividere le finalità istituzionali e di accettare lo Statuto sociale e gli eventuali regolamenti interni.
+        </p>
+        <h3 class="doc-sec">Informativa Sintetica e Consensi Privacy (Art. 13 GDPR)</h3>
+        <p style="font-size:10.5px;color:#334155;">
+          I dati personali saranno trattati esclusivamente per gestione del rapporto associativo, obblighi di legge (RUNTS, fiscali, assicurativi Art. 18 CTS) e comunicazioni istituzionali. L'interessato può esercitare in ogni momento i diritti di accesso, rettifica e cancellazione (Artt. 15–22 GDPR) rivolgendosi al Titolare del trattamento.
+        </p>
+        <p style="margin-top:8px;">
+          <span class="doc-check">${s.consensoPrivacyData ? '✓' : '&nbsp;'}</span> Presa visione dell'informativa privacy ${s.consensoPrivacyData ? `(data: ${escapeHtml(s.consensoPrivacyData)})` : '(obbligatoria)'}<br/>
+          <span class="doc-check">${s.consensoComunicazioni ? '✓' : '&nbsp;'}</span> Consenso a comunicazioni/avvisi associativi via email o WhatsApp<br/>
+          <span class="doc-check">${s.consensoImmagini ? '✓' : '&nbsp;'}</span> Consenso a riprese foto/video istituzionali durante eventi dell'associazione
+        </p>
+        <div class="doc-sign-row">
+          <div class="doc-sign-col">Luogo e data: ${escapeHtml(s.dataAmmissione || oggi)}</div>
+          <div class="doc-sign-col" style="text-align:right;">Firma del Richiedente<br/><br/>___________________________</div>
+        </div>
+        <div class="doc-note">
+          <strong>Spazio riservato al Consiglio Direttivo:</strong> Domanda esaminata ed accolta nella seduta del ____/____/______ · Delibera n. __________
+        </div>
+      </div>
+    `;
+    stampaDocumentoHtml(`Domanda Ammissione ${s.cognome} ${s.nome}`, bodyHtml);
   };
 
   // Generatore link WhatsApp precompilato
@@ -156,7 +306,13 @@ export default function ModuloSoci({ soci }: Props) {
       tel = '39' + tel;
     }
     const messaggio = `Ciao ${socio.nome}, ti ricordiamo che la tua quota associativa (Tessera n. ${socio.numeroTessera}) risulta in scadenza/scaduta il ${socio.scadenzaQuota}. Restiamo a disposizione per il rinnovo. Grazie!`;
-    window.open(`https://wa.me/${tel}?text=${encodeURIComponent(messaggio)}`, '_blank');
+    const link = document.createElement('a');
+    link.href = `https://wa.me/${tel}?text=${encodeURIComponent(messaggio)}`;
+    link.target = '_blank';
+    link.rel = 'noopener noreferrer';
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
   };
 
   // Export Libro Soci CSV (separatore ; per compatibilità diretta con Excel italiano)
@@ -183,7 +339,7 @@ export default function ModuloSoci({ soci }: Props) {
     URL.revokeObjectURL(url);
   };
 
-  // Import CSV (formato: Cognome;Nome;CodiceFiscale;Telefono;Email)
+  // Import CSV con deduplica Codice Fiscale (sia verso soci esistenti che nel file stesso)
   const importaCSV = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
@@ -193,21 +349,37 @@ export default function ModuloSoci({ soci }: Props) {
       const righe = testo.split(/\r?\n/).filter((r) => r.trim() !== '');
       if (righe.length <= 1) return;
 
+      const cfEsistenti = new Set(
+        soci
+          .map((s) => (s.codiceFiscale || '').replace(/\s+/g, '').toUpperCase())
+          .filter(Boolean)
+      );
+
       const batch = writeBatch(db);
       let tesseraCorrente = prossimoNumeroTessera;
       let importati = 0;
+      let duplicatiSaltati = 0;
 
       for (let i = 1; i < righe.length; i++) {
         const sep = righe[i].includes(';') ? ';' : ',';
         const cols = righe[i].split(sep).map((c) => c.replace(/^"|"$/g, '').trim());
         if (!cols[0] && !cols[1]) continue;
 
+        const cfNormalizzato = (cols[2] || '').replace(/\s+/g, '').toUpperCase();
+        if (cfNormalizzato && cfEsistenti.has(cfNormalizzato)) {
+          duplicatiSaltati++;
+          continue;
+        }
+        if (cfNormalizzato) {
+          cfEsistenti.add(cfNormalizzato);
+        }
+
         const nuovoRef = doc(collection(db, 'soci'));
         batch.set(nuovoRef, {
           numeroTessera: tesseraCorrente++,
           cognome: cols[0] || '',
           nome: cols[1] || '',
-          codiceFiscale: (cols[2] || '').toUpperCase(),
+          codiceFiscale: cfNormalizzato,
           dataNascita: cols[3] || '',
           luogoNascita: cols[4] || '',
           indirizzo: cols[5] || '',
@@ -222,8 +394,14 @@ export default function ModuloSoci({ soci }: Props) {
         importati++;
       }
 
-      await batch.commit();
-      notifica(`Importazione completata: ${importati} soci aggiunti al database.`, 'success');
+      if (importati > 0) {
+        await batch.commit();
+      }
+      const msg =
+        duplicatiSaltati > 0
+          ? `Importazione completata: ${importati} soci aggiunti, ${duplicatiSaltati} duplicati CF saltati.`
+          : `Importazione completata: ${importati} soci aggiunti al database.`;
+      notifica(msg, importati > 0 ? 'success' : 'info');
       if (fileInputRef.current) fileInputRef.current.value = '';
     };
     reader.readAsText(file, 'UTF-8');
@@ -452,15 +630,22 @@ export default function ModuloSoci({ soci }: Props) {
                             </button>
                           )}
                           <button
-                            onClick={() => rinnovaQuotaAnnuale(s)}
-                            className="px-2 py-1 text-xs font-semibold bg-slate-100 hover:bg-blue-100 text-blue-900 rounded"
-                            title="Rinnova quota annuale"
+                            onClick={() => apriModaleRinnovo(s)}
+                            className="px-2 py-1 text-xs font-semibold bg-slate-100 hover:bg-blue-100 text-blue-900 rounded cursor-pointer"
+                            title="Rinnova quota annuale e registra in Prima Nota (A.1)"
                           >
                             Rinnova
                           </button>
                           <button
+                            onClick={() => stampaDomandaAmmissione(s)}
+                            className="p-1.5 text-[#1E3A6D] hover:bg-[#EAF0F8] rounded-lg cursor-pointer"
+                            title="Stampa Domanda Ammissione Socio + Consenso Privacy GDPR"
+                          >
+                            <Printer className="w-4 h-4" />
+                          </button>
+                          <button
                             onClick={() => apriModifica(s)}
-                            className="p-1.5 text-slate-600 hover:bg-slate-100 rounded-lg"
+                            className="p-1.5 text-slate-600 hover:bg-slate-100 rounded-lg cursor-pointer"
                             title="Modifica scheda"
                           >
                             <Edit2 className="w-4 h-4" />
@@ -661,6 +846,42 @@ export default function ModuloSoci({ soci }: Props) {
                       </div>
                     )}
                   </div>
+
+                  {/* Consensi GDPR opzionali (Sprint 22) */}
+                  <div className="p-3 bg-[#F3F5F9] border border-[#DDE3ED] rounded-lg space-y-2 text-xs">
+                    <div className="font-bold text-slate-800">Consensi Privacy &amp; GDPR (opzionali)</div>
+                    <div className="grid grid-cols-1 md:grid-cols-3 gap-2 items-center">
+                      <div>
+                        <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                          Data presa visione informativa
+                        </label>
+                        <input
+                          type="date"
+                          value={form.consensoPrivacyData || ''}
+                          onChange={(e) => setForm({ ...form, consensoPrivacyData: e.target.value })}
+                          className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg bg-white"
+                        />
+                      </div>
+                      <label className="flex items-center gap-2 font-medium text-slate-700 cursor-pointer pt-4">
+                        <input
+                          type="checkbox"
+                          checked={Boolean(form.consensoImmagini)}
+                          onChange={(e) => setForm({ ...form, consensoImmagini: e.target.checked })}
+                          className="rounded"
+                        />
+                        Consenso immagini / video
+                      </label>
+                      <label className="flex items-center gap-2 font-medium text-slate-700 cursor-pointer pt-4">
+                        <input
+                          type="checkbox"
+                          checked={Boolean(form.consensoComunicazioni)}
+                          onChange={(e) => setForm({ ...form, consensoComunicazioni: e.target.checked })}
+                          className="rounded"
+                        />
+                        Consenso comunicazioni
+                      </label>
+                    </div>
+                  </div>
                 </>
               )}
 
@@ -677,6 +898,123 @@ export default function ModuloSoci({ soci }: Props) {
                   className="px-5 py-2 bg-blue-900 hover:bg-blue-800 text-white rounded-lg font-semibold"
                 >
                   Salva Scheda Socio
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* MODALE SPRINT 19: RINNOVA QUOTA + PRIMA NOTA (A.1) */}
+      {socioRinnovo && (
+        <div
+          className="fixed inset-0 bg-black/50 flex items-center justify-center p-4 z-50"
+          onClick={() => !rinnovoSalvataggio && setSocioRinnovo(null)}
+        >
+          <div
+            className="bg-white rounded-xl max-w-md w-full p-6 shadow-xl space-y-4 border border-[#DDE3ED]"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between border-b border-slate-200 pb-2">
+              <h3 className="font-bold text-base text-slate-900">
+                Rinnova Quota — {socioRinnovo.cognome} {socioRinnovo.nome}
+              </h3>
+              <button
+                type="button"
+                disabled={rinnovoSalvataggio}
+                onClick={() => setSocioRinnovo(null)}
+                className="text-slate-400 hover:text-slate-700 cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <form onSubmit={confermaRinnovoQuota} className="space-y-3 text-sm">
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-bold text-slate-600 mb-1">Nuova Scadenza *</label>
+                  <input
+                    type="date"
+                    required
+                    value={rinnovoNuovaScadenza}
+                    onChange={(e) => setRinnovoNuovaScadenza(e.target.value)}
+                    className="w-full px-3 py-2 border border-slate-300 rounded-lg text-xs"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-slate-600 mb-1">Data Pagamento *</label>
+                  <input
+                    type="date"
+                    required
+                    value={rinnovoDataPagamento}
+                    onChange={(e) => setRinnovoDataPagamento(e.target.value)}
+                    className="w-full px-3 py-2 border border-slate-300 rounded-lg text-xs"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-bold text-slate-600 mb-1">Importo Quota (€) *</label>
+                  <input
+                    type="number"
+                    step="0.01"
+                    min="0.01"
+                    required={rinnovoRegistraPrimaNota}
+                    value={rinnovoImporto}
+                    onChange={(e) => setRinnovoImporto(e.target.value)}
+                    className="w-full px-3 py-2 border border-slate-300 rounded-lg font-mono font-bold text-xs"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-slate-600 mb-1">Canale Incasso</label>
+                  <select
+                    value={rinnovoCanale}
+                    onChange={(e) => setRinnovoCanale(e.target.value as CanaleContabile)}
+                    className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white text-xs"
+                  >
+                    <option value="banca">Banca / Bonifico / POS</option>
+                    <option value="cassa">Cassa Contanti</option>
+                  </select>
+                </div>
+              </div>
+
+              <div className="space-y-2 p-3 rounded-lg bg-[#EDF7F2] border border-[#C6E5D6] text-xs">
+                <label className="flex items-center gap-2 font-semibold text-[#1B7A54] cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={rinnovoRegistraPrimaNota}
+                    onChange={(e) => setRinnovoRegistraPrimaNota(e.target.checked)}
+                    className="rounded"
+                  />
+                  Registra entrata A.1 in Prima Nota (con protocollo auto)
+                </label>
+                <label className="flex items-center gap-2 font-medium text-slate-700 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={rinnovoStampaRicevuta}
+                    onChange={(e) => setRinnovoStampaRicevuta(e.target.checked)}
+                    className="rounded"
+                  />
+                  Apri ricevuta quota stampabile subito dopo il salvataggio
+                </label>
+              </div>
+
+              <div className="flex justify-end gap-2 pt-2 border-t border-slate-200">
+                <button
+                  type="button"
+                  disabled={rinnovoSalvataggio}
+                  onClick={() => setSocioRinnovo(null)}
+                  className="px-4 py-2 border border-slate-300 rounded-lg text-xs font-semibold text-slate-700 cursor-pointer"
+                >
+                  Annulla
+                </button>
+                <button
+                  type="submit"
+                  disabled={rinnovoSalvataggio}
+                  className="px-4 py-2 bg-[#1E3A6D] hover:bg-[#294982] text-white rounded-lg text-xs font-bold disabled:opacity-60 cursor-pointer"
+                >
+                  {rinnovoSalvataggio ? 'Salvataggio...' : 'Conferma Rinnovo'}
                 </button>
               </div>
             </form>

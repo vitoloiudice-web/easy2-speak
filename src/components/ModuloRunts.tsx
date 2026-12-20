@@ -1,7 +1,10 @@
-import { useState, useMemo } from 'react';
+import { useState, useMemo, useEffect } from 'react';
+import { doc, setDoc } from 'firebase/firestore';
+import { db } from '../firebase';
 import {
   type FatturaTesoriere,
   type MovimentoPrimaNota,
+  type PreventivoRunts,
   type RapportoIstituzionale,
   type RiservaAccantonamento,
   type Socio,
@@ -13,8 +16,12 @@ import {
   ETICHETTE_TIPOLOGIA_RISERVA,
   calcolaBilancioRunts,
   calcolaCreditiDebitiApertiAl31Dic,
+  calcolaRiepilogo5x1000,
+  calcolaRiepilogoTagProgetto,
+  calcolaTestAttivitaDiverseArt6,
 } from '../utils/contabilita';
 import { SOGLIA_TRASPARENZA_L124, calcolaTrasparenzaLegge124 } from '../utils/rapporti';
+import { escapeHtml, stampaDocumentoHtml } from '../utils/stampa';
 import {
   Printer,
   FileCheck2,
@@ -24,15 +31,25 @@ import {
   CalendarClock,
   Landmark,
   Building2,
+  Scale,
+  Tag,
+  HeartHandshake,
+  Save,
+  ChevronDown,
+  ChevronUp,
+  CheckCircle2,
+  AlertTriangle,
 } from 'lucide-react';
 import { BarraDistribuzione, PALETTE_RIPOSANTE } from './ui/GraficiAssociativi';
 import { GuidaModulo } from './ui/GuidaModulo';
+import { useDialog } from './DialogProvider';
 
 interface Props {
   movimenti: MovimentoPrimaNota[];
   accantonamenti?: RiservaAccantonamento[];
   fatture?: FatturaTesoriere[];
   rapporti?: RapportoIstituzionale[];
+  preventivi?: PreventivoRunts[];
   soci: Socio[];
 }
 
@@ -41,8 +58,10 @@ export default function ModuloRunts({
   accantonamenti = [],
   fatture = [],
   rapporti = [],
+  preventivi = [],
   soci,
 }: Props) {
+  const { notifica } = useDialog();
   const annoCorrente = String(new Date().getFullYear());
   const [annoBilancio, setAnnoBilancio] = useState(annoCorrente);
   const [nomeAssociazione, setNomeAssociazione] = useState(BRAND.nomeEnte);
@@ -84,10 +103,96 @@ export default function ModuloRunts({
     [rapporti, movimenti, annoBilancio]
   );
 
+  const [mostraChecklistPdfA, setMostraChecklistPdfA] = useState(false);
+  const [mostraPreventivo, setMostraPreventivo] = useState(false);
+  const [budgetEntrate, setBudgetEntrate] = useState<Record<string, string>>({});
+  const [budgetUscite, setBudgetUscite] = useState<Record<string, string>>({});
+  const [salvaBudgetInCorso, setSalvaBudgetInCorso] = useState(false);
+
+  const preventivoAnno = useMemo(
+    () => preventivi.find((p) => p.anno === annoBilancio || p.id === `prev_${annoBilancio}`),
+    [preventivi, annoBilancio]
+  );
+
+  useEffect(() => {
+    const eMap: Record<string, string> = {};
+    const uMap: Record<string, string> = {};
+    for (const v of VOCI_RUNTS_ENTRATE) {
+      const val = preventivoAnno?.entratePreviste?.[v.codice];
+      if (val !== undefined && val !== 0) eMap[v.codice] = String(val);
+    }
+    for (const v of VOCI_RUNTS_USCITE) {
+      const val = preventivoAnno?.uscitePreviste?.[v.codice];
+      if (val !== undefined && val !== 0) uMap[v.codice] = String(val);
+    }
+    setBudgetEntrate(eMap);
+    setBudgetUscite(uMap);
+  }, [preventivoAnno, annoBilancio]);
+
+  const salvaPreventivo = async () => {
+    setSalvaBudgetInCorso(true);
+    try {
+      const entratePreviste: Record<string, number> = {};
+      const uscitePreviste: Record<string, number> = {};
+      for (const v of VOCI_RUNTS_ENTRATE) {
+        const num = parseFloat((budgetEntrate[v.codice] || '').replace(',', '.'));
+        if (Number.isFinite(num) && num >= 0) entratePreviste[v.codice] = Number(num.toFixed(2));
+      }
+      for (const v of VOCI_RUNTS_USCITE) {
+        const num = parseFloat((budgetUscite[v.codice] || '').replace(',', '.'));
+        if (Number.isFinite(num) && num >= 0) uscitePreviste[v.codice] = Number(num.toFixed(2));
+      }
+      await setDoc(doc(db, 'preventivi_runts', `prev_${annoBilancio}`), {
+        anno: annoBilancio,
+        entratePreviste,
+        uscitePreviste,
+        aggiornatoIl: new Date().toISOString(),
+      });
+      notifica(`Preventivo Modello D ${annoBilancio} salvato.`, 'success');
+    } catch (err: any) {
+      notifica(err?.message || 'Errore salvataggio preventivo.', 'error');
+    } finally {
+      setSalvaBudgetInCorso(false);
+    }
+  };
+
+  // Test secondarietà Art. 6 CTS (DM 107/2021)
+  const testArt6 = useMemo(
+    () => calcolaTestAttivitaDiverseArt6(bilancioRunts, annoBilancio),
+    [bilancioRunts, annoBilancio]
+  );
+
+  // Riepilogo 5x1000 & progetti per tagProgetto (Sprint 24)
+  const riepilogo5x1000 = useMemo(
+    () => calcolaRiepilogo5x1000(movimenti, accantonamenti),
+    [movimenti, accantonamenti]
+  );
+  const riepilogoProgetti = useMemo(
+    () => calcolaRiepilogoTagProgetto(movimenti, annoBilancio),
+    [movimenti, annoBilancio]
+  );
+
+  const totPrevEntrate = useMemo(
+    () =>
+      Object.values(budgetEntrate).reduce((acc, val) => {
+        const n = parseFloat((val || '').replace(',', '.'));
+        return acc + (Number.isFinite(n) ? n : 0);
+      }, 0),
+    [budgetEntrate]
+  );
+  const totPrevUscite = useMemo(
+    () =>
+      Object.values(budgetUscite).reduce((acc, val) => {
+        const n = parseFloat((val || '').replace(',', '.'));
+        return acc + (Number.isFinite(n) ? n : 0);
+      }, 0),
+    [budgetUscite]
+  );
+
   const formatEuro = (n: number) =>
     new Intl.NumberFormat('it-IT', { style: 'currency', currency: 'EUR' }).format(n || 0);
 
-  // Stampa ricevuta fiscale singola (Art. 83 Erogazioni Liberali o Art. 17 Rimborso)
+  // Stampa ricevuta fiscale singola tramite iframe sicuro (evita popup blocker)
   const stampaRicevuta = (m: MovimentoPrimaNota) => {
     const socio = soci.find((s) => s.id === m.socioId);
     const isErogazione = m.categoriaRunts === 'A.4';
@@ -97,47 +202,30 @@ export default function ModuloRunts({
       ? 'DISTINTA DI RIMBORSO SPESE DOCUMENTATE (Art. 17 D.Lgs. 117/2017)'
       : 'RICEVUTA DI INCASSO QUOTA / CONTRIBUTO ASSOCIATIVO';
 
-    const w = window.open('', '_blank', 'width=800,height=600');
-    if (!w) return;
-
-    w.document.write(`
-      <html>
-        <head>
-          <title>${titoloDoc}</title>
-          <style>
-            body { font-family: Arial, sans-serif; padding: 40px; color: #1e293b; line-height: 1.6; }
-            .box { border: 2px solid #1e3a8a; padding: 28px; border-radius: 8px; }
-            .header { border-bottom: 1px solid #cbd5e1; padding-bottom: 12px; margin-bottom: 20px; }
-            .title { font-size: 16px; font-weight: bold; color: #1e3a8a; margin-top: 8px; }
-            .amount { font-size: 20px; font-weight: bold; background: #f1f5f9; padding: 10px 15px; display: inline-block; margin: 15px 0; border-radius: 6px; }
-            .note { font-size: 11px; color: #475569; margin-top: 25px; border-top: 1px dashed #cbd5e1; padding-top: 12px; }
-            .sign { margin-top: 40px; text-align: right; font-weight: bold; }
-          </style>
-        </head>
-        <body>
-          <div class="box">
-            <div class="header">
-              <strong>${nomeAssociazione}</strong><br/>
-              ${cfAssociazione ? `Codice Fiscale: ${cfAssociazione}<br/>` : ''}
-              <div class="title">${titoloDoc}</div>
-            </div>
-            <p><strong>Documento N.:</strong> ${m.protocollo || m.numeroRicevuta || m.id.slice(0, 6).toUpperCase()} &nbsp;|&nbsp; <strong>Data:</strong> ${m.data}</p>
-            <p><strong>Soggetto:</strong> ${socio ? `${socio.cognome} ${socio.nome} (C.F. ${socio.codiceFiscale || 'non indicato'})` : 'Vedi causale'}</p>
-            <p><strong>Causale:</strong> ${m.descrizione}</p>
-            <p><strong>Modalità tracciabile:</strong> ${m.canale === 'banca' ? 'Mezzo tracciabile (Banca/Bonifico/POS)' : 'Contanti'}</p>
-            <div class="amount">Importo: ${formatEuro(m.importo)}</div>
-            ${
-              isErogazione
-                ? `<div class="note">Ai fini della detrazione/deduzione fiscale prevista dall'art. 83 del D.Lgs. 117/2017 (Codice del Terzo Settore), si attesta che l'erogazione liberale è stata effettuata esclusivamente tramite sistema di pagamento tracciabile.</div>`
-                : `<div class="note">Operazione fuori campo IVA ai sensi dell'art. 4 D.P.R. 633/72 e art. 148 TUIR.</div>`
-            }
-            <div class="sign">Il Presidente / Legale Rappresentante<br/><br/>___________________________</div>
-          </div>
-          <script>window.print();</script>
-        </body>
-      </html>
-    `);
-    w.document.close();
+    const bodyHtml = `
+      <div class="doc-box">
+        <div class="doc-header">
+          <strong>${escapeHtml(nomeAssociazione)}</strong>
+          ${cfAssociazione ? `<br/>Codice Fiscale: ${escapeHtml(cfAssociazione)}` : ''}
+          <div class="doc-title">${escapeHtml(titoloDoc)}</div>
+        </div>
+        <p><strong>Documento N.:</strong> ${escapeHtml(m.protocollo || m.numeroRicevuta || m.id.slice(0, 6).toUpperCase())} &nbsp;|&nbsp; <strong>Data:</strong> ${escapeHtml(m.data)}</p>
+        <p><strong>Soggetto:</strong> ${socio ? `${escapeHtml(socio.cognome)} ${escapeHtml(socio.nome)} (C.F. ${escapeHtml(socio.codiceFiscale || 'non indicato')})` : 'Vedi causale'}</p>
+        <p><strong>Causale:</strong> ${escapeHtml(m.descrizione)}</p>
+        <p><strong>Modalità tracciabile:</strong> ${m.canale === 'banca' ? 'Mezzo tracciabile (Banca/Bonifico/POS)' : 'Contanti'}</p>
+        <div class="doc-amount">Importo: ${escapeHtml(formatEuro(m.importo))}</div>
+        ${
+          isErogazione
+            ? `<div class="doc-note">Ai fini della detrazione/deduzione fiscale prevista dall'art. 83 del D.Lgs. 117/2017 (Codice del Terzo Settore), si attesta che l'erogazione liberale è stata effettuata esclusivamente tramite sistema di pagamento tracciabile.</div>`
+            : `<div class="doc-note">Operazione fuori campo IVA ai sensi dell'art. 4 D.P.R. 633/72 e art. 148 TUIR.</div>`
+        }
+        <div class="doc-sign-row">
+          <div class="doc-sign-col"></div>
+          <div class="doc-sign-col" style="text-align:right;">Il Presidente / Legale Rappresentante<br/><br/>___________________________</div>
+        </div>
+      </div>
+    `;
+    stampaDocumentoHtml(titoloDoc, bodyHtml);
   };
 
   const movimentiRicevute = useMemo(
@@ -603,6 +691,299 @@ export default function ModuloRunts({
                   </ul>
                 )}
               </div>
+            </div>
+          </div>
+        )}
+
+        {/* SPRINT 19 — TEST SECONDARIETÀ ATTIVITÀ DIVERSE (ART. 6 CTS / DM 107/2021) */}
+        <div
+          className={`border rounded-xl overflow-hidden ${
+            !testArt6.conforme
+              ? 'border-[#F2C6CD] bg-[#FDF0F2]/50'
+              : 'border-[#C6E5D6] bg-[#EDF7F2]/40'
+          }`}
+        >
+          <div className="px-4 py-2.5 border-b border-black/5 flex flex-wrap items-center justify-between gap-2">
+            <h4 className="text-xs font-bold uppercase text-slate-900 flex items-center gap-1.5">
+              <Scale className="w-4 h-4 text-[#1E3A6D]" />
+              Verifica Secondarietà Attività Diverse — Art. 6 CTS / DM 107/2021 ({annoBilancio})
+            </h4>
+            <span
+              className={`inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-bold ${
+                testArt6.conforme
+                  ? 'bg-[#EDF7F2] text-[#1B7A54] border border-[#C6E5D6]'
+                  : 'bg-[#FDF0F2] text-[#A62639] border border-[#F2C6CD]'
+              }`}
+            >
+              {testArt6.conforme ? (
+                <>
+                  <CheckCircle2 className="w-3.5 h-3.5" /> Conforme
+                </>
+              ) : (
+                <>
+                  <AlertTriangle className="w-3.5 h-3.5" /> Soglie Superate
+                </>
+              )}
+            </span>
+          </div>
+          <div className="p-4 bg-white grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
+            <div className="space-y-1.5">
+              <div className="flex justify-between font-semibold text-slate-700">
+                <span>Criterio 1 — Entrate B / Totale Entrate (soglia ≤ 30%)</span>
+                <span className={`font-mono ${testArt6.rispettaSoglia30 ? 'text-[#1B7A54]' : 'text-[#A62639]'}`}>
+                  {testArt6.quotaEntratePct.toFixed(2)}%
+                </span>
+              </div>
+              <div className="w-full h-2 rounded-full bg-slate-200 overflow-hidden">
+                <div
+                  className={`h-full ${testArt6.rispettaSoglia30 ? 'bg-[#1B7A54]' : 'bg-[#A62639]'}`}
+                  style={{ width: `${Math.min(100, (testArt6.quotaEntratePct / 30) * 100)}%` }}
+                />
+              </div>
+              <div className="text-[11px] text-[#526075]">
+                Attività diverse (B): <span className="font-mono">{formatEuro(testArt6.entrateB)}</span> su{' '}
+                <span className="font-mono">{formatEuro(testArt6.totaleEntrate)}</span>
+              </div>
+            </div>
+            <div className="space-y-1.5">
+              <div className="flex justify-between font-semibold text-slate-700">
+                <span>Criterio 2 — Entrate B / Totale Costi (soglia ≤ 66%)</span>
+                <span className={`font-mono ${testArt6.rispettaSoglia66 ? 'text-[#1B7A54]' : 'text-[#A62639]'}`}>
+                  {testArt6.quotaCostiPct.toFixed(2)}%
+                </span>
+              </div>
+              <div className="w-full h-2 rounded-full bg-slate-200 overflow-hidden">
+                <div
+                  className={`h-full ${testArt6.rispettaSoglia66 ? 'bg-[#1B7A54]' : 'bg-[#A62639]'}`}
+                  style={{ width: `${Math.min(100, (testArt6.quotaCostiPct / 66) * 100)}%` }}
+                />
+              </div>
+              <div className="text-[11px] text-[#526075]">
+                Attività diverse (B): <span className="font-mono">{formatEuro(testArt6.entrateB)}</span> su costi{' '}
+                <span className="font-mono">{formatEuro(testArt6.totaleUscite)}</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* SPRINT 24 — CHECKLIST PDF/A RUNTS */}
+      <div className="bg-white rounded-xl border border-[#DDE3ED] print:hidden overflow-hidden">
+        <button
+          type="button"
+          onClick={() => setMostraChecklistPdfA((v) => !v)}
+          className="w-full px-4 py-3 flex items-center justify-between text-left text-xs font-bold text-slate-800 hover:bg-slate-50 cursor-pointer"
+        >
+          <span>Checklist Deposito RUNTS &amp; Formato PDF/A (D.M. 05/03/2020)</span>
+          {mostraChecklistPdfA ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
+        </button>
+        {mostraChecklistPdfA && (
+          <div className="px-4 pb-4 pt-1 border-t border-slate-100 text-xs text-[#526075] space-y-2">
+            <p className="p-2.5 rounded-lg bg-[#FEF8E7] border border-[#EBD596] text-[#8A5D00]">
+              <strong>Nota tecnica importante:</strong> la stampa del browser produce un PDF standard, non automaticamente certificato ISO 19005 (PDF/A). Prima di caricare sul portale RUNTS converti il file salvato in <strong>PDF/A-1b o PDF/A-2b</strong> (es. tramite LibreOffice, PDF24 o Adobe Acrobat) e verifica che sia leggibile e senza password.
+            </p>
+            <ul className="list-disc pl-5 space-y-1">
+              <li>Verifica corrispondenza saldi Cassa e Banca al 31/12/{annoBilancio} con estratto conto bancario.</li>
+              <li>Controlla esito verifica secondarietà Art. 6 CTS (se presenti voci B).</li>
+              <li>Allega eventuale relazione di raccolta fondi occasionale (voce C.2) e rendiconto 5x1000.</li>
+              <li>Acquisisci verbale di approvazione Assemblea Ordinaria entro il termine statutario.</li>
+              <li>Carica il Rendiconto in formato <strong>PDF/A</strong> sul portale RUNTS entro il <strong>30 giugno {Number(annoBilancio) + 1}</strong>.</li>
+            </ul>
+          </div>
+        )}
+      </div>
+
+      {/* SPRINT 24 — MONITORAGGIO 5x1000 */}
+      {riepilogo5x1000.righe.length > 0 && (
+        <div className="bg-white rounded-xl border border-[#DDE3ED] overflow-hidden print:hidden">
+          <div className="px-4 py-2.5 bg-[#EAF0F8]/70 border-b border-[#DDE3ED] flex flex-wrap items-center justify-between gap-2">
+            <h3 className="text-xs font-bold uppercase text-[#1E3A6D] flex items-center gap-1.5">
+              <HeartHandshake className="w-4 h-4" />
+              Monitoraggio 5x1000 &amp; Scadenza Rendicontazione (12 mesi)
+            </h3>
+            <span className="text-[11px] font-mono font-semibold text-slate-700">
+              Ricevuto: {formatEuro(riepilogo5x1000.totaleRicevuto)} · Speso: {formatEuro(riepilogo5x1000.totaleSpeso)} · Residuo:{' '}
+              {formatEuro(riepilogo5x1000.totaleResiduo)}
+            </span>
+          </div>
+          <div className="overflow-x-auto">
+            <table className="w-full text-left border-collapse text-xs">
+              <thead>
+                <tr className="bg-slate-50 border-b border-slate-200 text-slate-600 uppercase text-[11px]">
+                  <th className="py-2 px-3 font-bold">Voce / Quota 5x1000</th>
+                  <th className="py-2 px-3 font-bold">Accredito</th>
+                  <th className="py-2 px-3 font-bold">Scad. Rendiconto</th>
+                  <th className="py-2 px-3 font-bold text-right">Ricevuto</th>
+                  <th className="py-2 px-3 font-bold text-right">Speso</th>
+                  <th className="py-2 px-3 font-bold text-right">Residuo</th>
+                  <th className="py-2 px-3 font-bold text-right">Stato</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {riepilogo5x1000.righe.map((r) => (
+                  <tr key={r.id}>
+                    <td className="py-2 px-3 font-medium text-slate-800">{r.titolo}</td>
+                    <td className="py-2 px-3 font-mono">{r.dataAccredito}</td>
+                    <td className="py-2 px-3 font-mono">{r.scadenzaRendiconto}</td>
+                    <td className="py-2 px-3 text-right font-mono">{formatEuro(r.importoRicevuto)}</td>
+                    <td className="py-2 px-3 text-right font-mono">{formatEuro(r.importoSpeso)}</td>
+                    <td className="py-2 px-3 text-right font-mono font-bold">{formatEuro(r.residuoDaSpendere)}</td>
+                    <td className="py-2 px-3 text-right font-bold uppercase text-[10px]">
+                      {r.statoScadenza === 'scaduto' ? (
+                        <span className="text-[#A62639]">Scaduto</span>
+                      ) : r.statoScadenza === 'in_scadenza' ? (
+                        <span className="text-[#8A5D00]">In scadenza ({r.giorniAllaScadenza} gg)</span>
+                      ) : r.statoScadenza === 'esaurito' ? (
+                        <span className="text-[#1B7A54]">Rendicontato/Esaurito</span>
+                      ) : (
+                        <span className="text-[#1E3A6D]">In regola ({r.giorniAllaScadenza} gg)</span>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      {/* SPRINT 24 — RIEPILOGO PER PROGETTO / TAG */}
+      {riepilogoProgetti.length > 0 && (
+        <div className="bg-white rounded-xl border border-[#DDE3ED] overflow-hidden print:hidden">
+          <div className="px-4 py-2.5 bg-slate-50 border-b border-[#DDE3ED] flex items-center gap-1.5 text-xs font-bold uppercase text-slate-800">
+            <Tag className="w-4 h-4 text-[#1E3A6D]" />
+            Riepilogo per Progetto / Iniziativa ({annoBilancio})
+          </div>
+          <div className="overflow-x-auto">
+            <table className="w-full text-left border-collapse text-xs">
+              <thead>
+                <tr className="bg-slate-50 border-b border-slate-200 text-slate-600 uppercase text-[11px]">
+                  <th className="py-2 px-3 font-bold">Tag Progetto</th>
+                  <th className="py-2 px-3 font-bold text-right">Movimenti</th>
+                  <th className="py-2 px-3 font-bold text-right">Entrate</th>
+                  <th className="py-2 px-3 font-bold text-right">Uscite</th>
+                  <th className="py-2 px-3 font-bold text-right">Saldo</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {riepilogoProgetti.map((p) => (
+                  <tr key={p.tag}>
+                    <td className="py-2 px-3 font-semibold text-[#1E3A6D]">#{p.tag}</td>
+                    <td className="py-2 px-3 text-right font-mono">{p.numeroMovimenti}</td>
+                    <td className="py-2 px-3 text-right font-mono text-[#1B7A54]">{formatEuro(p.entrate)}</td>
+                    <td className="py-2 px-3 text-right font-mono text-[#A62639]">{formatEuro(p.uscite)}</td>
+                    <td
+                      className={`py-2 px-3 text-right font-mono font-bold ${
+                        p.saldo >= 0 ? 'text-[#1B7A54]' : 'text-[#A62639]'
+                      }`}
+                    >
+                      {formatEuro(p.saldo)}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      {/* SPRINT 24 — PREVENTIVO VS CONSUNTIVO MODELLO D */}
+      <div className="bg-white rounded-xl border border-[#DDE3ED] overflow-hidden print:hidden">
+        <div className="px-4 py-3 flex flex-wrap items-center justify-between gap-2 bg-slate-50 border-b border-[#DDE3ED]">
+          <button
+            type="button"
+            onClick={() => setMostraPreventivo((v) => !v)}
+            className="flex items-center gap-2 text-xs font-bold uppercase text-slate-800 cursor-pointer"
+          >
+            <FileCheck2 className="w-4 h-4 text-[#1E3A6D]" />
+            Preventivo vs Consuntivo Modello D ({annoBilancio})
+            {mostraPreventivo ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
+          </button>
+          <div className="flex items-center gap-3 text-xs font-mono">
+            <span>
+              Prev. E: <strong>{formatEuro(totPrevEntrate)}</strong>
+            </span>
+            <span>
+              Prev. U: <strong>{formatEuro(totPrevUscite)}</strong>
+            </span>
+            {mostraPreventivo && (
+              <button
+                type="button"
+                disabled={salvaBudgetInCorso}
+                onClick={salvaPreventivo}
+                className="inline-flex items-center gap-1 px-3 py-1.5 bg-[#1E3A6D] hover:bg-[#294982] text-white rounded-lg text-xs font-sans font-semibold disabled:opacity-60 cursor-pointer"
+              >
+                <Save className="w-3.5 h-3.5" />
+                {salvaBudgetInCorso ? 'Salvataggio...' : 'Salva Preventivo'}
+              </button>
+            )}
+          </div>
+        </div>
+        {mostraPreventivo && (
+          <div className="p-4 grid grid-cols-1 lg:grid-cols-2 gap-5 text-xs">
+            <div className="space-y-1.5">
+              <div className="font-bold text-[#1B7A54] uppercase">Entrate — Preventivo vs Consuntivo</div>
+              {VOCI_RUNTS_ENTRATE.map((v) => {
+                const cons = bilancioRunts.mappaEntrate[v.codice] || 0;
+                const prev = parseFloat((budgetEntrate[v.codice] || '').replace(',', '.')) || 0;
+                const scost = cons - prev;
+                return (
+                  <div key={v.codice} className="grid grid-cols-12 gap-2 items-center border-b border-slate-100 py-1">
+                    <span className="col-span-5 truncate" title={v.label}>
+                      <strong>{v.codice}</strong> {v.label.split(') ')[1]}
+                    </span>
+                    <input
+                      type="number"
+                      step="0.01"
+                      min="0"
+                      placeholder="0.00"
+                      value={budgetEntrate[v.codice] || ''}
+                      onChange={(e) => setBudgetEntrate((p) => ({ ...p, [v.codice]: e.target.value }))}
+                      className="col-span-3 px-2 py-1 border border-slate-300 rounded font-mono text-right"
+                    />
+                    <span className="col-span-2 text-right font-mono">{cons.toFixed(0)}</span>
+                    <span
+                      className={`col-span-2 text-right font-mono font-semibold ${
+                        scost >= 0 ? 'text-[#1B7A54]' : 'text-[#A62639]'
+                      }`}
+                    >
+                      {prev > 0 || cons > 0 ? (scost >= 0 ? `+${scost.toFixed(0)}` : scost.toFixed(0)) : '-'}
+                    </span>
+                  </div>
+                );
+              })}
+            </div>
+            <div className="space-y-1.5">
+              <div className="font-bold text-[#A62639] uppercase">Uscite — Preventivo vs Consuntivo</div>
+              {VOCI_RUNTS_USCITE.map((v) => {
+                const cons = bilancioRunts.mappaUscite[v.codice] || 0;
+                const prev = parseFloat((budgetUscite[v.codice] || '').replace(',', '.')) || 0;
+                const scost = cons - prev;
+                return (
+                  <div key={v.codice} className="grid grid-cols-12 gap-2 items-center border-b border-slate-100 py-1">
+                    <span className="col-span-5 truncate" title={v.label}>
+                      <strong>{v.codice}</strong> {v.label.split(') ')[1]}
+                    </span>
+                    <input
+                      type="number"
+                      step="0.01"
+                      min="0"
+                      placeholder="0.00"
+                      value={budgetUscite[v.codice] || ''}
+                      onChange={(e) => setBudgetUscite((p) => ({ ...p, [v.codice]: e.target.value }))}
+                      className="col-span-3 px-2 py-1 border border-slate-300 rounded font-mono text-right"
+                    />
+                    <span className="col-span-2 text-right font-mono">{cons.toFixed(0)}</span>
+                    <span
+                      className={`col-span-2 text-right font-mono font-semibold ${
+                        scost <= 0 ? 'text-[#1B7A54]' : 'text-[#A62639]'
+                      }`}
+                    >
+                      {prev > 0 || cons > 0 ? (scost >= 0 ? `+${scost.toFixed(0)}` : scost.toFixed(0)) : '-'}
+                    </span>
+                  </div>
+                );
+              })}
             </div>
           </div>
         )}

@@ -18,9 +18,11 @@ import {
   ETICHETTE_TIPOLOGIA_RISERVA,
   calcolaSaldiLiquidita,
   getCanaleDestinazioneGiroconto,
+  getGuidaFiscaleVoceRunts,
 } from '../utils/contabilita';
 import { ETICHETTE_CATEGORIA_RAPPORTO } from '../utils/rapporti';
 import {
+  type EventoAssocia,
   type MovimentoPrimaNota,
   type RapportoIstituzionale,
   type RiservaAccantonamento,
@@ -46,6 +48,7 @@ interface Props {
   movimenti: MovimentoPrimaNota[];
   accantonamenti?: RiservaAccantonamento[];
   rapporti?: RapportoIstituzionale[];
+  eventi?: EventoAssocia[];
   soci: Socio[];
   protocolliEsistenti: string[];
 }
@@ -54,6 +57,7 @@ export default function ModuloPrimaNota({
   movimenti,
   accantonamenti = [],
   rapporti = [],
+  eventi = [],
   soci,
   protocolliEsistenti,
 }: Props) {
@@ -67,6 +71,7 @@ export default function ModuloPrimaNota({
   const [canaleFiltro, setCanaleFiltro] = useState<'tutti' | CanaleContabile>('tutti');
   const [tipoFiltro, setTipoFiltro] = useState<'tutti' | TipoMovimento>('tutti');
   const [acronimoFiltro, setAcronimoFiltro] = useState<'tutti' | OrganoEmittenteProtocollo>('tutti');
+  const [tagFiltro, setTagFiltro] = useState<string>('tutti');
   const [ricerca, setRicerca] = useState('');
 
   // Form movimento (entrata / uscita / giroconto)
@@ -83,6 +88,8 @@ export default function ModuloPrimaNota({
   const [socioId, setSocioId] = useState<string>('');
   const [accantonamentoId, setAccantonamentoId] = useState<string>('');
   const [rapportoId, setRapportoId] = useState<string>('');
+  const [tagProgetto, setTagProgetto] = useState<string>('');
+  const [eventoId, setEventoId] = useState<string>('');
   const [numeroRicevuta, setNumeroRicevuta] = useState<string>('');
   const [allegatiEsistenti, setAllegatiEsistenti] = useState<AllegatoDocumento[]>([]);
   const [allegatiDaRimuovere, setAllegatiDaRimuovere] = useState<AllegatoDocumento[]>([]);
@@ -119,6 +126,18 @@ export default function ModuloPrimaNota({
   const vociRuntsCorrenti = tipo === 'entrata' ? VOCI_RUNTS_ENTRATE : VOCI_RUNTS_USCITE;
   const voceRuntsSelezionata =
     vociRuntsCorrenti.find((v) => v.codice === categoriaRunts) || vociRuntsCorrenti[0];
+  const guidaFiscaleCorrente = useMemo(
+    () => getGuidaFiscaleVoceRunts(tipo, categoriaRunts),
+    [tipo, categoriaRunts]
+  );
+  const tagsEsistenti = useMemo(() => {
+    const s = new Set<string>();
+    for (const m of movimenti) {
+      const t = (m.tagProgetto || '').trim();
+      if (t) s.add(t);
+    }
+    return Array.from(s).sort((a, b) => a.localeCompare(b));
+  }, [movimenti]);
 
   useEffect(() => {
     if (!mostraPopupRunts && !riservaSvincoloAperta) return;
@@ -177,6 +196,8 @@ export default function ModuloPrimaNota({
     setSocioId('');
     setAccantonamentoId('');
     setRapportoId('');
+    setTagProgetto('');
+    setEventoId('');
     setNumeroRicevuta('');
     setAllegatiEsistenti([]);
     setAllegatiDaRimuovere([]);
@@ -223,6 +244,8 @@ export default function ModuloPrimaNota({
     setSocioId(m.socioId || '');
     setAccantonamentoId(m.accantonamentoId || '');
     setRapportoId(m.rapportoId || '');
+    setTagProgetto(m.tagProgetto || '');
+    setEventoId(m.eventoId || '');
     setNumeroRicevuta(m.numeroRicevuta || '');
     setAllegatiEsistenti(m.allegati || []);
     setAllegatiDaRimuovere([]);
@@ -336,6 +359,8 @@ export default function ModuloPrimaNota({
         socioId: isGiroconto ? null : socioId || null,
         accantonamentoId: tipo === 'uscita' && accantonamentoId ? accantonamentoId : null,
         rapportoId: isGiroconto ? null : rapportoId || null,
+        tagProgetto: isGiroconto ? null : tagProgetto.trim() || null,
+        eventoId: isGiroconto ? null : eventoId || null,
         numeroRicevuta: numeroRicevuta.trim() || null,
         allegati: allegatiFinali,
       };
@@ -361,6 +386,8 @@ export default function ModuloPrimaNota({
         setSocioId('');
         setAccantonamentoId('');
         setRapportoId('');
+        setTagProgetto('');
+        setEventoId('');
         setFileSelezionati([]);
         notifica(
           isGiroconto
@@ -537,6 +564,7 @@ export default function ModuloPrimaNota({
           if (m.canale !== canaleFiltro && destGiro !== canaleFiltro) return false;
         }
         if (tipoFiltro !== 'tutti' && m.tipo !== tipoFiltro) return false;
+        if (tagFiltro !== 'tutti' && (m.tagProgetto || '').trim() !== tagFiltro) return false;
         const nomeSocio = getNomeSocio(m.socioId);
         const riservaTitolo = m.accantonamentoId
           ? accantonamenti.find((a) => a.id === m.accantonamentoId)?.titolo
@@ -555,12 +583,13 @@ export default function ModuloPrimaNota({
             nomeSocio,
             riservaTitolo,
             m.numeroRicevuta,
+            m.tagProgetto,
             m.tipo === 'giroconto' ? 'giroconto cassa banca' : '',
           ],
         });
       })
       .sort((a, b) => b.data.localeCompare(a.data));
-  }, [movimenti, accantonamenti, soci, annoFiltro, canaleFiltro, tipoFiltro, acronimoFiltro, ricerca]);
+  }, [movimenti, accantonamenti, soci, annoFiltro, canaleFiltro, tipoFiltro, acronimoFiltro, tagFiltro, ricerca]);
 
   const riserveFiltrate = useMemo(() => {
     return [...saldi.dettaglioRiserve]
@@ -613,6 +642,7 @@ export default function ModuloPrimaNota({
       'Socio',
       'Riserva Collegata',
       'N. Ricevuta',
+      'Tag Progetto',
       'Allegati',
     ];
     const rows = movimentiFiltrati.map((m) => {
@@ -632,6 +662,7 @@ export default function ModuloPrimaNota({
         getNomeSocio(m.socioId) || '',
         getTitoloRiserva(m.accantonamentoId) || '',
         m.numeroRicevuta || '',
+        m.tagProgetto || '',
         (m.allegati || []).map((a) => a.nomeFile).join(' | '),
       ]
         .map((c) => `"${String(c).replace(/"/g, '""')}"`)
@@ -1047,6 +1078,14 @@ export default function ModuloPrimaNota({
                       <span>Spiegazione</span>
                     </button>
                   </div>
+                  {guidaFiscaleCorrente && (
+                    <div
+                      className={`mt-1.5 px-2.5 py-1.5 rounded-lg border text-[11px] flex flex-wrap items-center gap-x-2 gap-y-0.5 ${guidaFiscaleCorrente.classeBadge}`}
+                    >
+                      <span className="font-bold">{guidaFiscaleCorrente.etichettaBreve}</span>
+                      <span className="opacity-90">· Doc: {guidaFiscaleCorrente.documentoSuggerito}</span>
+                    </div>
+                  )}
                 </div>
 
                 <div>
@@ -1110,6 +1149,48 @@ export default function ModuloPrimaNota({
                     </select>
                   </div>
                 )}
+
+                {/* Sprint 24: Tag Progetto / Evento */}
+                <div>
+                  <label className="block text-xs font-bold text-slate-600 mb-1">
+                    Tag Progetto / Iniziativa (Opzionale)
+                  </label>
+                  <input
+                    type="text"
+                    list="tags-progetto-esistenti"
+                    placeholder="es. Corso Teatro 2026, Festa Estate"
+                    value={tagProgetto}
+                    onChange={(e) => setTagProgetto(e.target.value)}
+                    className="w-full px-3 py-2 border border-slate-300 bg-white rounded-lg text-sm"
+                  />
+                  <datalist id="tags-progetto-esistenti">
+                    {tagsEsistenti.map((t) => (
+                      <option key={t} value={t} />
+                    ))}
+                  </datalist>
+                </div>
+
+                {eventi.length > 0 && (
+                  <div className="md:col-span-2">
+                    <label className="block text-xs font-bold text-slate-600 mb-1">
+                      Collega Evento Associativo (Opzionale)
+                    </label>
+                    <select
+                      value={eventoId}
+                      onChange={(e) => setEventoId(e.target.value)}
+                      className="w-full px-3 py-2 border border-slate-300 bg-white rounded-lg text-sm"
+                    >
+                      <option value="">-- Nessun evento collegato --</option>
+                      {[...eventi]
+                        .sort((a, b) => b.data.localeCompare(a.data))
+                        .map((ev) => (
+                          <option key={ev.id} value={ev.id}>
+                            {ev.data} — {ev.titolo}
+                          </option>
+                        ))}
+                    </select>
+                  </div>
+                )}
               </div>
             )}
 
@@ -1127,7 +1208,7 @@ export default function ModuloPrimaNota({
                     )}
                   </div>
                   <div className="text-[11px] text-slate-500">
-                    Formati ammessi: jpg, jpeg, png (ottimizzati in automatico), txt, doc, docx, xls, xlsx, vcf, pdf (max 700 KB).
+                    Formati ammessi: jpg, jpeg, png (ottimizzati), pdf, txt, doc, docx, xls, xlsx, vcf. Fino a 700 KB salvati offline (Base64); oltre 700 KB fino a 10 MB su Firebase Storage.
                   </div>
                 </div>
                 <label className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-white hover:bg-slate-100 border border-slate-300 rounded-lg text-xs font-semibold text-slate-800 cursor-pointer">
@@ -1308,6 +1389,21 @@ export default function ModuloPrimaNota({
                 <option value="uscita">Solo Uscite</option>
                 <option value="giroconto">Solo Giroconti</option>
               </select>
+
+              {tagsEsistenti.length > 0 && (
+                <select
+                  value={tagFiltro}
+                  onChange={(e) => setTagFiltro(e.target.value)}
+                  className="px-2.5 py-1.5 border border-slate-300 rounded-lg bg-white"
+                >
+                  <option value="tutti">Tutti i progetti</option>
+                  {tagsEsistenti.map((t) => (
+                    <option key={t} value={t}>
+                      Progetto: {t}
+                    </option>
+                  ))}
+                </select>
+              )}
             </div>
 
             <button
@@ -1392,9 +1488,14 @@ export default function ModuloPrimaNota({
                                 </>
                               )}
                             </div>
-                            {(nomeSocio || titoloRiserva || m.numeroRicevuta) && (
+                            {(nomeSocio || titoloRiserva || m.numeroRicevuta || m.tagProgetto) && (
                               <div className="text-[11px] text-blue-700 mt-0.5 flex flex-wrap gap-x-2">
                                 {nomeSocio && <span>Socio: {nomeSocio}</span>}
+                                {m.tagProgetto && (
+                                  <span className="text-[#1E3A6D] bg-[#EAF0F8] px-1.5 rounded font-semibold">
+                                    #{m.tagProgetto}
+                                  </span>
+                                )}
                                 {titoloRiserva && (
                                   <span className="text-amber-800 font-semibold">
                                     Riserva vincolata: {titoloRiserva}
@@ -1420,6 +1521,11 @@ export default function ModuloPrimaNota({
                                   >
                                     <Paperclip className="w-3 h-3" />
                                     <span>{a.nomeFile}</span>
+                                    {a.storageProvider === 'firebase_storage' && (
+                                      <span className="text-[9px] font-bold uppercase text-[#1E3A6D] bg-[#EAF0F8] px-1 rounded">
+                                        Cloud
+                                      </span>
+                                    )}
                                     <ExternalLink className="w-2.5 h-2.5" />
                                   </button>
                                 ))}

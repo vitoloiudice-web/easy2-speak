@@ -19,7 +19,13 @@ export interface Socio {
   isVolontario: boolean;
   scadenzaAssicurazioneVolontario?: string; // Art. 18 CTS
   note?: string;
+  // Sprint 22: consensi GDPR opzionali (retrocompatibili)
+  consensoPrivacyData?: string; // YYYY-MM-DD data presa visione informativa
+  consensoImmagini?: boolean; // pubblicazione foto/video istituzionali
+  consensoComunicazioni?: boolean; // newsletter / avvisi WhatsApp o email
 }
+
+export type StorageProviderAllegato = 'firestore_base64' | 'firebase_storage';
 
 export interface AllegatoDocumento {
   id: string;
@@ -29,6 +35,10 @@ export interface AllegatoDocumento {
   mimeType: string;
   dimensioneByte: number;
   caricatoIl: string; // ISO string
+  // Sprint 23: supporto duale Firestore Base64 / Firebase Storage (>700 KB)
+  storageProvider?: StorageProviderAllegato;
+  storagePath?: string;
+  downloadUrl?: string;
 }
 
 export type CanaleContabile = 'cassa' | 'banca';
@@ -55,6 +65,9 @@ export interface MovimentoPrimaNota {
   attoPresidenteId?: string;
   accantonamentoId?: string; // Collegamento opzionale su uscita per scalare residuo riserva vincolata
   rapportoId?: string; // Collegamento opzionale a Rapporto Istituzionale / Banca / Polizza / Progetto / Fornitore
+  // Sprint 24: classificazione per progetto / evento
+  tagProgetto?: string;
+  eventoId?: string;
 }
 
 export type TipologiaRiserva =
@@ -673,5 +686,40 @@ export interface RapportoIstituzionale {
   note?: string;
   allegati: AllegatoDocumento[];
   creatoIl: string;
+  aggiornatoIl?: string;
+}
+
+// Sprint 22: Registro GDPR & Privacy semplificato (collezione Firestore: gdpr_registri)
+export type TipologiaVoceGdpr = 'trattamento' | 'nomina' | 'richiesta_interessato';
+
+export interface VoceRegistroGdpr {
+  id: string;
+  tipologia: TipologiaVoceGdpr;
+  titolo: string; // es. "Libro Soci e Volontari", "Nomina Segretario", "Richiesta cancellazione"
+  dataRiferimento: string; // YYYY-MM-DD
+  stato: 'attivo' | 'aperto' | 'evaso' | 'archiviato';
+  // Campi trattamento (Art. 30 GDPR)
+  finalita?: string;
+  baseGiuridica?: string; // es. "Art. 6.1.b contratto associativo", "Art. 6.1.c obbligo legale", "Art. 6.1.a consenso"
+  categorieDati?: string;
+  categorieDestinatari?: string;
+  tempoConservazione?: string;
+  misureSicurezza?: string;
+  // Campi nomina / richiesta interessato
+  soggettoCoinvolto?: string;
+  ruoloOdiritto?: string; // es. "Incaricato trattamento", "Accesso Art. 15", "Cancellazione Art. 17"
+  scadenzaRisposta?: string; // YYYY-MM-DD (30 gg per richieste Art. 12.3 GDPR)
+  note?: string;
+  creatoIl: string;
+  aggiornatoIl?: string;
+}
+
+// Sprint 24: Bilancio Preventivo annuale Modello D RUNTS (collezione Firestore: preventivi_runts)
+export interface PreventivoRunts {
+  id: string;
+  anno: string; // YYYY
+  entratePreviste: Record<string, number>;
+  uscitePreviste: Record<string, number>;
+  note?: string;
   aggiornatoIl?: string;
 }

@@ -1,4 +1,4 @@
-import { collection, doc, getDoc, getDocs } from 'firebase/firestore';
+import { collection, doc, getDoc, getDocs, writeBatch } from 'firebase/firestore';
 import { db } from '../firebase';
 import { BRAND } from '../branding';
 import {
@@ -10,15 +10,18 @@ import {
   type EventoAssocia,
   type FatturaTesoriere,
   type MovimentoPrimaNota,
+  type PreventivoRunts,
   type RapportoIstituzionale,
   type RichiestaRimborsoSpese,
   type RiservaAccantonamento,
   type Socio,
+  type StorageProviderAllegato,
   type TurnoEvento,
   type VerbaleAssemblea,
   type VerbaleConsiglio,
   type VoceAlboAutonoma,
   type VoceAlboProtocollo,
+  type VoceRegistroGdpr,
 } from '../types';
 
 export interface AllegatoDocumentoBackup {
@@ -29,7 +32,10 @@ export interface AllegatoDocumentoBackup {
   dimensioneByte: number;
   origine: string;
   caricatoIl: string;
-  dataUrl: string;
+  dataUrl?: string;
+  storageProvider?: StorageProviderAllegato;
+  storagePath?: string;
+  downloadUrl?: string;
 }
 
 export interface DatiBackupIntegraleInput {
@@ -51,9 +57,39 @@ export interface DatiBackupIntegraleInput {
   attiPresidente: AttoPresidente[];
   alboProtocollo: VoceAlboAutonoma[];
   alboProtocolloUnificato: VoceAlboProtocollo[];
+  gdprRegistri?: VoceRegistroGdpr[];
+  preventiviRunts?: PreventivoRunts[];
   allegatiDocumenti: AllegatoDocumentoBackup[];
   allegatiNonTrovati?: string[];
 }
+
+export interface VoceMappaCollezioneBackup {
+  jsonKey: string;
+  firestoreCollection: string;
+  etichetta: string;
+}
+
+export const MAPPA_COLLEZIONI_BACKUP: VoceMappaCollezioneBackup[] = [
+  { jsonKey: 'soci', firestoreCollection: 'soci', etichetta: 'Libro Soci' },
+  { jsonKey: 'primanota', firestoreCollection: 'primanota', etichetta: 'Prima Nota' },
+  { jsonKey: 'accantonamentiRiserve', firestoreCollection: 'accantonamenti_riserve', etichetta: 'Riserve & Accantonamenti' },
+  { jsonKey: 'rimborsiSpese', firestoreCollection: 'rimborsi_spese', etichetta: 'Rimborsi Spese' },
+  { jsonKey: 'fatture', firestoreCollection: 'fatture', etichetta: 'Fatture & Pro-Forma' },
+  { jsonKey: 'rapportiIstituzionali', firestoreCollection: 'rapporti_istituzionali', etichetta: 'Rapporti & Contratti' },
+  { jsonKey: 'eventi', firestoreCollection: 'eventi', etichetta: 'Eventi' },
+  { jsonKey: 'turni', firestoreCollection: 'turni', etichetta: 'Turni Volontari' },
+  { jsonKey: 'documentiStatutari', firestoreCollection: 'documenti_statutari', etichetta: 'Costituzione & Statuto' },
+  { jsonKey: 'cariche', firestoreCollection: 'cariche', etichetta: 'Cariche Associative' },
+  { jsonKey: 'convAssemblee', firestoreCollection: 'conv_assemblee', etichetta: 'Convocazioni Assemblea' },
+  { jsonKey: 'verbAssemblee', firestoreCollection: 'verb_assemblee', etichetta: 'Verbali Assemblea' },
+  { jsonKey: 'convConsigli', firestoreCollection: 'conv_consigli', etichetta: 'Convocazioni Consiglio' },
+  { jsonKey: 'verbConsigli', firestoreCollection: 'verb_consigli', etichetta: 'Verbali Consiglio' },
+  { jsonKey: 'attiPresidente', firestoreCollection: 'atti_presidente', etichetta: 'Atti Presidente' },
+  { jsonKey: 'alboProtocollo', firestoreCollection: 'albo_protocollo', etichetta: 'Albo Protocollo (voci autonome)' },
+  { jsonKey: 'gdprRegistri', firestoreCollection: 'gdpr_registri', etichetta: 'GDPR & Privacy' },
+  { jsonKey: 'preventiviRunts', firestoreCollection: 'preventivi_runts', etichetta: 'Preventivi Modello D RUNTS' },
+  { jsonKey: 'allegatiDocumenti', firestoreCollection: 'allegati_documenti', etichetta: 'File Allegati (Base64 / Storage)' },
+];
 
 export function estraiAllegatoDocIdsAttesi(params: {
   primanota: MovimentoPrimaNota[];
@@ -130,10 +166,15 @@ export function costruisciPayloadBackupIntegrale(input: DatiBackupIntegraleInput
   const dataEsportazione = input.dataEsportazione || new Date().toISOString();
   const allegatiNonTrovati = input.allegatiNonTrovati || [];
   const rapportiIstituzionali = input.rapportiIstituzionali || [];
+  const gdprRegistri = input.gdprRegistri || [];
+  const preventiviRunts = input.preventiviRunts || [];
+  const allegatiFirebaseStorage = input.allegatiDocumenti.filter(
+    (a) => a.storageProvider === 'firebase_storage' || Boolean(a.storagePath)
+  ).length;
 
   return {
     dataEsportazione,
-    versione: '2.6',
+    versione: '2.7',
     ente: BRAND.nomeEnte,
     riepilogoConteggi: {
       soci: input.soci.length,
@@ -153,7 +194,10 @@ export function costruisciPayloadBackupIntegrale(input: DatiBackupIntegraleInput
       attiPresidente: input.attiPresidente.length,
       alboProtocollo: input.alboProtocollo.length,
       alboProtocolloUnificato: input.alboProtocolloUnificato.length,
+      gdprRegistri: gdprRegistri.length,
+      preventiviRunts: preventiviRunts.length,
       allegatiDocumenti: input.allegatiDocumenti.length,
+      allegatiFirebaseStorage,
       allegatiNonTrovati: allegatiNonTrovati.length,
     },
     soci: input.soci,
@@ -173,7 +217,255 @@ export function costruisciPayloadBackupIntegrale(input: DatiBackupIntegraleInput
     attiPresidente: input.attiPresidente,
     alboProtocollo: input.alboProtocollo,
     alboProtocolloUnificato: input.alboProtocolloUnificato,
+    gdprRegistri,
+    preventiviRunts,
     allegatiDocumenti: input.allegatiDocumenti,
     allegatiNonTrovati,
   };
+}
+
+// ============================================================
+// SPRINT 20 — Validazione, Dry-Run Diff e Ripristino Batch
+// ============================================================
+
+export interface RecordBackupConId {
+  id: string;
+  [key: string]: unknown;
+}
+
+export interface RisultatoValidazioneBackup {
+  valido: boolean;
+  errore?: string;
+  versione: string;
+  ente: string;
+  dataEsportazione: string;
+  collezioni: Record<string, RecordBackupConId[]>;
+  conteggi: Record<string, number>;
+  totaleRecord: number;
+  allegatiEsterniCount: number;
+  warning: string[];
+}
+
+export interface RigaDiffBackup {
+  jsonKey: string;
+  firestoreCollection: string;
+  etichetta: string;
+  attuale: number;
+  nelBackup: number;
+  diff: number;
+}
+
+export function validaBackupJson(raw: unknown): RisultatoValidazioneBackup {
+  const vuoto: RisultatoValidazioneBackup = {
+    valido: false,
+    errore: 'Formato file JSON non valido.',
+    versione: '',
+    ente: '',
+    dataEsportazione: '',
+    collezioni: {},
+    conteggi: {},
+    totaleRecord: 0,
+    allegatiEsterniCount: 0,
+    warning: [],
+  };
+
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    return vuoto;
+  }
+
+  const obj = raw as Record<string, unknown>;
+  const versione = typeof obj.versione === 'string' ? obj.versione.trim() : '';
+  const ente = typeof obj.ente === 'string' ? obj.ente.trim() : 'Non specificato';
+  const dataEsportazione = typeof obj.dataEsportazione === 'string' ? obj.dataEsportazione : '';
+
+  if (!versione || (!versione.startsWith('2.') && !Array.isArray(obj.soci))) {
+    return {
+      ...vuoto,
+      errore: `Versione backup "${versione || 'assente'}" non supportata. Sono compatibili i backup v2.x del gestionale.`,
+    };
+  }
+
+  const warning: string[] = [];
+  const collezioni: Record<string, RecordBackupConId[]> = {};
+  const conteggi: Record<string, number> = {};
+  let totaleRecord = 0;
+  let allegatiEsterniCount = 0;
+
+  for (const mappa of MAPPA_COLLEZIONI_BACKUP) {
+    const val = obj[mappa.jsonKey];
+    if (val === undefined || val === null) {
+      collezioni[mappa.jsonKey] = [];
+      conteggi[mappa.jsonKey] = 0;
+      if (mappa.jsonKey === 'gdprRegistri' || mappa.jsonKey === 'preventiviRunts') {
+        if (versione !== '2.6') {
+          // silenzioso per retrocompatibilità v2.6
+        }
+      }
+      continue;
+    }
+
+    if (!Array.isArray(val)) {
+      return {
+        ...vuoto,
+        errore: `La sezione "${mappa.jsonKey}" non è un array valido.`,
+      };
+    }
+
+    const puliti: RecordBackupConId[] = [];
+    for (let idx = 0; idx < val.length; idx++) {
+      const item = val[idx];
+      if (!item || typeof item !== 'object' || Array.isArray(item)) {
+        warning.push(`Elemento non valido saltato in "${mappa.etichetta}" (indice ${idx}).`);
+        continue;
+      }
+      const rec = item as Record<string, unknown>;
+      const id =
+        typeof rec.id === 'string' && rec.id.trim()
+          ? rec.id.trim()
+          : `restored_${mappa.firestoreCollection}_${idx}_${Date.now()}`;
+      puliti.push({ ...rec, id });
+
+      if (
+        mappa.jsonKey === 'allegatiDocumenti' &&
+        (rec.storageProvider === 'firebase_storage' || Boolean(rec.storagePath))
+      ) {
+        allegatiEsterniCount += 1;
+      }
+    }
+
+    collezioni[mappa.jsonKey] = puliti;
+    conteggi[mappa.jsonKey] = puliti.length;
+    totaleRecord += puliti.length;
+  }
+
+  if (versione === '2.6') {
+    warning.push(
+      'Backup v2.6 rilevato: le nuove sezioni GDPR & Privacy e Preventivi RUNTS non sono presenti nel file e resteranno invariate in modalità Unisci.'
+    );
+  }
+  if (allegatiEsterniCount > 0) {
+    warning.push(
+      `${allegatiEsterniCount} file allegati risiedono su Firebase Storage esterno: il backup ripristina i collegamenti e i metadati, non i file binari remoti.`
+    );
+  }
+
+  return {
+    valido: true,
+    versione,
+    ente,
+    dataEsportazione,
+    collezioni,
+    conteggi,
+    totaleRecord,
+    allegatiEsterniCount,
+    warning,
+  };
+}
+
+export function calcolaDiffBackup(
+  conteggiAttuali: Record<string, number>,
+  backup: RisultatoValidazioneBackup
+): RigaDiffBackup[] {
+  return MAPPA_COLLEZIONI_BACKUP.map((m) => {
+    const attuale = conteggiAttuali[m.jsonKey] ?? 0;
+    const nelBackup = backup.conteggi[m.jsonKey] ?? 0;
+    return {
+      jsonKey: m.jsonKey,
+      firestoreCollection: m.firestoreCollection,
+      etichetta: m.etichetta,
+      attuale,
+      nelBackup,
+      diff: nelBackup - attuale,
+    };
+  });
+}
+
+const MAX_OPS_PER_BATCH = 400; // Margine sicuro sotto limite Firestore 500 ops/batch
+
+function sanitizeDocBody(record: RecordBackupConId): Record<string, unknown> {
+  const body: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(record)) {
+    if (k === 'id' || v === undefined) continue;
+    body[k] = v;
+  }
+  return body;
+}
+
+export async function eseguiRipristinoBackup(
+  backup: RisultatoValidazioneBackup,
+  modalita: 'unisci' | 'sovrascrivi',
+  onProgress?: (info: { fase: string; completate: number; totali: number }) => void
+): Promise<{ scritti: number; eliminati: number; collezioniAggiornate: number }> {
+  if (!backup.valido) {
+    throw new Error(backup.errore || 'Backup non valido.');
+  }
+
+  const operazioniTotaliStimate =
+    backup.totaleRecord + (modalita === 'sovrascrivi' ? backup.totaleRecord : 0);
+  let completate = 0;
+  let scritti = 0;
+  let eliminati = 0;
+  let collezioniAggiornate = 0;
+
+  for (const mappa of MAPPA_COLLEZIONI_BACKUP) {
+    const docsBackup = backup.collezioni[mappa.jsonKey] || [];
+    const colRef = collection(db, mappa.firestoreCollection);
+
+    if (modalita === 'sovrascrivi') {
+      onProgress?.({
+        fase: `Pulizia ${mappa.etichetta}...`,
+        completate,
+        totali: Math.max(1, operazioniTotaliStimate),
+      });
+
+      // In modalità sovrascrivi per backup v2.6 non cancelliamo nuove collezioni assenti nel JSON
+      const saltoCollezioneNuovaV26 =
+        backup.versione === '2.6' &&
+        (mappa.jsonKey === 'gdprRegistri' || mappa.jsonKey === 'preventiviRunts') &&
+        docsBackup.length === 0;
+
+      if (!saltoCollezioneNuovaV26) {
+        const snap = await getDocs(colRef);
+        const idsDaEliminare = snap.docs.map((d) => d.id);
+        for (let i = 0; i < idsDaEliminare.length; i += MAX_OPS_PER_BATCH) {
+          const chunk = idsDaEliminare.slice(i, i + MAX_OPS_PER_BATCH);
+          const batch = writeBatch(db);
+          for (const docId of chunk) {
+            batch.delete(doc(db, mappa.firestoreCollection, docId));
+          }
+          await batch.commit();
+          eliminati += chunk.length;
+        }
+      }
+    }
+
+    if (docsBackup.length === 0) continue;
+
+    onProgress?.({
+      fase: `Ripristino ${mappa.etichetta} (${docsBackup.length})...`,
+      completate,
+      totali: Math.max(1, operazioniTotaliStimate),
+    });
+
+    for (let i = 0; i < docsBackup.length; i += MAX_OPS_PER_BATCH) {
+      const chunk = docsBackup.slice(i, i + MAX_OPS_PER_BATCH);
+      const batch = writeBatch(db);
+      for (const item of chunk) {
+        const targetRef = doc(db, mappa.firestoreCollection, item.id);
+        batch.set(targetRef, sanitizeDocBody(item), { merge: modalita === 'unisci' });
+      }
+      await batch.commit();
+      scritti += chunk.length;
+      completate += chunk.length;
+      onProgress?.({
+        fase: `Ripristino ${mappa.etichetta} (${Math.min(i + chunk.length, docsBackup.length)}/${docsBackup.length})...`,
+        completate,
+        totali: Math.max(1, operazioniTotaliStimate),
+      });
+    }
+
+    collezioniAggiornate += 1;
+  }
+
+  return { scritti, eliminati, collezioniAggiornate };
 }

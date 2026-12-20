@@ -6,8 +6,10 @@ import { BRAND } from './branding';
 import { costruisciAlboProtocollo, formatEuro } from './utils/protocollo';
 import {
   calcolaBilancioRunts,
+  calcolaRiepilogo5x1000,
   calcolaSaldiLiquidita,
   calcolaStatoFattura,
+  calcolaTestAttivitaDiverseArt6,
 } from './utils/contabilita';
 import {
   SOGLIA_TRASPARENZA_L124,
@@ -42,6 +44,8 @@ import {
   type VoceAlboAutonoma,
   type DocumentoStatutario,
   type RapportoIstituzionale,
+  type VoceRegistroGdpr,
+  type PreventivoRunts,
 } from './types';
 import ModuloSoci from './components/ModuloSoci';
 import ModuloPrimaNota from './components/ModuloPrimaNota';
@@ -57,13 +61,15 @@ import ModuloAttiPresidente from './components/ModuloAttiPresidente';
 import ModuloTesoreriaFatture from './components/ModuloTesoreriaFatture';
 import ModuloRapportiIstituzionali from './components/ModuloRapportiIstituzionali';
 import ModuloAlboProtocollo from './components/ModuloAlboProtocollo';
+import ModuloGdpr from './components/ModuloGdpr';
+import ModaleRipristinaBackup from './components/ModaleRipristinaBackup';
 import { DialogProvider } from './components/DialogProvider';
 import { PWAInstallButton } from './components/PWAInstallButton';
 import {
   Users, Wallet, HeartHandshake, FileSpreadsheet, CalendarRange,
   Award, Landmark, FileText, Briefcase, Receipt, BookMarked,
   LogOut, Wifi, WifiOff, ShieldCheck, LayoutDashboard, DatabaseBackup,
-  ReceiptText, Scale, Building2
+  ReceiptText, Scale, Building2, UploadCloud
 } from 'lucide-react';
 
 type ModuloAttivo =
@@ -81,6 +87,7 @@ type ModuloAttivo =
   | 'presidenza'
   | 'albo'
   | 'volontari'
+  | 'gdpr'
   | 'runts';
 
 function BrandLogo({ sizeClass = 'w-8 h-8' }: { sizeClass?: string }) {
@@ -129,6 +136,9 @@ export default function App() {
   const [alboAutonomo, setAlboAutonomo] = useState<VoceAlboAutonoma[]>([]);
   const [documentiStatutari, setDocumentiStatutari] = useState<DocumentoStatutario[]>([]);
   const [rapporti, setRapporti] = useState<RapportoIstituzionale[]>([]);
+  const [gdprRegistri, setGdprRegistri] = useState<VoceRegistroGdpr[]>([]);
+  const [preventiviRunts, setPreventiviRunts] = useState<PreventivoRunts[]>([]);
+  const [modaleRipristinaAperto, setModaleRipristinaAperto] = useState(false);
   const [protocolloFocusAlbo, setProtocolloFocusAlbo] = useState<string | null>(null);
   const [backupInCorso, setBackupInCorso] = useState(false);
   const [esitoBackup, setEsitoBackup] = useState<{
@@ -183,6 +193,8 @@ export default function App() {
       setAlboAutonomo([]);
       setDocumentiStatutari([]);
       setRapporti([]);
+      setGdprRegistri([]);
+      setPreventiviRunts([]);
       return;
     }
 
@@ -237,6 +249,16 @@ export default function App() {
       onSnapshot(collection(db, 'rapporti_istituzionali'), (snap) =>
         setRapporti(
           snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<RapportoIstituzionale, 'id'>) }))
+        )
+      ),
+      onSnapshot(collection(db, 'gdpr_registri'), (snap) =>
+        setGdprRegistri(
+          snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<VoceRegistroGdpr, 'id'>) }))
+        )
+      ),
+      onSnapshot(collection(db, 'preventivi_runts'), (snap) =>
+        setPreventiviRunts(
+          snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<PreventivoRunts, 'id'>) }))
         )
       ),
     ];
@@ -326,7 +348,9 @@ export default function App() {
       convConsigli.length +
       verbConsigli.length +
       attiPresidente.length +
-      alboAutonomo.length;
+      alboAutonomo.length +
+      gdprRegistri.length +
+      preventiviRunts.length;
     return { totaleRecord, allegatiAttesiCount };
   }, [
     soci.length,
@@ -345,6 +369,8 @@ export default function App() {
     verbConsigli.length,
     attiPresidente.length,
     alboAutonomo.length,
+    gdprRegistri.length,
+    preventiviRunts.length,
   ]);
 
   const scaricaBackupIntegrale = async () => {
@@ -385,6 +411,8 @@ export default function App() {
         attiPresidente,
         alboProtocollo: alboAutonomo,
         alboProtocolloUnificato: vociAlbo,
+        gdprRegistri,
+        preventiviRunts,
         allegatiDocumenti: allegati,
         allegatiNonTrovati: idMancanti,
       });
@@ -406,8 +434,8 @@ export default function App() {
         nomeFile,
         testo:
           idMancanti.length > 0
-            ? `Backup v2.6 pronto con ${riepilogoBackupLive.totaleRecord} record e ${allegati.length} file allegati (${idMancanti.length} offline non raggiungibili).`
-            : `Backup integrale v2.6 pronto (${riepilogoBackupLive.totaleRecord} record · ${allegati.length} file allegati inclusi).`,
+            ? `Backup v2.7 pronto con ${riepilogoBackupLive.totaleRecord} record e ${allegati.length} file allegati (${idMancanti.length} offline non raggiungibili).`
+            : `Backup integrale v2.7 pronto (${riepilogoBackupLive.totaleRecord} record · ${allegati.length} file allegati inclusi).`,
       });
     } catch (err: any) {
       setEsitoBackup({
@@ -467,6 +495,8 @@ export default function App() {
       (s) => s.scaduto || s.preavvisoDisdettaAttivo || s.rendicontoInScadenza
     ).length;
     const trasparenzaPA = calcolaTrasparenzaLegge124(rapporti, movimenti, annoCorrente);
+    const testArt6 = calcolaTestAttivitaDiverseArt6(bilancioAnno, annoCorrente);
+    const riepilogo5x1000 = calcolaRiepilogo5x1000(movimenti, accantonamenti, oggiIso);
 
     return {
       annoCorrente,
@@ -485,6 +515,8 @@ export default function App() {
       rapportiAttiviCount: rapporti.filter((r) => r.stato !== 'chiuso').length,
       rapportiInAllerta,
       trasparenzaPA,
+      testArt6,
+      avvisi5x1000: riepilogo5x1000.avvisiScadenza,
     };
   }, [soci, movimenti, accantonamenti, rimborsi, fatture, rapporti]);
 
@@ -552,48 +584,60 @@ export default function App() {
   }
 
   type NavItem = { id: ModuloAttivo; label: string; icon: React.ReactNode };
-  type NavBlock = { id: string; grouped?: boolean; items: NavItem[] };
+  type NavBlock = {
+    id: string;
+    grouped?: boolean;
+    mobileBgClass: string;
+    items: NavItem[];
+  };
 
   const navBlocks: NavBlock[] = [
     {
       id: 'top',
-      items: [{ id: 'dashboard', label: 'Cruscotto', icon: <LayoutDashboard className="w-4 h-4" /> }],
+      mobileBgClass: 'bg-slate-100/95 border-slate-200',
+      items: [{ id: 'dashboard', label: 'Cruscotto', icon: <LayoutDashboard className="w-4 h-4 shrink-0" /> }],
     },
     {
       id: 'soci-organi',
       grouped: true,
+      mobileBgClass: 'bg-[#EAF0F8] border-[#C8D6EA]',
       items: [
-        { id: 'soci', label: 'Libro Soci', icon: <Users className="w-4 h-4" /> },
-        { id: 'volontari', label: 'Volontari & QR', icon: <HeartHandshake className="w-4 h-4" /> },
-        { id: 'cariche', label: 'Cariche', icon: <Award className="w-4 h-4" /> },
+        { id: 'soci', label: 'Libro Soci', icon: <Users className="w-4 h-4 shrink-0" /> },
+        { id: 'cariche', label: 'Cariche', icon: <Award className="w-4 h-4 shrink-0" /> },
+        { id: 'volontari', label: 'Volontari & QR', icon: <HeartHandshake className="w-4 h-4 shrink-0" /> },
+        { id: 'eventi', label: 'Eventi & Turni', icon: <CalendarRange className="w-4 h-4 shrink-0" /> },
       ],
     },
     {
       id: 'contabilita',
       grouped: true,
+      mobileBgClass: 'bg-[#EDF7F2] border-[#C6E5D6]',
       items: [
-        { id: 'primanota', label: 'Prima Nota', icon: <Wallet className="w-4 h-4" /> },
-        { id: 'rimborsi', label: 'Rimborsi Spese', icon: <ReceiptText className="w-4 h-4" /> },
-        { id: 'tesoreria', label: 'Tesoreria & Fatture', icon: <Receipt className="w-4 h-4" /> },
-        { id: 'rapporti', label: 'Rapporti & Contratti', icon: <Building2 className="w-4 h-4" /> },
+        { id: 'primanota', label: 'Prima Nota', icon: <Wallet className="w-4 h-4 shrink-0" /> },
+        { id: 'rimborsi', label: 'Rimborsi Spese', icon: <ReceiptText className="w-4 h-4 shrink-0" /> },
+        { id: 'tesoreria', label: 'Tesoreria & Fatture', icon: <Receipt className="w-4 h-4 shrink-0" /> },
+        { id: 'rapporti', label: 'Rapporti & Contratti', icon: <Building2 className="w-4 h-4 shrink-0" /> },
       ],
     },
     {
       id: 'atti-albo',
       grouped: true,
+      mobileBgClass: 'bg-[#FEF8E7] border-[#EBD596]',
       items: [
-        { id: 'assemblea', label: 'Assemblea Soci', icon: <Landmark className="w-4 h-4" /> },
-        { id: 'consiglio', label: 'Consiglio & Verbali', icon: <FileText className="w-4 h-4" /> },
-        { id: 'presidenza', label: 'Atti Presidente', icon: <Briefcase className="w-4 h-4" /> },
-        { id: 'albo', label: 'Albo & Protocollo', icon: <BookMarked className="w-4 h-4" /> },
+        { id: 'assemblea', label: 'Assemblea Soci', icon: <Landmark className="w-4 h-4 shrink-0" /> },
+        { id: 'consiglio', label: 'Consiglio & Verbali', icon: <FileText className="w-4 h-4 shrink-0" /> },
+        { id: 'presidenza', label: 'Atti Presidente', icon: <Briefcase className="w-4 h-4 shrink-0" /> },
+        { id: 'albo', label: 'Albo & Protocollo', icon: <BookMarked className="w-4 h-4 shrink-0" /> },
       ],
     },
     {
-      id: 'operativita-rendiconto',
+      id: 'normativa-privacy',
+      grouped: true,
+      mobileBgClass: 'bg-[#F3EEF9] border-[#D8C8EA]',
       items: [
-        { id: 'eventi', label: 'Eventi & Turni', icon: <CalendarRange className="w-4 h-4" /> },
-        { id: 'costituzione', label: 'Costituzione & Statuto', icon: <Scale className="w-4 h-4" /> },
-        { id: 'runts', label: 'RUNTS & PDF', icon: <FileSpreadsheet className="w-4 h-4" /> },
+        { id: 'costituzione', label: 'Costituzione & Statuto', icon: <Scale className="w-4 h-4 shrink-0" /> },
+        { id: 'gdpr', label: 'GDPR & Privacy', icon: <ShieldCheck className="w-4 h-4 shrink-0" /> },
+        { id: 'runts', label: 'RUNTS & PDF', icon: <FileSpreadsheet className="w-4 h-4 shrink-0" /> },
       ],
     },
   ];
@@ -660,7 +704,7 @@ export default function App() {
         </button>
       </aside>
 
-      <div className="flex-1 flex flex-col pb-16 md:pb-0 min-w-0">
+      <div className="flex-1 flex flex-col pb-24 md:pb-0 min-w-0">
         <header className="bg-white/95 backdrop-blur-xs border-b border-[#DDE3ED] px-4 md:px-6 py-3 flex items-center justify-between sticky top-0 z-10 print:hidden">
           <div className="flex items-center gap-2.5 min-w-0">
             <div className="md:hidden">
@@ -777,7 +821,9 @@ export default function App() {
               {(dashboardAnalytics.fattureScadute > 0 ||
                 dashboardAnalytics.rapportiInAllerta > 0 ||
                 dashboardAnalytics.volontariSenzaPolizza > 0 ||
-                dashboardAnalytics.trasparenzaPA.obbligoPubblicazione) && (
+                dashboardAnalytics.trasparenzaPA.obbligoPubblicazione ||
+                (dashboardAnalytics.testArt6.hasAttivitaDiverse && !dashboardAnalytics.testArt6.conforme) ||
+                dashboardAnalytics.avvisi5x1000 > 0) && (
                 <div className="bg-[#FEF8E7] border border-[#EBD596] rounded-xl p-4 flex flex-wrap items-center justify-between gap-3 text-xs text-slate-800">
                   <div className="space-y-1">
                     <div className="font-bold text-[#8A5D00]">
@@ -805,9 +851,29 @@ export default function App() {
                           {dashboardAnalytics.trasparenzaPA.scadenzaPubblicazione})
                         </span>
                       )}
+                      {dashboardAnalytics.testArt6.hasAttivitaDiverse && !dashboardAnalytics.testArt6.conforme && (
+                        <span className="text-[#A62639] font-semibold">
+                          Art. 6 CTS: attività diverse fuori soglia DM 107/2021 ({dashboardAnalytics.testArt6.quotaEntratePct}% entrate / {dashboardAnalytics.testArt6.quotaCostiPct}% costi)
+                        </span>
+                      )}
+                      {dashboardAnalytics.avvisi5x1000 > 0 && (
+                        <span className="text-[#8A5D00] font-semibold">
+                          5x1000: {dashboardAnalytics.avvisi5x1000} rendicontazioni in scadenza/scadute
+                        </span>
+                      )}
                     </div>
                   </div>
                   <div className="flex flex-wrap gap-2">
+                    {((dashboardAnalytics.testArt6.hasAttivitaDiverse && !dashboardAnalytics.testArt6.conforme) ||
+                      dashboardAnalytics.avvisi5x1000 > 0) && (
+                      <button
+                        type="button"
+                        onClick={() => setModulo('runts')}
+                        className="px-3 py-1.5 rounded-lg bg-white border border-[#EBD596] hover:bg-[#FEF3D1] font-semibold text-[#8A5D00] cursor-pointer"
+                      >
+                        Verifica RUNTS →
+                      </button>
+                    )}
                     {dashboardAnalytics.fattureScadute > 0 && (
                       <button
                         type="button"
@@ -998,11 +1064,11 @@ export default function App() {
                   <div className="flex flex-wrap items-center gap-2">
                     <h3 className="font-bold text-sm text-slate-900">Sicurezza e Portabilità Dati</h3>
                     <span className="text-[11px] font-mono tabular-nums font-semibold text-[#1E3A6D] bg-[#EAF0F8] px-2 py-0.5 rounded-md">
-                      17 collezioni · {riepilogoBackupLive.totaleRecord} record · {riepilogoBackupLive.allegatiAttesiCount} allegati
+                      19 collezioni · {riepilogoBackupLive.totaleRecord} record · {riepilogoBackupLive.allegatiAttesiCount} allegati
                     </span>
                   </div>
                   <p className="text-xs text-[#526075] mt-0.5">
-                    Scarica copia integrale database JSON v2.6 (Soci, Volontari, Prima Nota, Riserve, Rimborsi, Fatture, Rapporti &amp; Contratti, Eventi, Turni, Costituzione &amp; Statuto, Organi Sociali, Albo &amp; File Allegati).
+                    Scarica o ripristina copia integrale JSON v2.7 (compatibile con v2.6). Include tutte le sezioni associative, GDPR, Preventivi RUNTS e file allegati Base64 / metadati Storage.
                   </p>
                   {esitoBackup && (
                     <div
@@ -1023,25 +1089,38 @@ export default function App() {
                     </div>
                   )}
                 </div>
-                <button
-                  type="button"
-                  disabled={backupInCorso}
-                  onClick={scaricaBackupIntegrale}
-                  className="inline-flex items-center gap-2 px-4 py-2 bg-[#1E3A6D] hover:bg-[#294982] disabled:opacity-60 text-white rounded-lg text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer"
-                >
-                  <DatabaseBackup className="w-4 h-4" />
-                  {backupInCorso ? 'Esportazione in corso...' : 'Scarica Backup JSON'}
-                </button>
+                <div className="flex flex-wrap gap-2 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => setModaleRipristinaAperto(true)}
+                    className="inline-flex items-center gap-2 px-4 py-2 bg-white hover:bg-slate-50 border border-[#C8D6EA] text-[#1E3A6D] rounded-lg text-xs font-semibold whitespace-nowrap cursor-pointer"
+                  >
+                    <UploadCloud className="w-4 h-4" />
+                    Ripristina Backup JSON
+                  </button>
+                  <button
+                    type="button"
+                    disabled={backupInCorso}
+                    onClick={scaricaBackupIntegrale}
+                    className="inline-flex items-center gap-2 px-4 py-2 bg-[#1E3A6D] hover:bg-[#294982] disabled:opacity-60 text-white rounded-lg text-xs font-semibold whitespace-nowrap cursor-pointer"
+                  >
+                    <DatabaseBackup className="w-4 h-4" />
+                    {backupInCorso ? 'Esportazione in corso...' : 'Scarica Backup JSON'}
+                  </button>
+                </div>
               </div>
             </>
           )}
 
-          {modulo === 'soci' && <ModuloSoci soci={soci} />}
+          {modulo === 'soci' && (
+            <ModuloSoci soci={soci} protocolliEsistenti={protocolliEsistenti} />
+          )}
           {modulo === 'primanota' && (
             <ModuloPrimaNota
               movimenti={movimenti}
               accantonamenti={accantonamenti}
               rapporti={rapporti}
+              eventi={eventi}
               soci={soci}
               protocolliEsistenti={protocolliEsistenti}
             />
@@ -1115,35 +1194,83 @@ export default function App() {
             />
           )}
           {modulo === 'volontari' && <ModuloVolontariTessere soci={soci} />}
+          {modulo === 'gdpr' && <ModuloGdpr voci={gdprRegistri} soci={soci} />}
           {modulo === 'runts' && (
             <ModuloRunts
               movimenti={movimenti}
               accantonamenti={accantonamenti}
               fatture={fatture}
               rapporti={rapporti}
+              preventivi={preventiviRunts}
               soci={soci}
             />
           )}
         </main>
       </div>
 
-      <nav className="md:hidden fixed bottom-0 inset-x-0 bg-white border-t border-slate-200 flex overflow-x-auto py-2 px-1 z-20 print:hidden">
-        {navItems.map((item) => {
-          const attivo = modulo === item.id;
-          return (
-            <button
-              key={item.id}
-              onClick={() => setModulo(item.id)}
-              style={attivo ? { color: BRAND.colorePrimarioHex } : undefined}
-              className={`flex flex-col items-center gap-1 text-[10px] font-medium px-2.5 shrink-0 ${
-                attivo ? 'font-bold' : 'text-slate-500'
-              }`}
+      <ModaleRipristinaBackup
+        aperto={modaleRipristinaAperto}
+        onChiudi={() => setModaleRipristinaAperto(false)}
+        conteggiAttuali={{
+          soci: soci.length,
+          primanota: movimenti.length,
+          accantonamentiRiserve: accantonamenti.length,
+          rimborsiSpese: rimborsi.length,
+          fatture: fatture.length,
+          rapportiIstituzionali: rapporti.length,
+          eventi: eventi.length,
+          turni: turni.length,
+          documentiStatutari: documentiStatutari.length,
+          cariche: cariche.length,
+          convAssemblee: convAssemblee.length,
+          verbAssemblee: verbAssemblee.length,
+          convConsigli: convConsigli.length,
+          verbConsigli: verbConsigli.length,
+          attiPresidente: attiPresidente.length,
+          alboProtocollo: alboAutonomo.length,
+          gdprRegistri: gdprRegistri.length,
+          preventiviRunts: preventiviRunts.length,
+          allegatiDocumenti: riepilogoBackupLive.allegatiAttesiCount,
+        }}
+        onCompletato={(messaggio) =>
+          setEsitoBackup({
+            tipo: 'ok',
+            testo: messaggio,
+          })
+        }
+      />
+
+      <nav className="md:hidden fixed bottom-0 inset-x-0 bg-white/95 backdrop-blur-xs border-t border-[#DDE3ED] px-2 pt-1.5 pb-[max(0.375rem,env(safe-area-inset-bottom))] z-20 print:hidden">
+        <div className="flex items-stretch gap-1.5 overflow-x-auto [scrollbar-width:thin] pb-0.5">
+          {navBlocks.map((block) => (
+            <div
+              key={block.id}
+              className={`flex items-stretch gap-0.5 shrink-0 rounded-xl border p-1 ${block.mobileBgClass}`}
             >
-              {item.icon}
-              <span>{item.label}</span>
-            </button>
-          );
-        })}
+              {block.items.map((item) => {
+                const attivo = modulo === item.id;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => setModulo(item.id)}
+                    style={attivo ? { color: BRAND.colorePrimarioHex } : undefined}
+                    className={`flex flex-col items-center justify-center gap-0.5 rounded-lg px-2 py-1 min-w-[54px] max-w-[74px] shrink-0 transition cursor-pointer ${
+                      attivo
+                        ? 'bg-white shadow-xs ring-1 ring-[#1E3A6D]/25 font-bold'
+                        : 'text-slate-700 hover:bg-white/60 font-medium'
+                    }`}
+                  >
+                    {item.icon}
+                    <span className="text-[9.5px] leading-[1.1] text-center break-words">
+                      {item.label}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          ))}
+        </div>
       </nav>
     </div>
     </DialogProvider>

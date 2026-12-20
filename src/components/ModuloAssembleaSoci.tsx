@@ -23,6 +23,7 @@ import {
   componiMessaggioWhatsApp,
   normalizzaTelefonoWhatsApp,
 } from '../utils/whatsapp';
+import { TEMPLATE_VERBALI_ASSEMBLEA } from '../utils/templateVerbali';
 
 interface Props {
   convAssemblee: ConvocazioneAssemblea[];
@@ -853,6 +854,30 @@ export default function ModuloAssembleaSoci({
             </div>
 
             <form onSubmit={salvaVerbale} className="space-y-3 text-sm">
+              {!verbInModifica && (
+                <div className="p-2.5 rounded-lg bg-[#EAF0F8] border border-[#C8D6EA] flex flex-wrap items-center justify-between gap-2 text-xs">
+                  <span className="font-bold text-[#1E3A6D]">Modello precompilato:</span>
+                  <select
+                    defaultValue=""
+                    onChange={(e) => {
+                      const tpl = TEMPLATE_VERBALI_ASSEMBLEA.find((t) => t.id === e.target.value);
+                      if (!tpl) return;
+                      setOdgVerb(tpl.ordineDelGiorno);
+                      setSvolgimento(tpl.svolgimento);
+                      setDelibereSintesi(tpl.delibereSintesi);
+                      notifica(`Modello "${tpl.etichetta}" applicato (liberamente modificabile).`, 'info');
+                    }}
+                    className="flex-1 min-w-[200px] px-2.5 py-1.5 border border-[#C8D6EA] rounded-lg bg-white text-slate-800 font-medium"
+                  >
+                    <option value="">-- Seleziona un modello opzionale --</option>
+                    {TEMPLATE_VERBALI_ASSEMBLEA.map((t) => (
+                      <option key={t.id} value={t.id}>
+                        {t.etichetta}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <div>
                   <label className="block text-xs font-bold text-slate-600 mb-1">Protocollo *</label>
