@@ -50,6 +50,7 @@ import {
 } from 'lucide-react';
 import { BarraDistribuzione, PALETTE_RIPOSANTE } from './ui/GraficiAssociativi';
 import { GuidaModulo } from './ui/GuidaModulo';
+import { HeaderCardInfo } from './ui/CardComprimibileInfo';
 
 interface Props {
   fatture: FatturaTesoriere[];
@@ -1038,6 +1039,14 @@ export default function ModuloTesoreriaFatture({
 
       {/* BARRA AZIONI E FILTRI */}
       <div className="bg-white p-4 rounded-xl border border-slate-200 space-y-3">
+        <HeaderCardInfo
+          infoTitolo="Scadenzario Fatture, Pro-Forma & XML"
+          infoTesto="Gestisci Pro-Forma (non fiscali), Fatture emesse vs terzi e Fatture ricevute da fornitori. Filtra per direzione o stato (aperte, scadute, saldate) e registra incassi/pagamenti reali che si riflettono nel Modello D RUNTS."
+        >
+          <div className="text-xs font-bold uppercase text-slate-600">
+            Scadenzario &amp; Emissione Documenti Fiscali
+          </div>
+        </HeaderCardInfo>
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex flex-wrap items-center gap-2">
             <Receipt className="w-4 h-4 shrink-0" style={{ color: BRAND.colorePrimarioHex }} />

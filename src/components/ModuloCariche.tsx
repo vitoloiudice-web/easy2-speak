@@ -17,6 +17,8 @@ import {
   Award, Plus, Trash2, CheckCircle2, Clock, AlertCircle, Hash, Edit2, Search
 } from 'lucide-react';
 import { useDialog } from './DialogProvider';
+import { GuidaModulo } from './ui/GuidaModulo';
+import { HeaderCardInfo } from './ui/CardComprimibileInfo';
 
 interface Props {
   cariche: CaricaAssociativa[];
@@ -189,17 +191,52 @@ export default function ModuloCariche({ cariche, soci, protocolliEsistenti }: Pr
 
   return (
     <div className="space-y-6">
+      <GuidaModulo
+        titolo="Cariche Associative & Organi Sociali"
+        sintesi="Gestisce nomine, mandati, scadenze e storico del Consiglio Direttivo e delle altre cariche statutarie."
+        punti={[
+          {
+            titolo: '1. Assegnazione & Protocollo',
+            dettaglio: 'Collega un socio a un ruolo (Presidente, Vice-Presidente, Segretario, Tesoriere, Consigliere o Altro) con data nomina, scadenza e protocollo AS/CD/PR.',
+          },
+          {
+            titolo: '2. Controllo Scadenze',
+            dettaglio: 'Il contatore "Mandati Scaduti Ancora Attivi" segnala incarichi da rinnovare in Assemblea o da chiudere cliccando sullo stato Attiva/Cessata.',
+          },
+          {
+            titolo: '3. Storico & Collegamenti',
+            dettaglio: 'Le cariche attive alimentano i destinatari WhatsApp del Consiglio Direttivo e sono consultabili nell’Albo & Protocollo.',
+          },
+        ]}
+        avvisoNormativo="Variazioni di Presidente, Legale Rappresentante e componenti dell'Organo di Amministrazione vanno comunicate al RUNTS e all'Agenzia Entrate (mod. AA5/6 o AA7/10) nei termini di legge."
+      />
+
       <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
         <div className="bg-white p-4 rounded-xl border border-slate-200">
-          <div className="text-xs font-bold uppercase text-slate-500">Cariche Attive (Consiglio)</div>
+          <HeaderCardInfo
+            infoTitolo="Cariche Attive"
+            infoTesto="Numero di incarichi attualmente segnati come attivi nell'associazione (inclusi ruoli del Consiglio Direttivo)."
+          >
+            <div className="text-xs font-bold uppercase text-slate-500">Cariche Attive (Consiglio)</div>
+          </HeaderCardInfo>
           <div className="text-2xl font-bold text-slate-900 mt-1">{caricheAttiveCount}</div>
         </div>
         <div className="bg-white p-4 rounded-xl border border-slate-200">
-          <div className="text-xs font-bold uppercase text-slate-500">Storico Totale Incarichi</div>
+          <HeaderCardInfo
+            infoTitolo="Storico Totale Incarichi"
+            infoTesto="Conteggio complessivo delle nomine registrate, comprensivo sia degli incarichi attivi sia di quelli cessati."
+          >
+            <div className="text-xs font-bold uppercase text-slate-500">Storico Totale Incarichi</div>
+          </HeaderCardInfo>
           <div className="text-2xl font-bold text-slate-700 mt-1">{cariche.length}</div>
         </div>
         <div className="bg-white p-4 rounded-xl border border-slate-200">
-          <div className="text-xs font-bold uppercase text-slate-500">Mandati Scaduti Ancora Attivi</div>
+          <HeaderCardInfo
+            infoTitolo="Mandati Scaduti Ancora Attivi"
+            infoTesto="Segnala le cariche con data di scadenza anteriore a oggi che risultano ancora attive. Richiedono rinnovo assembleare o chiusura dello stato."
+          >
+            <div className="text-xs font-bold uppercase text-slate-500">Mandati Scaduti Ancora Attivi</div>
+          </HeaderCardInfo>
           <div className={`text-2xl font-bold mt-1 ${mandatiInScadenza > 0 ? 'text-amber-600' : 'text-emerald-700'}`}>
             {mandatiInScadenza}
           </div>
@@ -212,6 +249,10 @@ export default function ModuloCariche({ cariche, soci, protocolliEsistenti }: Pr
           caricaInModifica ? 'border-blue-500 ring-2 ring-blue-100' : 'border-slate-200'
         }`}
       >
+        <HeaderCardInfo
+          infoTitolo="Modulo Nomina / Modifica Carica"
+          infoTesto="Compila socio, ruolo, data di inizio, scadenza mandato opzionale e numero protocollo (AS/CD/PR). Il tasto '#' assegna automaticamente il primo progressivo libero."
+        >
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-2">
           <h3 className="font-bold text-sm uppercase text-slate-800 flex items-center gap-2">
             {caricaInModifica ? (
@@ -235,6 +276,7 @@ export default function ModuloCariche({ cariche, soci, protocolliEsistenti }: Pr
             </button>
           )}
         </div>
+        </HeaderCardInfo>
 
         <div className="grid grid-cols-1 md:grid-cols-5 gap-3 text-sm">
           <div>
@@ -372,7 +414,12 @@ export default function ModuloCariche({ cariche, soci, protocolliEsistenti }: Pr
       </form>
 
       <div className="bg-white rounded-xl border border-slate-200 overflow-hidden shadow-xs">
-        <div className="p-3.5 border-b border-slate-200 flex flex-col md:flex-row md:items-center justify-between gap-2.5 text-sm">
+        <div className="p-3.5 border-b border-slate-200">
+        <HeaderCardInfo
+          infoTitolo="Organigramma & Storico Cariche"
+          infoTesto="Elenco filtrabile per testo, anno e stato. Clicca sul badge Attiva/Cessata per chiudere o riaprire un mandato senza perdere lo storico."
+        >
+        <div className="flex flex-col md:flex-row md:items-center justify-between gap-2.5 text-sm">
           <span className="font-bold text-slate-700">Organigramma & Storico Cariche</span>
           <div className="flex flex-wrap items-center gap-2">
             <div className="relative">
@@ -406,6 +453,8 @@ export default function ModuloCariche({ cariche, soci, protocolliEsistenti }: Pr
               Solo attive
             </label>
           </div>
+        </div>
+        </HeaderCardInfo>
         </div>
 
         <div className="overflow-x-auto">

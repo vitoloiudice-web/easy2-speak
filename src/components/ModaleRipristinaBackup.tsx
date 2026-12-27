@@ -6,6 +6,7 @@ import {
   type RisultatoValidazioneBackup,
 } from '../utils/backup';
 import { UploadCloud, X, AlertTriangle, CheckCircle2, ShieldAlert, Database } from 'lucide-react';
+import { HeaderCardInfo } from './ui/CardComprimibileInfo';
 
 interface Props {
   aperto: boolean;
@@ -86,10 +87,14 @@ export default function ModaleRipristinaBackup({
       const esito = await eseguiRipristinoBackup(validazione, modalita, (info) => {
         setProgresso(info);
       });
+      const notaRicevute =
+        esito.saltatiRicevute > 0
+          ? ` (${esito.saltatiRicevute} ricevute fiscali già presenti e immutabili preservate)`
+          : '';
       const msg =
         modalita === 'sovrascrivi'
-          ? `Ripristino completato (${esito.scritti} record scritti, ${esito.eliminati} rimossi su ${esito.collezioniAggiornate} collezioni).`
-          : `Unione completata (${esito.scritti} record importati/aggiornati su ${esito.collezioniAggiornate} collezioni).`;
+          ? `Ripristino completato (${esito.scritti} record scritti, ${esito.eliminati} rimossi su ${esito.collezioniAggiornate} collezioni)${notaRicevute}.`
+          : `Unione completata (${esito.scritti} record importati/aggiornati su ${esito.collezioniAggiornate} collezioni)${notaRicevute}.`;
       reset();
       onChiudi();
       onCompletato(msg);
@@ -122,7 +127,7 @@ export default function ModaleRipristinaBackup({
               Ripristina Backup JSON (Disaster Recovery)
             </h3>
             <p className="text-xs text-[#526075] mt-0.5">
-              Compatibile con file backup v2.6 e v2.7 esportati dal gestionale. Verifica anteprima e diff prima della scrittura su Firestore.
+              Compatibile con file backup v2.6–v2.10 esportati dal gestionale. Verifica anteprima e diff prima della scrittura su Firestore.
             </p>
           </div>
           <button
@@ -136,6 +141,14 @@ export default function ModaleRipristinaBackup({
         </div>
 
         {/* SELEZIONE FILE */}
+        <HeaderCardInfo
+          infoTitolo="Come funziona il ripristino"
+          infoTesto="Carica un JSON esportato (v2.6–v2.10): prima di scrivere mostra il confronto record per record. 'Unisci' aggiunge/aggiorna senza cancellare; 'Sovrascrivi' svuota le collezioni presenti nel backup con doppia conferma. Per integrità fiscale, ricevute_fiscali usa sempre merge senza eliminazione (audit trail)."
+        >
+          <div className="text-xs font-bold uppercase text-[#1E3A6D]">
+            Selezione file e regole di sicurezza backup
+          </div>
+        </HeaderCardInfo>
         <div className="p-4 rounded-xl border-2 border-dashed border-[#C8D6EA] bg-[#F8FAFC] flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
           <div className="min-w-0">
             <div className="text-xs font-bold text-slate-800">

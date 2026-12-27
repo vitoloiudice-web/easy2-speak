@@ -25,6 +25,8 @@ import {
 } from 'lucide-react';
 import { useDialog } from './DialogProvider';
 import { escapeHtml, stampaDocumentoHtml } from '../utils/stampa';
+import { GuidaModulo } from './ui/GuidaModulo';
+import { HeaderCardInfo } from './ui/CardComprimibileInfo';
 
 interface Props {
   voci: VoceAlboProtocollo[];
@@ -613,7 +615,31 @@ export default function ModuloAlboProtocollo({
 
   return (
     <div className="space-y-5">
+      <GuidaModulo
+        titolo="Albo & Registro Unificato di Protocollo"
+        sintesi="Raccoglie e numera univocamente (P.XXXX_AA_NNNN) tutti gli atti sociali, contabili e amministrativi dell'ente."
+        punti={[
+          {
+            titolo: '1. Numerazione Unificata',
+            dettaglio: 'Usa gli acronimi AS (Assemblea), CD (Consiglio), PR (Presidente) e TE (Tesoreria). Le voci degli altri moduli confluiscono qui automaticamente.',
+          },
+          {
+            titolo: '2. Rilevazione Duplicati',
+            dettaglio: 'Un avviso giallo segnala eventuali collisioni di numero protocollo tra atti diversi o documenti statutari collegati.',
+          },
+          {
+            titolo: '3. Modifica Collegata & Stampa',
+            dettaglio: 'Modificando una voce collegata aggiorni direttamente il record nel modulo di origine. Esporta il registro filtrato in A4 orizzontale.',
+          },
+        ]}
+        avvisoNormativo="L'eliminazione di una voce autonoma cancella solo la registrazione di protocollo; per le voci collegate ad atti sorgente il sistema avvisa prima di procedere o rimuove soltanto il numero di protocollo (cariche, statuto, rapporti, tirocini, delibere)."
+      />
+
       <div className="bg-white p-4 rounded-xl border border-slate-200 space-y-3">
+        <HeaderCardInfo
+          infoTitolo="Filtri & Stampa Registro Albo"
+          infoTesto="Cerca per numero protocollo, anno, organo (AS/CD/PR/TE), area o oggetto. Il pulsante 'Stampa Registro Albo' stampa esattamente l'elenco filtrato."
+        >
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <h3 className="font-bold text-sm uppercase text-slate-800 flex items-center gap-2">
@@ -643,6 +669,7 @@ export default function ModuloAlboProtocollo({
             </button>
           </div>
         </div>
+        </HeaderCardInfo>
 
         {protocolliDuplicati.size > 0 && (
           <div className="p-3 rounded-lg bg-amber-50 border border-amber-300 text-xs text-amber-950 flex items-center gap-2">

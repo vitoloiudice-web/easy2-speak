@@ -36,6 +36,8 @@ import {
   type VerbaleConsiglio,
 } from '../types';
 import { useDialog } from './DialogProvider';
+import { GuidaModulo } from './ui/GuidaModulo';
+import { HeaderCardInfo } from './ui/CardComprimibileInfo';
 import {
   ReceiptText,
   Plus,
@@ -817,12 +819,37 @@ export default function ModuloRimborsiSpese({
 
   return (
     <div className="space-y-5">
+      <GuidaModulo
+        titolo="Rimborsi Spese (Art. 17 D.Lgs. 117/2017)"
+        sintesi="Gestisce richieste analitiche documentate, autocertificazioni volontari (10 €/gg · 150 €/mese), modello A4 e liquidazione in Prima Nota."
+        punti={[
+          {
+            titolo: '1. Documentate vs Autocertificate',
+            dettaglio: 'Le spese documentate richiedono scontrino/ricevuta allegata e non hanno tetto di legge. L’autocertificazione è riservata ai soli Volontari iscritti con delibera CD.',
+          },
+          {
+            titolo: '2. Calcolo Plafond & Km',
+            dettaglio: 'Il sistema controlla automaticamente il cumulativo giornaliero (10 €) e mensile (150 €) per persona e calcola i rimborsi km su tratta e tariffa.',
+          },
+          {
+            titolo: '3. Liquidazione & Modello A4',
+            dettaglio: 'Stampa la dichiarazione DPR 445/2000 pronta per firma; "Liquida in Prima Nota" genera l’uscita contabile collegata (A.5 o E.2) con batch atomico.',
+          },
+        ]}
+        avvisoNormativo="Art. 17 c.3-4 CTS: i rimborsi forfettari sono sempre vietati negli ETS. Le richieste già liquidate restano bloccate sugli importi per preservare l'allineamento con Prima Nota."
+      />
+
       {/* KPI E CRUSCOTTO SINTETICO NORMATIVA */}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
         <div className="bg-white p-4 rounded-xl border border-slate-200">
-          <div className="text-xs font-bold uppercase text-slate-500">
-            Rimborsi Anno {annoCorrente} (Escl. respinte)
-          </div>
+          <HeaderCardInfo
+            infoTitolo="Rimborsi Anno Corrente"
+            infoTesto="Somma delle richieste non respinte dell'anno in corso, suddivisa tra spese documentate con giustificativo e spese autocertificate ex Art. 17 c.4."
+          >
+            <div className="text-xs font-bold uppercase text-slate-500">
+              Rimborsi Anno {annoCorrente} (Escl. respinte)
+            </div>
+          </HeaderCardInfo>
           <div className="text-2xl font-bold text-slate-900 mt-1 tabular-nums">
             {formatEuro(kpiModulo.totAnnoGenerale)}
           </div>
@@ -833,7 +860,12 @@ export default function ModuloRimborsiSpese({
         </div>
 
         <div className="bg-white p-4 rounded-xl border border-slate-200">
-          <div className="text-xs font-bold uppercase text-slate-500">In Attesa di Liquidazione</div>
+          <HeaderCardInfo
+            infoTitolo="In Attesa di Liquidazione"
+            infoTesto="Importo complessivo e numero di richieste nello stato Presentata o Approvata non ancora liquidate in Prima Nota."
+          >
+            <div className="text-xs font-bold uppercase text-slate-500">In Attesa di Liquidazione</div>
+          </HeaderCardInfo>
           <div className="text-2xl font-bold text-amber-700 mt-1 tabular-nums">
             {formatEuro(kpiModulo.daLiquidareImporto)}
           </div>

@@ -8,6 +8,8 @@ import {
 } from 'lucide-react';
 import { escapeHtml, formatDenominazioneEnte, stampaDocumentoHtml } from '../utils/stampa';
 import { oggiLocaleIso } from '../utils/date';
+import { GuidaModulo } from './ui/GuidaModulo';
+import { HeaderCardInfo } from './ui/CardComprimibileInfo';
 
 interface Props {
   soci: Socio[];
@@ -124,13 +126,38 @@ export default function ModuloVolontariTessere({ soci, anagraficaEnte }: Props) 
 
   return (
     <div className="space-y-6">
+      <GuidaModulo
+        titolo="Volontari, Tessere QR & Registro Vidimabile"
+        sintesi="Verifica tessere in ingresso, genera tessere digitali CR-80 e stampa il Registro Volontari (Art. 17-18 CTS)."
+        punti={[
+          {
+            titolo: '1. Check-in QR & Validità Quota',
+            dettaglio: 'Inserisci numero tessera, Codice Fiscale o payload QR (APS-N-CF) per controllare stato socio, scadenza quota annuale e polizza Art. 18.',
+          },
+          {
+            titolo: '2. Tessera Digitale CR-80',
+            dettaglio: 'Seleziona un socio per generare anteprima tessera con codice QR univoco pronta per eventi o condivisione.',
+          },
+          {
+            titolo: '3. Registro Volontari (D.M. 06/10/2021)',
+            dettaglio: 'Elenca volontari attivi e cessati (storico obbligatorio). I volontari si abilitano dalla scheda socio nel Libro Soci.',
+          },
+        ]}
+        avvisoNormativo="Art. 17 c.1 e Art. 18 D.Lgs. 117/2017: tutti i volontari non occasionali devono essere assicurati contro infortuni, malattie connesse e responsabilità civile verso terzi. Per il registro digitale vidimabile serve FEQ e marca temporale esterna."
+      />
+
       {/* SEZIONE 1: VERIFICA CHECK-IN TESSERA & GENERATORE QR */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
         {/* BOX VERIFICA RAPIDA */}
         <div className="bg-white p-5 rounded-xl border border-slate-200 space-y-3">
-          <h3 className="font-bold text-sm uppercase text-slate-800 flex items-center gap-2">
-            <QrCode className="w-4 h-4 text-blue-800" /> Verifica Validità Tessera / Check-in Evento
-          </h3>
+          <HeaderCardInfo
+            infoTitolo="Verifica Validità Tessera"
+            infoTesto="Controllo rapido per eventi e assemblee: legge numero tessera, Codice Fiscale o QR (APS-numero-CF) e segnala se socio è attivo, quota in regola e polizza volontari Art. 18 coperta."
+          >
+            <h3 className="font-bold text-sm uppercase text-slate-800 flex items-center gap-2">
+              <QrCode className="w-4 h-4 text-blue-800" /> Verifica Validità Tessera / Check-in Evento
+            </h3>
+          </HeaderCardInfo>
           <p className="text-xs text-slate-500">
             Inserisci il numero tessera, il Codice Fiscale oppure leggi il codice QR con un lettore/fotocamera.
           </p>
@@ -201,9 +228,14 @@ export default function ModuloVolontariTessere({ soci, anagraficaEnte }: Props) 
 
         {/* BOX GENERAZIONE TESSERA CR-80 */}
         <div className="bg-white p-5 rounded-xl border border-slate-200 space-y-3">
-          <h3 className="font-bold text-sm uppercase text-slate-800">
-            Generatore Tessera Digitale CR-80 con QR
-          </h3>
+          <HeaderCardInfo
+            infoTitolo="Generatore Tessera CR-80"
+            infoTesto="Crea l'anteprima tessera in formato standard CR-80 con QR dinamico contenente numero tessera e Codice Fiscale. La data di validità rispecchia la scadenza quota registrata nel Libro Soci."
+          >
+            <h3 className="font-bold text-sm uppercase text-slate-800">
+              Generatore Tessera Digitale CR-80 con QR
+            </h3>
+          </HeaderCardInfo>
           <select
             value={tesseraSelezionata?.id || ''}
             onChange={(e) => {
@@ -261,6 +293,10 @@ export default function ModuloVolontariTessere({ soci, anagraficaEnte }: Props) 
 
       {/* SEZIONE 2: REGISTRO VOLONTARI ETS (ART. 17-18 CTS) */}
       <div className="bg-white rounded-xl border border-slate-200 p-5 shadow-xs space-y-4">
+        <HeaderCardInfo
+          infoTitolo="Registro Volontari ETS"
+          infoTesto="Sincronizzato automaticamente con i soci contrassegnati come volontari nel Libro Soci. Conserva anche i volontari cessati (seleziona 'Mostra cessati') ed esporta il registro orizzontale vidimabile."
+        >
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 border-b border-slate-200 pb-3">
           <div>
             <h3 className="font-bold text-base text-slate-900 flex items-center gap-2">
@@ -301,6 +337,7 @@ export default function ModuloVolontariTessere({ soci, anagraficaEnte }: Props) 
             </button>
           </div>
         </div>
+        </HeaderCardInfo>
 
         <div className="overflow-x-auto">
           <table className="w-full text-left border-collapse text-sm">

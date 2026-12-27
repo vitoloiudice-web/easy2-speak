@@ -70,10 +70,114 @@ export interface MovimentoPrimaNota {
   attoPresidenteId?: string;
   accantonamentoId?: string; // Collegamento opzionale su uscita per scalare residuo riserva vincolata
   rapportoId?: string; // Collegamento opzionale a Rapporto Istituzionale / Banca / Polizza / Progetto / Fornitore
-  tirocinioId?: string; // Collegamento opzionale a Tirocinio (indennità mensili / spese dedicate)
+  // Collegamento opzionale a Tirocinio (indennità mensili / spese dedicate)
+  tirocinioId?: string;
+  // Richiesta #79: dati donatore esterno / mezzo tracciabile per ricevute fiscali Art. 83 CTS
+  donatoreNome?: string;
+  donatoreCfPiva?: string;
+  donatoreIndirizzo?: string;
+  mezzoTracciabile?: MezzoTracciabileErogazione;
+  riferimentoTransazione?: string;
   // Sprint 24: classificazione per progetto / evento
   tagProgetto?: string;
   eventoId?: string;
+}
+
+export type MezzoTracciabileErogazione =
+  | 'bonifico'
+  | 'pos_carta'
+  | 'assegno'
+  | 'paypal_wallet'
+  | 'altro_tracciabile';
+
+export type TipoRicevutaFiscale =
+  | 'erogazione_art83'
+  | 'erogazione_contanti'
+  | 'rimborso_art17'
+  | 'quota_contributo'
+  | 'quietanza_uscita'
+  | 'erogazione_natura_art83';
+
+export type StatoRicevutaFiscale = 'emessa' | 'annullata';
+
+export interface RicevutaFiscale {
+  id: string;
+  numeroProgressivo: string; // es. A83-2026-0001, A17-2026-0001, RIC-2026-0001, NAT-2026-0001
+  anno: number;
+  tipo: TipoRicevutaFiscale;
+  stato: StatoRicevutaFiscale;
+  movimentoId?: string | null;
+  erogazioneNaturaId?: string | null;
+  protocolloOrigine?: string | null;
+  dataOperazione: string; // YYYY-MM-DD
+  emessaIl: string; // ISO datetime
+  annullataIl?: string | null;
+  motivoAnnullamento?: string | null;
+  // Snapshot immutabile Ente
+  enteDenominazione: string;
+  enteCf?: string | null;
+  entePiva?: string | null;
+  enteIscrittaRunts: boolean;
+  enteNumeroRepertorioRunts?: string | null;
+  enteSedeLegale?: string | null;
+  enteEmail?: string | null;
+  enteTelefono?: string | null;
+  enteQualificaFirmatario?: string | null;
+  enteNomeFirmatario?: string | null;
+  // Snapshot immutabile Soggetto
+  soggettoNome: string;
+  soggettoCfPiva?: string | null;
+  soggettoIndirizzo?: string | null;
+  soggettoQualifica?: string | null;
+  // Snapshot immutabile Economico
+  categoriaRunts?: string | null;
+  causale: string;
+  importo: number;
+  tracciabile: boolean;
+  modalitaPagamentoLabel: string;
+  mezzoTracciabile?: MezzoTracciabileErogazione | null;
+  riferimentoTransazione?: string | null;
+  esenteBolloArt82?: boolean;
+  datiIncompletiArt83?: boolean;
+  // Dettagli specifici per erogazioni in natura
+  naturaDescrizioneBene?: string | null;
+  naturaCategoriaBene?: CategoriaBeneNatura | null;
+  naturaQuantita?: string | null;
+  naturaCriterioValutazione?: string | null;
+  naturaPeriziaGiurataRichiesta?: boolean | null;
+  naturaPeriziaEstremi?: string | null;
+  naturaDichiarazioneDonatoreOk?: boolean | null;
+  note?: string | null;
+}
+
+export type CategoriaBeneNatura =
+  | 'bene_nuovo'
+  | 'bene_usato'
+  | 'bene_immobile'
+  | 'titolo_quotato'
+  | 'servizio_gratuito'
+  | 'altro';
+
+export interface ErogazioneNatura {
+  id: string;
+  protocollo?: string;
+  data: string; // YYYY-MM-DD
+  donatoreNome: string;
+  donatoreCfPiva: string;
+  donatoreIndirizzo?: string;
+  categoriaBene: CategoriaBeneNatura;
+  descrizioneBene: string;
+  quantita?: string;
+  valoreNormaleEur: number;
+  criterioValutazione: string;
+  periziaGiurataRichiesta: boolean; // Automatico se valoreNormaleEur > 30.000 €
+  periziaEstremi?: string;
+  dichiarazioneDonatoreOk: boolean; // D.M. 28/11/2019
+  ricevutaId?: string | null;
+  protocolloRicevuta?: string | null;
+  note?: string;
+  creatoIl: string;
+  aggiornatoIl?: string;
 }
 
 export type TipologiaRiserva =

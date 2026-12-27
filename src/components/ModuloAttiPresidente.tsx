@@ -21,6 +21,8 @@ import {
 } from 'lucide-react';
 import { useDialog } from './DialogProvider';
 import { escapeHtml, stampaDocumentoHtml } from '../utils/stampa';
+import { GuidaModulo } from './ui/GuidaModulo';
+import { HeaderCardInfo } from './ui/CardComprimibileInfo';
 
 interface Props {
   atti: AttoPresidente[];
@@ -281,8 +283,32 @@ export default function ModuloAttiPresidente({
 
   return (
     <div className="space-y-6">
+      <GuidaModulo
+        titolo="Atti della Presidenza & Tesoreria"
+        sintesi="Emissione, protocollo e stampa di lettere d'intenti, incarichi, nomine, mandati di pagamento, convenzioni e progetti formativi."
+        punti={[
+          {
+            titolo: '1. Protocollo PR / TE',
+            dettaglio: 'Scegli l’organo emittente (PR Presidente o TE Tesoreria): il numero progressivo annuale viene generato in automatico ed esposto in Albo & Protocollo.',
+          },
+          {
+            titolo: '2. Mandati & Prima Nota',
+            dettaglio: 'In creazione di un Mandato di Pagamento puoi registrare contestualmente l’uscita bancaria in Prima Nota (con batch atomico).',
+          },
+          {
+            titolo: '3. Progetti & Convenzioni',
+            dettaglio: 'Archivia progetti formativi (da/con/vs terzi) e convenzioni, aggiornando lo stato da Bozza a Emesso, In corso o Chiuso.',
+          },
+        ]}
+        avvisoNormativo="Per l'invio formale verso Pubbliche Amministrazioni o soggetti terzi è consigliata la sottoscrizione esterna con Firma Elettronica Qualificata (FEQ PAdES/CAdES .p7m) del Legale Rappresentante."
+      />
+
       {/* BARRA CONTROLLI E CREAZIONE */}
       <div className="bg-white p-4 rounded-xl border border-slate-200 space-y-3">
+        <HeaderCardInfo
+          infoTitolo="Gestione Atti della Presidenza"
+          infoTesto="Filtra per anno, organo emittente (PR/TE), tipologia atto o ricerca libera su titolo e controparte. Ogni atto può essere stampato in formato istituzionale A4."
+        >
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <h3 className="font-bold text-sm uppercase text-slate-800 flex items-center gap-2">
@@ -303,6 +329,7 @@ export default function ModuloAttiPresidente({
             <Plus className="w-4 h-4" /> Nuovo Atto Presidenza
           </button>
         </div>
+        </HeaderCardInfo>
 
         <div className="flex flex-col lg:flex-row gap-2.5 pt-1">
           <div className="relative flex-1">

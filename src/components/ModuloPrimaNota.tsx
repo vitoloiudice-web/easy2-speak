@@ -1,5 +1,5 @@
 import { useState, useMemo, useEffect } from 'react';
-import { collection, addDoc, updateDoc, deleteDoc, doc } from 'firebase/firestore';
+import { collection, addDoc, updateDoc, deleteDoc, doc, writeBatch } from 'firebase/firestore';
 import { db } from '../firebase';
 import {
   ACCEPT_ATTRIBUTO_INPUT,
@@ -21,11 +21,15 @@ import {
   getGuidaFiscaleVoceRunts,
 } from '../utils/contabilita';
 import { ETICHETTE_CATEGORIA_RAPPORTO } from '../utils/rapporti';
+import { ETICHETTE_MEZZO_TRACCIABILE } from '../utils/ricevute';
 import {
   type AnagraficaEnte,
   type EventoAssocia,
+  type MezzoTracciabileErogazione,
   type MovimentoPrimaNota,
   type RapportoIstituzionale,
+  type RicevutaFiscale,
+  type RichiestaRimborsoSpese,
   type RiservaAccantonamento,
   type TipologiaRiserva,
   type Tirocinio,
@@ -46,6 +50,7 @@ import {
 } from 'lucide-react';
 import { BarraDistribuzione, PALETTE_RIPOSANTE } from './ui/GraficiAssociativi';
 import { GuidaModulo } from './ui/GuidaModulo';
+import { HeaderCardInfo } from './ui/CardComprimibileInfo';
 
 interface Props {
   movimenti: MovimentoPrimaNota[];
@@ -53,6 +58,8 @@ interface Props {
   rapporti?: RapportoIstituzionale[];
   tirocini?: Tirocinio[];
   eventi?: EventoAssocia[];
+  ricevuteFiscali?: RicevutaFiscale[];
+  rimborsi?: RichiestaRimborsoSpese[];
   soci: Socio[];
   protocolliEsistenti: string[];
   anagraficaEnte?: AnagraficaEnte | null;
@@ -64,6 +71,8 @@ export default function ModuloPrimaNota({
   rapporti = [],
   tirocini = [],
   eventi = [],
+  ricevuteFiscali = [],
+  rimborsi = [],
   soci,
   protocolliEsistenti,
   anagraficaEnte,
@@ -103,6 +112,11 @@ export default function ModuloPrimaNota({
   const [tagProgetto, setTagProgetto] = useState<string>('');
   const [eventoId, setEventoId] = useState<string>('');
   const [numeroRicevuta, setNumeroRicevuta] = useState<string>('');
+  const [donatoreNome, setDonatoreNome] = useState<string>('');
+  const [donatoreCfPiva, setDonatoreCfPiva] = useState<string>('');
+  const [donatoreIndirizzo, setDonatoreIndirizzo] = useState<string>('');
+  const [mezzoTracciabile, setMezzoTracciabile] = useState<MezzoTracciabileErogazione | ''>('');
+  const [riferimentoTransazione, setRiferimentoTransazione] = useState<string>('');
   const [allegatiEsistenti, setAllegatiEsistenti] = useState<AllegatoDocumento[]>([]);
   const [allegatiDaRimuovere, setAllegatiDaRimuovere] = useState<AllegatoDocumento[]>([]);
   const [fileSelezionati, setFileSelezionati] = useState<File[]>([]);
@@ -218,6 +232,11 @@ export default function ModuloPrimaNota({
     setTagProgetto('');
     setEventoId('');
     setNumeroRicevuta('');
+    setDonatoreNome('');
+    setDonatoreCfPiva('');
+    setDonatoreIndirizzo('');
+    setMezzoTracciabile('');
+    setRiferimentoTransazione('');
     setAllegatiEsistenti([]);
     setAllegatiDaRimuovere([]);
     setFileSelezionati([]);
@@ -268,6 +287,11 @@ export default function ModuloPrimaNota({
     setTagProgetto(m.tagProgetto || '');
     setEventoId(m.eventoId || '');
     setNumeroRicevuta(m.numeroRicevuta || '');
+    setDonatoreNome(m.donatoreNome || '');
+    setDonatoreCfPiva(m.donatoreCfPiva || '');
+    setDonatoreIndirizzo(m.donatoreIndirizzo || '');
+    setMezzoTracciabile(m.mezzoTracciabile || '');
+    setRiferimentoTransazione(m.riferimentoTransazione || '');
     setAllegatiEsistenti(m.allegati || []);
     setAllegatiDaRimuovere([]);
     setFileSelezionati([]);
@@ -286,6 +310,11 @@ export default function ModuloPrimaNota({
       setSocioId('');
       setAccantonamentoId('');
       setRapportoId('');
+      setDonatoreNome('');
+      setDonatoreCfPiva('');
+      setDonatoreIndirizzo('');
+      setMezzoTracciabile('');
+      setRiferimentoTransazione('');
       setCanaleDestinazione(canale === 'cassa' ? 'banca' : 'cassa');
     }
   };
@@ -366,6 +395,26 @@ export default function ModuloPrimaNota({
       if (!ok) return;
     }
 
+    if (movimentoInModifica) {
+      const ricevuteAttiveMov = ricevuteFiscali.filter(
+        (r) => r.movimentoId === movimentoInModifica.id && r.stato === 'emessa'
+      );
+      const datiFiscaliCambiati =
+        Math.abs((movimentoInModifica.importo || 0) - Number(val.toFixed(2))) > 0.005 ||
+        movimentoInModifica.data !== data ||
+        movimentoInModifica.tipo !== tipo ||
+        movimentoInModifica.canale !== canale;
+      if (ricevuteAttiveMov.length > 0 && datiFiscaliCambiati) {
+        const numeri = ricevuteAttiveMov.map((r) => r.numeroProgressivo).join(', ');
+        const okRic = await conferma({
+          titolo: 'Ricevuta fiscale immutabile collegata',
+          messaggio: `Questo movimento è collegato alla ricevuta emessa ${numeri}. Lo snapshot fiscale nel Registro Ricevute non verrà modificato automaticamente (annullala ed emettine una nuova se serve riallineare importo/data). Continuare comunque?`,
+          testoConferma: 'Salva comunque',
+        });
+        if (!okRic) return;
+      }
+    }
+
     setSalvataggioInCorso(true);
     try {
       const allegatiCaricati: AllegatoDocumento[] =
@@ -396,6 +445,15 @@ export default function ModuloPrimaNota({
         tagProgetto: isGiroconto ? null : tagProgetto.trim() || null,
         eventoId: isGiroconto ? null : eventoId || null,
         numeroRicevuta: numeroRicevuta.trim() || null,
+        donatoreNome: !isGiroconto && tipo === 'entrata' ? donatoreNome.trim() || null : null,
+        donatoreCfPiva:
+          !isGiroconto && tipo === 'entrata' ? donatoreCfPiva.trim().toUpperCase() || null : null,
+        donatoreIndirizzo:
+          !isGiroconto && tipo === 'entrata' ? donatoreIndirizzo.trim() || null : null,
+        mezzoTracciabile:
+          !isGiroconto && canale === 'banca' ? mezzoTracciabile || null : null,
+        riferimentoTransazione:
+          !isGiroconto && canale === 'banca' ? riferimentoTransazione.trim() || null : null,
         allegati: allegatiFinali,
       };
 
@@ -420,8 +478,14 @@ export default function ModuloPrimaNota({
         setSocioId('');
         setAccantonamentoId('');
         setRapportoId('');
+        setTirocinioId('');
         setTagProgetto('');
         setEventoId('');
+        setDonatoreNome('');
+        setDonatoreCfPiva('');
+        setDonatoreIndirizzo('');
+        setMezzoTracciabile('');
+        setRiferimentoTransazione('');
         setFileSelezionati([]);
         notifica(
           isGiroconto
@@ -440,6 +504,26 @@ export default function ModuloPrimaNota({
   const eliminaMovimento = async (m: MovimentoPrimaNota) => {
     const annoMov = (m.data || '').slice(0, 4);
     const chiuso = eserciziChiusi.includes(annoMov);
+    const ricevuteColl = ricevuteFiscali.filter((r) => r.movimentoId === m.id);
+    const rimborsiColl = rimborsi.filter((r) => r.movimentoPrimaNotaId === m.id);
+    const riserveColl = accantonamenti.filter((a) => a.movimentoOrigineId === m.id);
+    const noteCollegamenti: string[] = [];
+    if (ricevuteColl.length > 0) {
+      noteCollegamenti.push(
+        `${ricevuteColl.length} ricevuta/e fiscale/i nel Registro Immutabile (${ricevuteColl.map((r) => r.numeroProgressivo).join(', ')})`
+      );
+    }
+    if (rimborsiColl.length > 0) {
+      noteCollegamenti.push(`${rimborsiColl.length} richiesta/e rimborso liquidata/e`);
+    }
+    if (riserveColl.length > 0) {
+      noteCollegamenti.push(`${riserveColl.length} riserva/e vincolata/e collegata/e come origine`);
+    }
+    const avvisoCollegamenti =
+      noteCollegamenti.length > 0
+        ? ` ATTENZIONE: movimento collegato a ${noteCollegamenti.join(', ')}. Gli snapshot ricevute resteranno immutabili nel registro audit.`
+        : '';
+
     const ok = await conferma({
       titolo: chiuso
         ? `Elimina Movimento (Esercizio ${annoMov} chiuso!)`
@@ -447,8 +531,8 @@ export default function ModuloPrimaNota({
         ? 'Elimina Giroconto Interno'
         : 'Elimina Movimento',
       messaggio: chiuso
-        ? `ATTENZIONE: l'esercizio ${annoMov} risulta chiuso/approvato. Eliminare comunque "${m.descrizione}" di ${formatEuro(m.importo)}?`
-        : `Eliminare la registrazione "${m.descrizione}" di ${formatEuro(m.importo)}?`,
+        ? `ATTENZIONE: l'esercizio ${annoMov} risulta chiuso/approvato. Eliminare comunque "${m.descrizione}" di ${formatEuro(m.importo)}?${avvisoCollegamenti}`
+        : `Eliminare la registrazione "${m.descrizione}" di ${formatEuro(m.importo)}?${avvisoCollegamenti}`,
       distruttiva: true,
     });
     if (!ok) return;
@@ -575,19 +659,41 @@ export default function ModuloPrimaNota({
   };
 
   const eliminaRiserva = async (r: RiservaAccantonamento) => {
-    const collegate = movimenti.filter((m) => m.accantonamentoId === r.id).length;
+    const movCollegati = movimenti.filter((m) => m.accantonamentoId === r.id);
+    const rapCollegati = rapporti.filter((rap) => rap.accantonamentoId === r.id);
+    const parti: string[] = [];
+    if (movCollegati.length > 0) parti.push(`${movCollegati.length} spese di Prima Nota`);
+    if (rapCollegati.length > 0) parti.push(`${rapCollegati.length} rapporti/contratti`);
     const ok = await conferma({
       titolo: 'Elimina Riserva / Accantonamento',
       messaggio:
-        collegate > 0
-          ? `La riserva "${r.titolo}" è collegata a ${collegate} spese di Prima Nota (le spese resteranno comunque valide nel Modello D). Eliminare la riserva?`
+        parti.length > 0
+          ? `La riserva "${r.titolo}" è collegata a ${parti.join(' e ')}. Il collegamento verrà rimosso automaticamente lasciando intatti spese Modello D e rapporti. Eliminare la riserva?`
           : `Eliminare definitivamente la riserva vincolata "${r.titolo}"?`,
+      distruttiva: true,
     });
     if (!ok) return;
     try {
-      await deleteDoc(doc(db, 'accantonamenti_riserve', r.id));
+      if (movCollegati.length > 0 || rapCollegati.length > 0) {
+        const batch = writeBatch(db);
+        for (const m of movCollegati) {
+          batch.update(doc(db, 'primanota', m.id), { accantonamentoId: null });
+        }
+        for (const rap of rapCollegati) {
+          batch.update(doc(db, 'rapporti_istituzionali', rap.id), { accantonamentoId: null });
+        }
+        batch.delete(doc(db, 'accantonamenti_riserve', r.id));
+        await batch.commit();
+      } else {
+        await deleteDoc(doc(db, 'accantonamenti_riserve', r.id));
+      }
       if (riservaInModifica?.id === r.id) resetFormRiserva();
-      notifica('Riserva eliminata.', 'success');
+      notifica(
+        parti.length > 0
+          ? `Riserva eliminata e scollegata da ${parti.join(' e ')}.`
+          : 'Riserva eliminata.',
+        'success'
+      );
     } catch (err: any) {
       notifica(err?.message || "Errore durante l'eliminazione della riserva.", 'error');
     }
@@ -866,7 +972,12 @@ export default function ModuloPrimaNota({
       )}
 
       {/* SELETTORE SEZIONI PRIMA NOTA (MOVIMENTI & GIROCONTI vs RISERVE & ACCANTONAMENTI) */}
-      <div className="bg-white p-3 rounded-xl border border-slate-200 flex flex-wrap items-center justify-between gap-2">
+      <div className="bg-white p-3 rounded-xl border border-slate-200">
+      <HeaderCardInfo
+        infoTitolo="Movimenti, Giroconti & Riserve Vincolate"
+        infoTesto="Alterna tra il registro di cassa/banca (con giroconti interni che non duplicano il Modello D) e gli accantonamenti vincolati come 5x1000 o fondi progetto."
+      >
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap gap-2">
           <button
             type="button"
@@ -903,6 +1014,8 @@ export default function ModuloPrimaNota({
           Nuovo Giroconto Cassa ↔ Banca
         </button>
       </div>
+      </HeaderCardInfo>
+      </div>
 
       {vistaAttiva === 'movimenti' ? (
         <>
@@ -917,6 +1030,10 @@ export default function ModuloPrimaNota({
                 : 'border-slate-200'
             }`}
           >
+            <HeaderCardInfo
+              infoTitolo="Registrazione Movimento Prima Nota"
+              infoTesto="Inserisci data reale di incasso/pagamento, canale (Cassa/Banca) e voce Modello D RUNTS. Se selezioni A.4/A.2/C.1 (erogazioni liberali) si abilitano i campi donatore e tracciabilità richiesti per le ricevute fiscali Art. 83."
+            >
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-2">
               <h3 className="font-bold text-sm uppercase text-slate-700 flex items-center gap-2">
                 {movimentoInModifica ? (
@@ -975,6 +1092,7 @@ export default function ModuloPrimaNota({
                 </div>
               </div>
             </div>
+            </HeaderCardInfo>
 
             <div className="grid grid-cols-1 md:grid-cols-6 gap-3 text-sm">
               <div>
@@ -1159,6 +1277,92 @@ export default function ModuloPrimaNota({
                       ))}
                   </select>
                 </div>
+
+                {(categoriaRunts === 'A.4' || (tipo === 'entrata' && canale === 'banca')) && (
+                  <div className="md:col-span-3 p-3 rounded-xl border border-[#C6E5D6] bg-[#EDF7F2]/55 space-y-2.5">
+                    <div className="text-xs font-bold text-[#1B7A54] flex flex-wrap items-center justify-between gap-2">
+                      <span>Dati Donatore Esterno &amp; Tracciabilità Pagamento (Ricevuta Art. 83 CTS)</span>
+                      <span className="text-[11px] font-normal text-[#526075]">
+                        Facoltativi se già associato a un socio; consigliati per erogazioni da terzi.
+                      </span>
+                    </div>
+                    <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5 text-xs">
+                      <div>
+                        <label className="block font-semibold text-slate-700 mb-1">
+                          Nome / Ragione Sociale Donatore
+                        </label>
+                        <input
+                          type="text"
+                          value={donatoreNome}
+                          onChange={(e) => setDonatoreNome(e.target.value)}
+                          placeholder="es. Mario Rossi / Alfa S.r.l."
+                          className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg bg-white"
+                        />
+                      </div>
+                      <div>
+                        <label className="block font-semibold text-slate-700 mb-1">
+                          Codice Fiscale / P.IVA Donatore
+                        </label>
+                        <input
+                          type="text"
+                          value={donatoreCfPiva}
+                          onChange={(e) => setDonatoreCfPiva(e.target.value)}
+                          placeholder="es. RSSMRA80A01H501U o P.IVA"
+                          className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg bg-white font-mono uppercase"
+                        />
+                      </div>
+                      <div>
+                        <label className="block font-semibold text-slate-700 mb-1">
+                          Indirizzo Donatore (Opzionale)
+                        </label>
+                        <input
+                          type="text"
+                          value={donatoreIndirizzo}
+                          onChange={(e) => setDonatoreIndirizzo(e.target.value)}
+                          placeholder="Via, CAP, Comune (PR)"
+                          className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg bg-white"
+                        />
+                      </div>
+                    </div>
+                    {canale === 'banca' && (
+                      <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5 text-xs">
+                        <div>
+                          <label className="block font-semibold text-slate-700 mb-1">
+                            Mezzo di Pagamento Tracciabile
+                          </label>
+                          <select
+                            value={mezzoTracciabile}
+                            onChange={(e) =>
+                              setMezzoTracciabile(e.target.value as MezzoTracciabileErogazione | '')
+                            }
+                            className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg bg-white"
+                          >
+                            <option value="">-- Generico (Banca / Bonifico / POS) --</option>
+                            {(Object.keys(ETICHETTE_MEZZO_TRACCIABILE) as MezzoTracciabileErogazione[]).map(
+                              (k) => (
+                                <option key={k} value={k}>
+                                  {ETICHETTE_MEZZO_TRACCIABILE[k]}
+                                </option>
+                              )
+                            )}
+                          </select>
+                        </div>
+                        <div>
+                          <label className="block font-semibold text-slate-700 mb-1">
+                            Riferimento Transazione (CRO / TRN / Ricevuta POS)
+                          </label>
+                          <input
+                            type="text"
+                            value={riferimentoTransazione}
+                            onChange={(e) => setRiferimentoTransazione(e.target.value)}
+                            placeholder="es. CRO 123456789012 / Auth 9988"
+                            className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg bg-white font-mono"
+                          />
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                )}
 
                 {tipo === 'uscita' && riserveSelezionabiliUscita.length > 0 && (
                   <div className="md:col-span-3">

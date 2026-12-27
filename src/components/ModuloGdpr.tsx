@@ -9,6 +9,7 @@ import {
 } from '../types';
 import { useDialog } from './DialogProvider';
 import { GuidaModulo } from './ui/GuidaModulo';
+import { HeaderCardInfo } from './ui/CardComprimibileInfo';
 import { escapeHtml, stampaDocumentoHtml } from '../utils/stampa';
 import {
   ShieldCheck,
@@ -454,6 +455,10 @@ export default function ModuloGdpr({ voci, soci }: Props) {
         onSubmit={salvaVoce}
         className="bg-white p-4 md:p-5 rounded-xl border border-[#DDE3ED] space-y-3 text-sm"
       >
+        <HeaderCardInfo
+          infoTitolo="Registro Trattamenti, Nomine & Richieste"
+          infoTesto="Registra un trattamento Art. 30, una nomina autorizzato Art. 29 oppure una richiesta dell'interessato (Art. 15–22) con scadenza risposta a 30 giorni monitorata dal Cruscotto."
+        >
         <div className="flex items-center justify-between border-b border-slate-100 pb-2">
           <h3 className="font-bold text-xs uppercase text-slate-700 flex items-center gap-1.5">
             <PlusCircle className="w-4 h-4 text-[#1E3A6D]" />
@@ -469,6 +474,7 @@ export default function ModuloGdpr({ voci, soci }: Props) {
             </button>
           )}
         </div>
+        </HeaderCardInfo>
 
         <div className="grid grid-cols-1 md:grid-cols-4 gap-3">
           <div>

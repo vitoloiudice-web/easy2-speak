@@ -1,5 +1,5 @@
 import { useState, useMemo } from 'react';
-import { collection, addDoc, updateDoc, deleteDoc, doc } from 'firebase/firestore';
+import { collection, addDoc, updateDoc, deleteDoc, doc, writeBatch } from 'firebase/firestore';
 import { db } from '../firebase';
 import { BRAND } from '../branding';
 import {
@@ -26,6 +26,8 @@ import {
 } from '../utils/whatsapp';
 import { TEMPLATE_VERBALI_ASSEMBLEA } from '../utils/templateVerbali';
 import { annoLocale, oggiLocaleIso } from '../utils/date';
+import { GuidaModulo } from './ui/GuidaModulo';
+import { HeaderCardInfo } from './ui/CardComprimibileInfo';
 
 interface Props {
   convAssemblee: ConvocazioneAssemblea[];
@@ -282,15 +284,28 @@ export default function ModuloAssembleaSoci({
   };
 
   const eliminaConvocazione = async (c: ConvocazioneAssemblea) => {
+    const verbaliCollegati = verbAssemblee.filter((v) => v.convocazioneId === c.id);
     const ok = await conferma({
       titolo: 'Elimina convocazione',
-      messaggio: `Eliminare la convocazione ${c.protocollo}?`,
+      messaggio:
+        verbaliCollegati.length > 0
+          ? `Eliminare la convocazione ${c.protocollo}? Verrà rimosso automaticamente il riferimento da ${verbaliCollegati.length} verbale/i collegato/i (i verbali resteranno conservati).`
+          : `Eliminare la convocazione ${c.protocollo}?`,
       testoConferma: 'Elimina',
     });
     if (!ok) return;
 
     try {
-      await deleteDoc(doc(db, 'conv_assemblee', c.id));
+      if (verbaliCollegati.length > 0) {
+        const batch = writeBatch(db);
+        verbaliCollegati.forEach((v) =>
+          batch.update(doc(db, 'verb_assemblee', v.id), { convocazioneId: null })
+        );
+        batch.delete(doc(db, 'conv_assemblee', c.id));
+        await batch.commit();
+      } else {
+        await deleteDoc(doc(db, 'conv_assemblee', c.id));
+      }
       if (convInModifica?.id === c.id) {
         setConvInModifica(null);
         setModaleConvAperto(false);
@@ -477,8 +492,33 @@ export default function ModuloAssembleaSoci({
 
   return (
     <div className="space-y-6">
+      <GuidaModulo
+        titolo="Assemblea dei Soci — Convocazioni & Verbali"
+        sintesi="Gestisce avvisi di 1ª e 2ª convocazione, invio rapido WhatsApp e verbali con calcolo quorum e deleghe Art. 24 CTS."
+        punti={[
+          {
+            titolo: '1. Convocazioni (1ª e 2ª)',
+            dettaglio: 'Crea avvisi ordinari o straordinari protocollati AS, stampali in PDF oppure invia il messaggio precompilato via WhatsApp ai soci aventi diritto.',
+          },
+          {
+            titolo: '2. Verbali & Deleghe',
+            dettaglio: 'Redigi il verbale direttamente dalla convocazione usando i modelli opzionali. Il sistema verifica il limite deleghe Art. 24 c.3 CTS (max 3 o 5 per socio) e il quorum in 1ª convocazione.',
+          },
+          {
+            titolo: '3. Libro Verbali & Albo',
+            dettaglio: 'Ogni convocazione e verbale con protocollo AS compare automaticamente nell’Albo & Protocollo ed è stampabile in formato A4.',
+          },
+        ]}
+        avvisoNormativo="Art. 15 e Art. 24 D.Lgs. 117/2017: il Libro Verbali Assemblea va conservato con firma autografa originale di Presidente e Segretario oppure, se digitale, con Firma Elettronica Qualificata (FEQ) esterna."
+      />
+
       {/* BARRA SUPERIORE CON SELETTORE CONVOCAZIONI / VERBALI */}
-      <div className="bg-white p-4 rounded-xl border border-slate-200 flex flex-wrap items-center justify-between gap-3">
+      <div className="bg-white p-4 rounded-xl border border-slate-200">
+      <HeaderCardInfo
+        infoTitolo="Convocazioni e Verbali Assemblea"
+        infoTesto="Alterna tra l'elenco delle convocazioni (1ª e 2ª) e il registro dei verbali assembleari. I pulsanti a destra creano nuovi atti con numerazione automatica AS."
+      >
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-2">
           <button
             type="button"
@@ -520,6 +560,8 @@ export default function ModuloAssembleaSoci({
             <FileText className="w-4 h-4" /> Nuovo Verbale
           </button>
         </div>
+      </div>
+      </HeaderCardInfo>
       </div>
 
       {/* BARRA RICERCA E FILTRO PROTOCOLLO ASSEMBLEA */}

@@ -129,6 +129,67 @@ service cloud.firestore {
       allow delete: if isAuthenticated();
     }
 
+    // Registro immutabile Ricevute Fiscali (Art. 83 CTS / Art. 17 CTS / D.M. 28/11/2019)
+    // Cancellazione vietata lato rules per preservare audit trail (solo annullamento con stato='annullata')
+    match /ricevute_fiscali/{id} {
+      allow read: if isAuthenticated();
+      allow create: if isAuthenticated()
+        && hasValidDocSize()
+        && request.resource.data.numeroProgressivo is string
+        && request.resource.data.anno is int
+        && request.resource.data.tipo in [
+          'erogazione_art83',
+          'erogazione_contanti',
+          'rimborso_art17',
+          'quota_contributo',
+          'quietanza_uscita',
+          'erogazione_natura_art83'
+        ]
+        && request.resource.data.stato == 'emessa'
+        && isValidIsoDate(request.resource.data.dataOperazione)
+        && request.resource.data.importo is number
+        && request.resource.data.importo >= 0
+        && request.resource.data.causale is string
+        && request.resource.data.enteDenominazione is string
+        && hasOptionalString(request.resource.data, 'soggettoNome', 200)
+        && hasOptionalString(request.resource.data, 'soggettoCfPiva', 64);
+      allow update: if isAuthenticated()
+        && hasValidDocSize()
+        && resource.data.stato == 'emessa'
+        && request.resource.data.stato == 'annullata'
+        && request.resource.data.numeroProgressivo == resource.data.numeroProgressivo
+        && request.resource.data.importo == resource.data.importo
+        && request.resource.data.dataOperazione == resource.data.dataOperazione
+        && request.resource.data.tipo == resource.data.tipo
+        && hasOptionalString(request.resource.data, 'motivoAnnullamento', 500);
+      allow delete: if false;
+    }
+
+    // Erogazioni liberali in natura (Art. 83 CTS / D.M. 28/11/2019 — escluse da totali cassa Modello D)
+    match /erogazioni_natura/{id} {
+      allow read: if isAuthenticated();
+      allow create, update: if isAuthenticated()
+        && hasValidDocSize()
+        && isValidIsoDate(request.resource.data.data)
+        && request.resource.data.donatoreNome is string
+        && request.resource.data.donatoreCfPiva is string
+        && request.resource.data.categoriaBene in [
+          'bene_nuovo',
+          'bene_usato',
+          'bene_immobile',
+          'titolo_quotato',
+          'servizio_gratuito',
+          'altro'
+        ]
+        && request.resource.data.descrizioneBene is string
+        && request.resource.data.valoreNormaleEur is number
+        && request.resource.data.valoreNormaleEur > 0
+        && request.resource.data.criterioValutazione is string
+        && request.resource.data.periziaGiurataRichiesta is bool
+        && request.resource.data.dichiarazioneDonatoreOk is bool;
+      allow delete: if isAuthenticated();
+    }
+
     // Collezioni operative associate (governance, eventi, turni, protocollo, GDPR, preventivi, rapporti)
     match /{collezione}/{docId} {
       allow read: if isAuthenticated() && collezionataValida(collezione);

@@ -1,7 +1,7 @@
 {
   "schemaVersion": "1.0.0",
   "projectName": "E2S gestionale (Easy2Speak APS)",
-  "notes": "Blueprint dichiarativo delle 21 collezioni Firestore e dei principali vincoli normativi CTS/RUNTS/GDPR/Tirocini Puglia.",
+  "notes": "Blueprint dichiarativo delle 23 collezioni Firestore e dei principali vincoli normativi CTS/RUNTS/GDPR/Tirocini Puglia/Ricevute Art. 83.",
   "firestore": {
     "soci": { "description": "Libro Soci e Registro Volontari (Art. 15-18 CTS, GDPR)", "sensitive": true },
     "primanota": { "description": "Movimenti di cassa/banca/giroconti mappati sul Modello D (D.M. 05/03/2020)" },
@@ -23,6 +23,8 @@
     "preventivi_runts": { "description": "Bilanci preventivi annuali Modello D RUNTS" },
     "anagrafica_ente": { "description": "Profilo istituzionale ente, firma riutilizzabile ed esercizi chiusi (doc: profilo_principale)" },
     "tirocini": { "description": "Tirocini curriculari (D.M. 142/1998) ed extracurriculari (L.R. Puglia 26/2023), tutor e convenzioni editabili", "sensitive": true },
+    "ricevute_fiscali": { "description": "Registro immutabile snapshot ricevute emesse/annullate (Art. 83/Art. 17 CTS, D.M. 28/11/2019); delete negato per audit trail", "sensitive": true },
+    "erogazioni_natura": { "description": "Erogazioni liberali in natura beni/servizi (Art. 83 CTS, D.M. 28/11/2019); escluse da totali cassa Modello D", "sensitive": true },
     "allegati_documenti": { "description": "Giustificativi Base64 (<=700 KB) e riferimenti Firebase Storage", "sensitive": true }
   }
 }

@@ -26,6 +26,8 @@ import {
   type VoceAlboProtocollo,
 } from '../types';
 import { useDialog } from './DialogProvider';
+import { GuidaModulo } from './ui/GuidaModulo';
+import { HeaderCardInfo } from './ui/CardComprimibileInfo';
 import {
   Scale,
   Plus,
@@ -419,8 +421,32 @@ export default function ModuloCostituzioneStatuto({
 
   return (
     <div className="space-y-5">
+      <GuidaModulo
+        titolo="Costituzione, Statuto & Atti Fondativi"
+        sintesi="Archivio digitale permanente degli atti costitutivi, statuti registrati e comunicazioni Agenzia Entrate / RUNTS."
+        punti={[
+          {
+            titolo: '1. Tipologie & Allegati',
+            dettaglio: 'Archivia Atto Costitutivo, Statuto vigente, atti di modifica e ricevute Agenzia Entrate (inviate/ricevute) con PDF, Office o immagini.',
+          },
+          {
+            titolo: '2. Collegamento al Protocollo',
+            dettaglio: 'Puoi lasciare un documento non protocollato, collegarlo a una voce già esistente in Albo & Protocollo oppure generare un nuovo numero progressivo.',
+          },
+          {
+            titolo: '3. Vista Master-Detail',
+            dettaglio: 'Seleziona una riga a sinistra per consultare estremi, note, collegamento diretto all’Albo e scaricare ogni singolo allegato archiviato.',
+          },
+        ]}
+        avvisoNormativo="I file non immagine (PDF, DOC, XLS, TXT, VCF) rispettano il limite Firestore di 700 KB ciascuno; JPG/JPEG/PNG vengono compressi automaticamente. Per il deposito RUNTS conserva sempre copia firmata digitalmente (FEQ) esterna."
+      />
+
       {/* Intestazione & Controlli */}
       <div className="bg-white p-4 rounded-xl border border-slate-200 space-y-3">
+        <HeaderCardInfo
+          infoTitolo="Archivio & Filtri Documenti Statutari"
+          infoTesto="Usa ricerca testuale e filtri per tipologia o stato protocollo per individuare atti costitutivi, statuti e comunicazioni AdE. Clicca 'Carica Documento' per aggiungere nuovi file."
+        >
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <h3 className="font-bold text-sm uppercase text-slate-800 flex items-center gap-2">
@@ -441,6 +467,7 @@ export default function ModuloCostituzioneStatuto({
             <Plus className="w-4 h-4" /> Carica Documento
           </button>
         </div>
+        </HeaderCardInfo>
 
         <div className="text-xs text-slate-600 bg-slate-50 border border-slate-200 rounded-lg px-3 py-2">
           Formati accettati su Firestore: <span className="font-mono font-semibold text-slate-800">.doc, .docx, .xls, .xlsx, .vcf, .txt, .pdf, .jpg, .jpeg, .png</span> (PDF/Office/TXT/VCF max 700 KB · JPG/JPEG/PNG compressi automaticamente).
@@ -586,6 +613,12 @@ export default function ModuloCostituzioneStatuto({
 
         {/* Scheda Documento Selezionato */}
         <div className="lg:col-span-5 bg-white rounded-xl border border-slate-200 p-4 space-y-4">
+          <HeaderCardInfo
+            infoTitolo="Scheda Dettaglio Atto"
+            infoTesto="Mostra estremi di registrazione, ente di riferimento, collegamento diretto al registro Albo & Protocollo e download dei file allegati."
+          >
+            <div className="text-xs font-bold uppercase text-slate-500">Dettaglio Documento Selezionato</div>
+          </HeaderCardInfo>
           {!documentoSelezionato ? (
             <div className="py-10 text-center text-slate-400 text-sm">
               Seleziona un documento dalla tabella per visualizzare dettagli, protocollo e file archiviati.

@@ -27,6 +27,8 @@ import {
   normalizzaTelefonoWhatsApp,
 } from '../utils/whatsapp';
 import { TEMPLATE_VERBALI_CONSIGLIO } from '../utils/templateVerbali';
+import { GuidaModulo } from './ui/GuidaModulo';
+import { HeaderCardInfo } from './ui/CardComprimibileInfo';
 
 interface Props {
   convConsigli: ConvocazioneConsiglio[];
@@ -568,8 +570,33 @@ export default function ModuloConsiglioDirettivo({
 
   return (
     <div className="space-y-6">
+      <GuidaModulo
+        titolo="Consiglio Direttivo — Convocazioni, Verbali & Delibere"
+        sintesi="Organizza le sedute dell'Organo di Amministrazione, registra le presenze e protocolla verbali e singole delibere CD."
+        punti={[
+          {
+            titolo: '1. Convocazioni Consiglio',
+            dettaglio: 'Crea avvisi ordinari o straordinari protocollati CD, stampali o inviali via WhatsApp ai membri con carica attiva.',
+          },
+          {
+            titolo: '2. Verbali & Delibere Protocollate',
+            dettaglio: 'Seleziona un verbale per aggiungere delibere numerate con voti favorevoli, contrari e astenuti. Le delibere approvate possono essere collegate ai rimborsi Art. 17.',
+          },
+          {
+            titolo: '3. Libro Verbali CD',
+            dettaglio: 'Stampa il verbale completo in A4 con tutte le delibere della seduta. Tutti gli atti CD confluiscono in Albo & Protocollo.',
+          },
+        ]}
+        avvisoNormativo="Art. 15 D.Lgs. 117/2017: il Libro Verbali dell'Organo di Amministrazione è obbligatorio e va firmato da Presidente e Segretario (autografo su carta o FEQ esterna in digitale)."
+      />
+
       {/* BARRA SUPERIORE */}
-      <div className="bg-white p-4 rounded-xl border border-slate-200 flex flex-wrap items-center justify-between gap-3">
+      <div className="bg-white p-4 rounded-xl border border-slate-200">
+      <HeaderCardInfo
+        infoTitolo="Convocazioni e Verbali Consiglio"
+        infoTesto="Usa i selettori per passare dalle convocazioni ai verbali con relative delibere. Ogni nuovo atto riceve automaticamente il progressivo di protocollo CD."
+      >
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-2">
           <button
             type="button"
@@ -610,6 +637,8 @@ export default function ModuloConsiglioDirettivo({
             <FileText className="w-4 h-4" /> Nuovo Verbale
           </button>
         </div>
+      </div>
+      </HeaderCardInfo>
       </div>
 
       {/* BARRA RICERCA E FILTRO PROTOCOLLO CONSIGLIO */}

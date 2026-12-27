@@ -30,6 +30,7 @@ import {
   PALETTE_RIPOSANTE,
 } from './components/ui/GraficiAssociativi';
 import { GuidaModulo } from './components/ui/GuidaModulo';
+import { HeaderCardInfo } from './components/ui/CardComprimibileInfo';
 import {
   type Socio,
   type MovimentoPrimaNota,
@@ -50,6 +51,8 @@ import {
   type VoceRegistroGdpr,
   type PreventivoRunts,
   type AnagraficaEnte,
+  type ErogazioneNatura,
+  type RicevutaFiscale,
   type Tirocinio,
 } from './types';
 import ModuloSoci from './components/ModuloSoci';
@@ -153,6 +156,8 @@ export default function App() {
   const [preventiviRunts, setPreventiviRunts] = useState<PreventivoRunts[]>([]);
   const [anagraficaEnte, setAnagraficaEnte] = useState<AnagraficaEnte | null>(null);
   const [tirocini, setTirocini] = useState<Tirocinio[]>([]);
+  const [ricevuteFiscali, setRicevuteFiscali] = useState<RicevutaFiscale[]>([]);
+  const [erogazioniNatura, setErogazioniNatura] = useState<ErogazioneNatura[]>([]);
   const [snapshotErrori, setSnapshotErrori] = useState<Record<string, string>>({});
   const [modaleAnagraficaAperto, setModaleAnagraficaAperto] = useState(false);
   const [modaleRipristinaAperto, setModaleRipristinaAperto] = useState(false);
@@ -214,10 +219,21 @@ export default function App() {
       setPreventiviRunts([]);
       setAnagraficaEnte(null);
       setTirocini([]);
+      setRicevuteFiscali([]);
+      setErogazioniNatura([]);
       setAnagraficaEnteStampa(null);
       setSnapshotErrori({});
       return;
     }
+
+    const clearSnapErr = (nomeCollezione: string) => {
+      setSnapshotErrori((prev) => {
+        if (!(nomeCollezione in prev)) return prev;
+        const next = { ...prev };
+        delete next[nomeCollezione];
+        return next;
+      });
+    };
 
     const onSnapErr = (nomeCollezione: string) => (err: Error) => {
       setSnapshotErrori((prev) => ({
@@ -229,109 +245,160 @@ export default function App() {
     const unsubs = [
       onSnapshot(
         collection(db, 'soci'),
-        (snap) => setSoci(snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<Socio, 'id'>) }))),
+        (snap) => {
+          clearSnapErr('soci');
+          setSoci(snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<Socio, 'id'>) })));
+        },
         onSnapErr('soci')
       ),
       onSnapshot(
         collection(db, 'primanota'),
-        (snap) => setMovimenti(snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<MovimentoPrimaNota, 'id'>) }))),
+        (snap) => {
+          clearSnapErr('primanota');
+          setMovimenti(snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<MovimentoPrimaNota, 'id'>) })));
+        },
         onSnapErr('primanota')
       ),
       onSnapshot(
         collection(db, 'accantonamenti_riserve'),
-        (snap) => setAccantonamenti(snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<RiservaAccantonamento, 'id'>) }))),
+        (snap) => {
+          clearSnapErr('accantonamenti_riserve');
+          setAccantonamenti(snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<RiservaAccantonamento, 'id'>) })));
+        },
         onSnapErr('accantonamenti_riserve')
       ),
       onSnapshot(
         collection(db, 'rimborsi_spese'),
-        (snap) => setRimborsi(snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<RichiestaRimborsoSpese, 'id'>) }))),
+        (snap) => {
+          clearSnapErr('rimborsi_spese');
+          setRimborsi(snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<RichiestaRimborsoSpese, 'id'>) })));
+        },
         onSnapErr('rimborsi_spese')
       ),
       onSnapshot(
         collection(db, 'eventi'),
-        (snap) => setEventi(snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<EventoAssocia, 'id'>) }))),
+        (snap) => {
+          clearSnapErr('eventi');
+          setEventi(snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<EventoAssocia, 'id'>) })));
+        },
         onSnapErr('eventi')
       ),
       onSnapshot(
         collection(db, 'turni'),
-        (snap) => setTurni(snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<TurnoEvento, 'id'>) }))),
+        (snap) => {
+          clearSnapErr('turni');
+          setTurni(snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<TurnoEvento, 'id'>) })));
+        },
         onSnapErr('turni')
       ),
       onSnapshot(
         collection(db, 'cariche'),
-        (snap) => setCariche(snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<CaricaAssociativa, 'id'>) }))),
+        (snap) => {
+          clearSnapErr('cariche');
+          setCariche(snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<CaricaAssociativa, 'id'>) })));
+        },
         onSnapErr('cariche')
       ),
       onSnapshot(
         collection(db, 'conv_assemblee'),
-        (snap) => setConvAssemblee(snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<ConvocazioneAssemblea, 'id'>) }))),
+        (snap) => {
+          clearSnapErr('conv_assemblee');
+          setConvAssemblee(snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<ConvocazioneAssemblea, 'id'>) })));
+        },
         onSnapErr('conv_assemblee')
       ),
       onSnapshot(
         collection(db, 'verb_assemblee'),
-        (snap) => setVerbAssemblee(snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<VerbaleAssemblea, 'id'>) }))),
+        (snap) => {
+          clearSnapErr('verb_assemblee');
+          setVerbAssemblee(snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<VerbaleAssemblea, 'id'>) })));
+        },
         onSnapErr('verb_assemblee')
       ),
       onSnapshot(
         collection(db, 'conv_consigli'),
-        (snap) => setConvConsigli(snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<ConvocazioneConsiglio, 'id'>) }))),
+        (snap) => {
+          clearSnapErr('conv_consigli');
+          setConvConsigli(snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<ConvocazioneConsiglio, 'id'>) })));
+        },
         onSnapErr('conv_consigli')
       ),
       onSnapshot(
         collection(db, 'verb_consigli'),
-        (snap) => setVerbConsigli(snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<VerbaleConsiglio, 'id'>) }))),
+        (snap) => {
+          clearSnapErr('verb_consigli');
+          setVerbConsigli(snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<VerbaleConsiglio, 'id'>) })));
+        },
         onSnapErr('verb_consigli')
       ),
       onSnapshot(
         collection(db, 'atti_presidente'),
-        (snap) => setAttiPresidente(snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<AttoPresidente, 'id'>) }))),
+        (snap) => {
+          clearSnapErr('atti_presidente');
+          setAttiPresidente(snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<AttoPresidente, 'id'>) })));
+        },
         onSnapErr('atti_presidente')
       ),
       onSnapshot(
         collection(db, 'fatture'),
-        (snap) => setFatture(snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<FatturaTesoriere, 'id'>) }))),
+        (snap) => {
+          clearSnapErr('fatture');
+          setFatture(snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<FatturaTesoriere, 'id'>) })));
+        },
         onSnapErr('fatture')
       ),
       onSnapshot(
         collection(db, 'albo_protocollo'),
-        (snap) => setAlboAutonomo(snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<VoceAlboAutonoma, 'id'>) }))),
+        (snap) => {
+          clearSnapErr('albo_protocollo');
+          setAlboAutonomo(snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<VoceAlboAutonoma, 'id'>) })));
+        },
         onSnapErr('albo_protocollo')
       ),
       onSnapshot(
         collection(db, 'documenti_statutari'),
-        (snap) =>
+        (snap) => {
+          clearSnapErr('documenti_statutari');
           setDocumentiStatutari(
             snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<DocumentoStatutario, 'id'>) }))
-          ),
+          );
+        },
         onSnapErr('documenti_statutari')
       ),
       onSnapshot(
         collection(db, 'rapporti_istituzionali'),
-        (snap) =>
+        (snap) => {
+          clearSnapErr('rapporti_istituzionali');
           setRapporti(
             snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<RapportoIstituzionale, 'id'>) }))
-          ),
+          );
+        },
         onSnapErr('rapporti_istituzionali')
       ),
       onSnapshot(
         collection(db, 'gdpr_registri'),
-        (snap) =>
+        (snap) => {
+          clearSnapErr('gdpr_registri');
           setGdprRegistri(
             snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<VoceRegistroGdpr, 'id'>) }))
-          ),
+          );
+        },
         onSnapErr('gdpr_registri')
       ),
       onSnapshot(
         collection(db, 'preventivi_runts'),
-        (snap) =>
+        (snap) => {
+          clearSnapErr('preventivi_runts');
           setPreventiviRunts(
             snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<PreventivoRunts, 'id'>) }))
-          ),
+          );
+        },
         onSnapErr('preventivi_runts')
       ),
       onSnapshot(
         doc(db, 'anagrafica_ente', ANAGRAFICA_ENTE_DOC_ID),
         (snap) => {
+          clearSnapErr('anagrafica_ente');
           const data = snap.exists()
             ? ({ id: snap.id, ...(snap.data() as Omit<AnagraficaEnte, 'id'>) } as AnagraficaEnte)
             : null;
@@ -342,8 +409,31 @@ export default function App() {
       ),
       onSnapshot(
         collection(db, 'tirocini'),
-        (snap) => setTirocini(snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<Tirocinio, 'id'>) }))),
+        (snap) => {
+          clearSnapErr('tirocini');
+          setTirocini(snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<Tirocinio, 'id'>) })));
+        },
         onSnapErr('tirocini')
+      ),
+      onSnapshot(
+        collection(db, 'ricevute_fiscali'),
+        (snap) => {
+          clearSnapErr('ricevute_fiscali');
+          setRicevuteFiscali(
+            snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<RicevutaFiscale, 'id'>) }))
+          );
+        },
+        onSnapErr('ricevute_fiscali')
+      ),
+      onSnapshot(
+        collection(db, 'erogazioni_natura'),
+        (snap) => {
+          clearSnapErr('erogazioni_natura');
+          setErogazioniNatura(
+            snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<ErogazioneNatura, 'id'>) }))
+          );
+        },
+        onSnapErr('erogazioni_natura')
       ),
     ];
 
@@ -439,6 +529,8 @@ export default function App() {
       gdprRegistri.length +
       preventiviRunts.length +
       tirocini.length +
+      ricevuteFiscali.length +
+      erogazioniNatura.length +
       (anagraficaEnte ? 1 : 0);
     return { totaleRecord, allegatiAttesiCount };
   }, [
@@ -461,6 +553,8 @@ export default function App() {
     gdprRegistri.length,
     preventiviRunts.length,
     tirocini.length,
+    ricevuteFiscali.length,
+    erogazioniNatura.length,
     anagraficaEnte,
   ]);
 
@@ -506,6 +600,8 @@ export default function App() {
         preventiviRunts,
         anagraficaEnte: anagraficaEnte ? [anagraficaEnte] : [],
         tirocini,
+        ricevuteFiscali,
+        erogazioniNatura,
         allegatiDocumenti: allegati,
         allegatiNonTrovati: idMancanti,
       });
@@ -527,8 +623,8 @@ export default function App() {
         nomeFile,
         testo:
           idMancanti.length > 0
-            ? `Backup v2.9 pronto con ${riepilogoBackupLive.totaleRecord} record e ${allegati.length} file allegati (${idMancanti.length} offline non raggiungibili).`
-            : `Backup integrale v2.9 pronto (${riepilogoBackupLive.totaleRecord} record · ${allegati.length} file allegati inclusi).`,
+            ? `Backup v2.10 pronto con ${riepilogoBackupLive.totaleRecord} record e ${allegati.length} file allegati (${idMancanti.length} offline non raggiungibili).`
+            : `Backup integrale v2.10 pronto (${riepilogoBackupLive.totaleRecord} record · ${allegati.length} file allegati inclusi).`,
       });
     } catch (err: any) {
       setEsitoBackup({
@@ -882,12 +978,24 @@ export default function App() {
           {modulo === 'dashboard' && (
             <>
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-                <button
-                  type="button"
+                <div
+                  role="button"
+                  tabIndex={0}
                   onClick={() => setModulo('soci')}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      setModulo('soci');
+                    }
+                  }}
                   className="bg-white p-4 sm:p-5 rounded-xl border border-[#DDE3ED] hover:border-[#1E3A6D]/40 text-left transition cursor-pointer"
                 >
-                  <div className="text-xs font-semibold text-[#526075]">Soci a Libro</div>
+                  <HeaderCardInfo
+                    infoTitolo="Soci a Libro"
+                    infoTesto="Totale soci registrati nel Libro Soci e numero di volontari attivi coperti o da verificare per la polizza Art. 18 CTS. Clicca la card per aprire il Libro Soci."
+                  >
+                    <div className="text-xs font-semibold text-[#526075]">Soci a Libro</div>
+                  </HeaderCardInfo>
                   <div className="text-2xl sm:text-3xl font-bold font-mono tabular-nums text-slate-900 mt-1">
                     {soci.length}
                   </div>
@@ -895,14 +1003,26 @@ export default function App() {
                     <span>Volontari attivi: {dashboardAnalytics.volontariCount}</span>
                     <span className="font-semibold text-[#1E3A6D]">Apri →</span>
                   </div>
-                </button>
+                </div>
 
-                <button
-                  type="button"
+                <div
+                  role="button"
+                  tabIndex={0}
                   onClick={() => setModulo('primanota')}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      setModulo('primanota');
+                    }
+                  }}
                   className="bg-white p-4 sm:p-5 rounded-xl border border-[#DDE3ED] hover:border-[#1E3A6D]/40 text-left transition cursor-pointer"
                 >
-                  <div className="text-xs font-semibold text-[#526075]">Saldo Cassa + Banca</div>
+                  <HeaderCardInfo
+                    infoTitolo="Saldo Cassa + Banca"
+                    infoTesto="Liquidità reale calcolata dai movimenti di Prima Nota (cassa contanti + conto corrente). Se presenti accantonamenti attivi, separa disponibilità libera e fondi vincolati."
+                  >
+                    <div className="text-xs font-semibold text-[#526075]">Saldo Cassa + Banca</div>
+                  </HeaderCardInfo>
                   <div className="text-2xl sm:text-3xl font-bold font-mono tabular-nums text-[#1B7A54] mt-1">
                     {formatEuro(saldoTotale)}
                   </div>
@@ -916,14 +1036,26 @@ export default function App() {
                     )}
                     <span className="font-semibold text-[#1E3A6D] shrink-0">Apri →</span>
                   </div>
-                </button>
+                </div>
 
-                <button
-                  type="button"
+                <div
+                  role="button"
+                  tabIndex={0}
                   onClick={() => setModulo('rimborsi')}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      setModulo('rimborsi');
+                    }
+                  }}
                   className="bg-white p-4 sm:p-5 rounded-xl border border-[#DDE3ED] hover:border-[#1E3A6D]/40 text-left transition cursor-pointer"
                 >
-                  <div className="text-xs font-semibold text-[#526075]">Rimborsi &amp; Fatture Aperte</div>
+                  <HeaderCardInfo
+                    infoTitolo="Rimborsi & Fatture Aperte"
+                    infoTesto="Conteggio e importo totale delle richieste di rimborso spese presentate o approvate ma non ancora liquidate in Prima Nota."
+                  >
+                    <div className="text-xs font-semibold text-[#526075]">Rimborsi &amp; Fatture Aperte</div>
+                  </HeaderCardInfo>
                   <div className="text-2xl sm:text-3xl font-bold font-mono tabular-nums text-slate-900 mt-1">
                     {dashboardAnalytics.rimborsiInAttesaCount}
                     <span className="text-sm font-normal text-[#526075] ml-1.5">
@@ -936,14 +1068,26 @@ export default function App() {
                     </span>
                     <span className="font-semibold text-[#1E3A6D]">Apri →</span>
                   </div>
-                </button>
+                </div>
 
-                <button
-                  type="button"
+                <div
+                  role="button"
+                  tabIndex={0}
                   onClick={() => setModulo('albo')}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      setModulo('albo');
+                    }
+                  }}
                   className="bg-white p-4 sm:p-5 rounded-xl border border-[#DDE3ED] hover:border-[#1E3A6D]/40 text-left transition cursor-pointer"
                 >
-                  <div className="text-xs font-semibold text-[#526075]">Albo &amp; Contratti Attivi</div>
+                  <HeaderCardInfo
+                    infoTitolo="Albo & Contratti Attivi"
+                    infoTesto="Numero totale di atti protocollati nell'Albo unificato e contratti/rapporti istituzionali attualmente aperti con relativi avvisi di scadenza."
+                  >
+                    <div className="text-xs font-semibold text-[#526075]">Albo &amp; Contratti Attivi</div>
+                  </HeaderCardInfo>
                   <div className="text-2xl sm:text-3xl font-bold font-mono tabular-nums text-[#1E3A6D] mt-1">
                     {vociAlbo.length}
                   </div>
@@ -956,7 +1100,7 @@ export default function App() {
                     </span>
                     <span className="font-semibold text-[#1E3A6D]">Apri →</span>
                   </div>
-                </button>
+                </div>
               </div>
 
               {(dashboardAnalytics.fattureScadute > 0 ||
@@ -1260,7 +1404,11 @@ export default function App() {
               />
 
               <div className="bg-white p-5 rounded-xl border border-[#DDE3ED] flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
-                <div className="min-w-0 space-y-1">
+                <div className="min-w-0 flex-1 space-y-1">
+                  <HeaderCardInfo
+                    infoTitolo="Anagrafica Associativa & Dati Sociali"
+                    infoTesto="Centralizza denominazione ETS/RUNTS, C.F., P.IVA, sede legale, firma grafica interna del Legale Rappresentante, esercizi chiusi e regime fiscale XML: modifica una sola volta e si aggiornano automaticamente tutti gli output PDF e FatturaPA."
+                  >
                   <div className="flex flex-wrap items-center gap-2">
                     <h3 className="font-bold text-sm text-slate-900 flex items-center gap-2">
                       <Building2 className="w-4 h-4 text-[#1E3A6D] shrink-0" />
@@ -1278,6 +1426,7 @@ export default function App() {
                         : 'Da completare'}
                     </span>
                   </div>
+                  </HeaderCardInfo>
                   <div className="text-xs text-[#526075] space-y-0.5">
                     <div className="font-bold text-[#012169]">
                       {formatDenominazioneEnte(anagraficaEnte)}
@@ -1333,15 +1482,20 @@ export default function App() {
               </div>
 
               <div className="bg-white p-5 rounded-xl border border-[#DDE3ED] flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
-                <div>
+                <div className="min-w-0 flex-1">
+                  <HeaderCardInfo
+                    infoTitolo="Sicurezza e Portabilità Dati"
+                    infoTesto="Esporta l'intero archivio Firestore (23 collezioni, allegati Base64 e metadati) in JSON v2.10 per backup locale o disaster recovery. Il ripristino supporta sia Unisci (non distruttivo) sia Sovrascrivi (con doppia conferma) preservando i backup precedenti v2.6–v2.9."
+                  >
                   <div className="flex flex-wrap items-center gap-2">
                     <h3 className="font-bold text-sm text-slate-900">Sicurezza e Portabilità Dati</h3>
                     <span className="text-[11px] font-mono tabular-nums font-semibold text-[#1E3A6D] bg-[#EAF0F8] px-2 py-0.5 rounded-md">
-                      21 collezioni · {riepilogoBackupLive.totaleRecord} record · {riepilogoBackupLive.allegatiAttesiCount} allegati
+                      23 collezioni · {riepilogoBackupLive.totaleRecord} record · {riepilogoBackupLive.allegatiAttesiCount} allegati
                     </span>
                   </div>
+                  </HeaderCardInfo>
                   <p className="text-xs text-[#526075] mt-0.5">
-                    Scarica o ripristina copia integrale JSON v2.9 (compatibile con v2.6/v2.7/v2.8). Include tutte le sezioni associative, Tirocini &amp; Convenzioni, Anagrafica Ente, GDPR, Preventivi RUNTS e file allegati Base64 / metadati Storage.
+                    Scarica o ripristina copia integrale JSON v2.10 (compatibile con v2.6–v2.9). Include tutte le sezioni associative, Registro Ricevute Fiscali, Erogazioni in Natura, Tirocini &amp; Convenzioni, Anagrafica Ente, GDPR, Preventivi RUNTS e file allegati Base64 / metadati Storage.
                   </p>
                   {esitoBackup && (
                     <div
@@ -1396,6 +1550,7 @@ export default function App() {
               turni={turni}
               verbAssemblee={verbAssemblee}
               verbConsigli={verbConsigli}
+              tirocini={tirocini}
             />
           )}
           {modulo === 'primanota' && (
@@ -1405,6 +1560,8 @@ export default function App() {
               rapporti={rapporti}
               tirocini={tirocini}
               eventi={eventi}
+              ricevuteFiscali={ricevuteFiscali}
+              rimborsi={rimborsi}
               soci={soci}
               protocolliEsistenti={protocolliEsistenti}
               anagraficaEnte={anagraficaEnte}
@@ -1440,7 +1597,15 @@ export default function App() {
               onApriTirocini={() => setModulo('tirocini')}
             />
           )}
-          {modulo === 'eventi' && <ModuloEventiTurni eventi={eventi} turni={turni} soci={soci} />}
+          {modulo === 'eventi' && (
+            <ModuloEventiTurni
+              eventi={eventi}
+              turni={turni}
+              soci={soci}
+              movimenti={movimenti}
+              rimborsi={rimborsi}
+            />
+          )}
           {modulo === 'costituzione' && (
             <ModuloCostituzioneStatuto
               documenti={documentiStatutari}
@@ -1514,6 +1679,8 @@ export default function App() {
               fatture={fatture}
               rapporti={rapporti}
               preventivi={preventiviRunts}
+              ricevuteFiscali={ricevuteFiscali}
+              erogazioniNatura={erogazioniNatura}
               soci={soci}
               anagraficaEnte={anagraficaEnte}
             />
@@ -1551,6 +1718,8 @@ export default function App() {
           preventiviRunts: preventiviRunts.length,
           anagraficaEnte: anagraficaEnte ? 1 : 0,
           tirocini: tirocini.length,
+          ricevuteFiscali: ricevuteFiscali.length,
+          erogazioniNatura: erogazioniNatura.length,
           allegatiDocumenti: riepilogoBackupLive.allegatiAttesiCount,
         }}
         onCompletato={(messaggio) =>

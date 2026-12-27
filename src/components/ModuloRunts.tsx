@@ -3,10 +3,12 @@ import { doc, setDoc } from 'firebase/firestore';
 import { db } from '../firebase';
 import {
   type AnagraficaEnte,
+  type ErogazioneNatura,
   type FatturaTesoriere,
   type MovimentoPrimaNota,
   type PreventivoRunts,
   type RapportoIstituzionale,
+  type RicevutaFiscale,
   type RiservaAccantonamento,
   type Socio,
   VOCI_RUNTS_ENTRATE,
@@ -26,17 +28,14 @@ import {
 import { annoLocale, formatEuro } from '../utils/date';
 import { SOGLIA_TRASPARENZA_L124, calcolaTrasparenzaLegge124 } from '../utils/rapporti';
 import {
-  escapeHtml,
   formatDenominazioneEnte,
   formatIndirizzoSedeLegale,
-  stampaDocumentoHtml,
   stampaPaginaCorrente,
 } from '../utils/stampa';
 import { scaricaPdfModelloD } from '../utils/pdfModelloD';
 import {
   Printer,
   FileCheck2,
-  Receipt,
   ArrowLeftRight,
   Vault,
   CalendarClock,
@@ -53,7 +52,42 @@ import {
 } from 'lucide-react';
 import { BarraDistribuzione, PALETTE_RIPOSANTE } from './ui/GraficiAssociativi';
 import { GuidaModulo } from './ui/GuidaModulo';
+import { CardComprimibileInfo } from './ui/CardComprimibileInfo';
 import { useDialog } from './DialogProvider';
+import SezioneRicevuteRunts from './SezioneRicevuteRunts';
+
+const CARD_RUNTS_KEYS = [
+  'modelloD',
+  'riconciliazione',
+  'riserve',
+  'creditiDebiti',
+  'ibanL124',
+  'art6',
+  'riforma2026',
+  'legge104',
+  'checklist',
+  'cinquePerMille',
+  'progetti',
+  'preventivo',
+  'ricevute',
+] as const;
+type CardRuntsKey = (typeof CARD_RUNTS_KEYS)[number];
+
+const STATO_INIZIALE_CARD_CHIUSE: Record<CardRuntsKey, boolean> = {
+  modelloD: false,
+  riconciliazione: false,
+  riserve: false,
+  creditiDebiti: false,
+  ibanL124: false,
+  art6: false,
+  riforma2026: false,
+  legge104: false,
+  checklist: false,
+  cinquePerMille: false,
+  progetti: false,
+  preventivo: false,
+  ricevute: false,
+};
 
 interface Props {
   movimenti: MovimentoPrimaNota[];
@@ -61,6 +95,8 @@ interface Props {
   fatture?: FatturaTesoriere[];
   rapporti?: RapportoIstituzionale[];
   preventivi?: PreventivoRunts[];
+  ricevuteFiscali?: RicevutaFiscale[];
+  erogazioniNatura?: ErogazioneNatura[];
   soci: Socio[];
   anagraficaEnte?: AnagraficaEnte | null;
 }
@@ -71,6 +107,8 @@ export default function ModuloRunts({
   fatture = [],
   rapporti = [],
   preventivi = [],
+  ricevuteFiscali = [],
+  erogazioniNatura = [],
   soci,
   anagraficaEnte = null,
 }: Props) {
@@ -109,8 +147,15 @@ export default function ModuloRunts({
     for (const f of fatture) {
       if (f.dataEmissione && f.dataEmissione.length >= 4) s.add(f.dataEmissione.slice(0, 4));
     }
+    for (const r of ricevuteFiscali) {
+      if (r.anno) s.add(String(r.anno));
+      else if (r.dataOperazione && r.dataOperazione.length >= 4) s.add(r.dataOperazione.slice(0, 4));
+    }
+    for (const e of erogazioniNatura) {
+      if (e.data && e.data.length >= 4) s.add(e.data.slice(0, 4));
+    }
     return Array.from(s).sort((a, b) => b.localeCompare(a));
-  }, [movimenti, accantonamenti, fatture, annoCorrente]);
+  }, [movimenti, accantonamenti, fatture, ricevuteFiscali, erogazioniNatura, annoCorrente]);
 
   // Aggregazione deterministica Modello D RUNTS (esclude giroconti interni e non altera totali con accantonamenti)
   const bilancioRunts = useMemo(
@@ -134,8 +179,22 @@ export default function ModuloRunts({
     [rapporti, movimenti, annoBilancio]
   );
 
-  const [mostraChecklistPdfA, setMostraChecklistPdfA] = useState(false);
-  const [mostraPreventivo, setMostraPreventivo] = useState(false);
+  const [cardAperte, setCardAperte] = useState<Record<CardRuntsKey, boolean>>(
+    STATO_INIZIALE_CARD_CHIUSE
+  );
+  const toggleCard = (k: CardRuntsKey) =>
+    setCardAperte((prev) => ({ ...prev, [k]: !prev[k] }));
+  const impostaTutteCard = (val: boolean) => {
+    const next = {} as Record<CardRuntsKey, boolean>;
+    for (const k of CARD_RUNTS_KEYS) next[k] = val;
+    setCardAperte(next);
+  };
+  const tutteAperte = CARD_RUNTS_KEYS.every((k) => cardAperte[k]);
+  const controlloCard = (k: CardRuntsKey) => ({
+    aperto: cardAperte[k],
+    onToggle: () => toggleCard(k),
+  });
+  const mostraPreventivo = cardAperte.preventivo;
   const [budgetEntrate, setBudgetEntrate] = useState<Record<string, string>>({});
   const [budgetUscite, setBudgetUscite] = useState<Record<string, string>>({});
   const [salvaBudgetInCorso, setSalvaBudgetInCorso] = useState(false);
@@ -229,73 +288,6 @@ export default function ModuloRunts({
         return acc + (Number.isFinite(n) ? n : 0);
       }, 0),
     [budgetUscite]
-  );
-
-  // Stampa ricevuta fiscale singola tramite iframe sicuro (evita popup blocker)
-  const stampaRicevuta = (m: MovimentoPrimaNota) => {
-    const socio = soci.find((s) => s.id === m.socioId);
-    const isErogazione = m.categoriaRunts === 'A.4';
-    const isTracciabile = m.canale === 'banca';
-    const isErogazioneDetraibile = isErogazione && isTracciabile;
-
-    if (isErogazione && !isTracciabile) {
-      notifica(
-        'Attenzione: erogazione liberale incassata in contanti. Non detraibile/deducibile ai sensi Art. 83 CTS; emessa ricevuta ordinaria non fiscale.',
-        'info'
-      );
-    }
-
-    const titoloDoc = isErogazioneDetraibile
-      ? 'RICEVUTA DI EROGAZIONE LIBERALE IN DENARO (Art. 83 D.Lgs. 117/2017)'
-      : isErogazione
-      ? 'RICEVUTA SEMPLICE DI CONTRIBUTO IN CONTANTI (Non valida Art. 83 CTS)'
-      : m.tipo === 'uscita'
-      ? 'DISTINTA DI RIMBORSO SPESE DOCUMENTATE (Art. 17 D.Lgs. 117/2017)'
-      : 'RICEVUTA DI INCASSO QUOTA / CONTRIBUTO ASSOCIATIVO';
-
-    const notaRegimeFiscale = anagraficaEnte?.iscrittaRunts
-      ? 'Operazione non rilevante ai fini IVA fino al 31/12/2035 (art. 4 D.P.R. 633/72) e disciplinata ai fini IRES dal Codice del Terzo Settore (artt. 79 e 85 D.Lgs. 117/2017, in vigore dal 01/01/2026).'
-      : 'Operazione fuori campo IVA ai sensi art. 4 D.P.R. 633/72 (proroga 31/12/2035); verificare inquadramento IRES (ETS RUNTS art. 79/85 CTS o regime ordinario).';
-
-    const bodyHtml = `
-      <div class="doc-box">
-        <p><strong>Documento N.:</strong> ${escapeHtml(m.protocollo || m.numeroRicevuta || m.id.slice(0, 6).toUpperCase())} &nbsp;|&nbsp; <strong>Data:</strong> ${escapeHtml(m.data)}</p>
-        <p><strong>Soggetto:</strong> ${socio ? `${escapeHtml(socio.cognome)} ${escapeHtml(socio.nome)} (C.F. ${escapeHtml(socio.codiceFiscale || 'non indicato')})` : 'Vedi causale'}</p>
-        <p><strong>Causale:</strong> ${escapeHtml(m.descrizione)}</p>
-        <p><strong>Modalità pagamento:</strong> ${isTracciabile ? 'Mezzo tracciabile (Banca/Bonifico/POS)' : 'Contanti (non tracciabile)'}</p>
-        <div class="doc-amount">Importo: ${escapeHtml(formatEuro(m.importo))}</div>
-        ${
-          isErogazioneDetraibile
-            ? `<div class="doc-note">Ai fini della detrazione/deduzione fiscale prevista dall'art. 83 del D.Lgs. 117/2017 (Codice del Terzo Settore), si attesta che l'erogazione liberale è stata effettuata esclusivamente tramite sistema di pagamento tracciabile.</div>`
-            : isErogazione
-            ? `<div class="doc-note"><strong>Avviso fiscale (Art. 83 c. 5 D.Lgs. 117/2017):</strong> l'erogazione liberale in contanti <strong>non consente</strong> detrazione o deduzione fiscale. Per i benefici fiscali è obbligatorio il versamento tracciabile (banca, bonifico, carta, assegno).</div>`
-            : `<div class="doc-note">${notaRegimeFiscale}</div>`
-        }
-        <div class="doc-sign-row">
-          <div class="doc-sign-col"></div>
-          <div class="doc-sign-col" style="text-align:right;">Il Presidente / Legale Rappresentante<br/><br/>___________________________</div>
-        </div>
-      </div>
-    `;
-    stampaDocumentoHtml(titoloDoc, bodyHtml, {
-      orientamento: 'portrait',
-      mostraIntestazioneStandard: true,
-      nomeEntePersonalizzato: nomeAssociazione,
-      cfEntePersonalizzato: cfAssociazione,
-      sottotitolo: `Documento N.: <strong>${escapeHtml(m.protocollo || m.numeroRicevuta || m.id.slice(0, 6).toUpperCase())}</strong> · Data: <strong>${escapeHtml(m.data)}</strong>`,
-      notaFeq: isErogazioneDetraibile
-        ? 'Attestazione fiscale erogazione liberale (Art. 83 CTS): per trasmissione formale/archiviazione digitale esterna apporre Firma Elettronica Qualificata (FEQ PAdES/CAdES); la firma grafica ha valore per copia interna.'
-        : 'Per invio digitale formale o conservazione sostitutiva è raccomandata Firma Elettronica Qualificata (FEQ PAdES/CAdES).',
-    });
-  };
-
-  const movimentiRicevute = useMemo(
-    () =>
-      movimenti
-        .filter((m) => m.data.startsWith(annoBilancio) && m.tipo !== 'giroconto')
-        .sort((a, b) => b.data.localeCompare(a.data))
-        .slice(0, 10),
-    [movimenti, annoBilancio]
   );
 
   const saldiFine = bilancioRunts.saldiFineEsercizio;
@@ -420,10 +412,54 @@ export default function ModuloRunts({
             },
           ]}
         />
+
+        <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+          <span className="text-xs text-[#526075]">
+            Tutte le card sotto sono comprimibili (clicca il titolo o la freccetta; icona <strong>i</strong> per spiegazione rapida).
+          </span>
+          <div className="flex items-center gap-1.5 text-xs">
+            <button
+              type="button"
+              onClick={() => impostaTutteCard(!tutteAperte)}
+              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-[#C8D6EA] bg-white hover:bg-[#EAF0F8] text-[#1E3A6D] font-semibold cursor-pointer"
+            >
+              {tutteAperte ? (
+                <>
+                  <ChevronUp className="w-3.5 h-3.5" /> Comprimi tutto
+                </>
+              ) : (
+                <>
+                  <ChevronDown className="w-3.5 h-3.5" /> Espandi tutto
+                </>
+              )}
+            </button>
+          </div>
+        </div>
       </div>
 
       {/* PROSPETTO RENDICONTO PER CASSA MODELLO D RUNTS */}
-      <div className="bg-white rounded-xl border border-slate-200 p-5 shadow-xs space-y-5 print:shadow-none print:border-0 print:p-0">
+      <CardComprimibileInfo
+        titolo={`Rendiconto per Cassa (Modello D — D.M. 05/03/2020) · ${annoBilancio}`}
+        icona={<FileCheck2 className="w-4 h-4 text-[#1E3A6D]" />}
+        badge={
+          <span
+            className={`text-[11px] font-mono font-bold px-2 py-0.5 rounded border ${
+              bilancioRunts.avanzo >= 0
+                ? 'bg-[#EDF7F2] text-[#1B7A54] border-[#C6E5D6]'
+                : 'bg-[#FDF0F2] text-[#A62639] border-[#F2C6CD]'
+            }`}
+          >
+            Avanzo/Disav.: {formatEuro(bilancioRunts.avanzo)}
+          </span>
+        }
+        infoTitolo="Modello D RUNTS (D.M. 05/03/2020)"
+        infoTesto="Riepilogo ufficiale per cassa: considera solo entrate effettivamente incassate e uscite effettivamente pagate nell'esercizio. Giroconti interni, riserve vincolate ed erogazioni in natura restano esclusi dai totali."
+        controlloEsterno={controlloCard('modelloD')}
+        stampaSempreVisibile
+        containerClassName="bg-white rounded-xl border border-slate-200 shadow-xs overflow-hidden"
+        headerClassName="bg-white hover:bg-slate-50"
+        bodyClassName="p-5 border-t border-slate-200 space-y-5 print:border-0 print:p-0"
+      >
         {/* TESTATA ISTITUZIONALE A 3 COLONNE DEDICATA ALLA STAMPA PDF */}
         <div className="hidden print:grid grid-cols-[minmax(0,1.2fr)_minmax(0,1.15fr)_auto] items-center gap-3 border-b-2 border-[#012169] pb-2.5 mb-3 print-avoid-break">
           <div className="flex items-start gap-2.5 min-w-0">
@@ -554,16 +590,22 @@ export default function ModuloRunts({
         </div>
 
         {/* RICONCILIAZIONE CASSA / BANCA & GIROCONTI INTERNI (CALCE MODELLO D) */}
-        <div className="border border-slate-200 rounded-xl p-4 bg-slate-50/70 space-y-3 print-avoid-break">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-            <h4 className="text-xs font-bold uppercase text-slate-800 flex items-center gap-1.5">
-              <ArrowLeftRight className="w-4 h-4 text-indigo-700" />
-              Cassa, Banca &amp; Giroconti Interni al 31/12/{annoBilancio} (Fuori totali Entrate/Uscite)
-            </h4>
-            <span className="text-[11px] font-medium text-indigo-900 bg-indigo-50 border border-indigo-200 px-2.5 py-0.5 rounded">
-              Giroconti nell&apos;anno: {bilancioRunts.girocontiAnnoNumero} ({formatEuro(bilancioRunts.girocontiAnnoVolume)}) · Esclusi dal Modello D
+        <CardComprimibileInfo
+          titolo={`Cassa, Banca & Giroconti Interni al 31/12/${annoBilancio}`}
+          icona={<ArrowLeftRight className="w-4 h-4 text-indigo-700" />}
+          badge={
+            <span className="text-[11px] font-mono font-medium text-indigo-900 bg-indigo-50 border border-indigo-200 px-2 py-0.5 rounded">
+              Tot.: {formatEuro(saldiFine.totale)} · Giroconti: {bilancioRunts.girocontiAnnoNumero}
             </span>
-          </div>
+          }
+          infoTitolo="Riconciliazione Cassa / Banca"
+          infoTesto="Mostra la liquidità reale di chiusura (Cassa + Banca), la quota vincolata da riserve attive e la disponibilità libera. I giroconti interni (es. prelievo da banca a cassa) sono elencati a parte e non gonfiano Entrate/Uscite."
+          controlloEsterno={controlloCard('riconciliazione')}
+          stampaSempreVisibile
+          containerClassName="border border-slate-200 rounded-xl overflow-hidden print-avoid-break"
+          headerClassName="bg-slate-50/80 hover:bg-slate-100/70"
+          bodyClassName="p-4 bg-slate-50/40 border-t border-slate-200 space-y-3"
+        >
 
           <div className="grid grid-cols-2 lg:grid-cols-5 gap-2.5 text-xs">
             <div className="bg-white p-2.5 rounded-lg border border-slate-200">
@@ -589,19 +631,25 @@ export default function ModuloRunts({
               </div>
             </div>
           </div>
-        </div>
+        </CardComprimibileInfo>
 
         {/* PROSPETTO RISERVE DI LIQUIDITÀ & ACCANTONAMENTI VINCOLATI */}
-        <div className="border border-amber-200 rounded-xl overflow-hidden">
-          <div className="px-4 py-2.5 bg-amber-50/80 border-b border-amber-200 flex flex-col sm:flex-row sm:items-center justify-between gap-1">
-            <h4 className="text-xs font-bold uppercase text-amber-950 flex items-center gap-1.5">
-              <Vault className="w-4 h-4 text-amber-700" />
-              Prospetto Riserve di Liquidità &amp; Accantonamenti Vincolati ({annoBilancio})
-            </h4>
-            <span className="text-[11px] text-amber-900">
-              Dettaglio informativo vincoli (5x1000, progetti) — non altera i totali Entrate/Uscite Modello D
+        <CardComprimibileInfo
+          titolo={`Riserve di Liquidità & Accantonamenti Vincolati (${annoBilancio})`}
+          icona={<Vault className="w-4 h-4 text-amber-700" />}
+          badge={
+            <span className="text-[11px] font-mono font-semibold text-amber-900 bg-amber-50 border border-amber-200 px-2 py-0.5 rounded">
+              {saldiFine.dettaglioRiserve.length} voci · Vincolato: {formatEuro(saldiFine.totaleVincolato)}
             </span>
-          </div>
+          }
+          infoTitolo="Riserve & Vincoli"
+          infoTesto="Elenca somme accantonate e vincolate (5x1000, progetti finanziati, riserve statutarie). È un prospetto informativo che riduce la disponibilità libera ma non modifica i totali Entrate/Uscite del Modello D."
+          controlloEsterno={controlloCard('riserve')}
+          stampaSempreVisibile
+          containerClassName="border border-amber-200 rounded-xl overflow-hidden"
+          headerClassName="bg-amber-50/80 hover:bg-amber-100/60"
+          bodyClassName="bg-white border-t border-amber-200"
+        >
 
           {saldiFine.dettaglioRiserve.length === 0 ? (
             <div className="p-4 text-xs text-slate-500 bg-white">
@@ -657,21 +705,25 @@ export default function ModuloRunts({
               </table>
             </div>
           )}
-        </div>
+        </CardComprimibileInfo>
 
         {/* PROSPETTO INFORMATIVO CREDITI & DEBITI APERTI AL 31/12 (RICONCILIAZIONE CASSA/COMPETENZA) */}
-        <div className="border border-blue-200 rounded-xl overflow-hidden">
-          <div className="px-4 py-2.5 bg-blue-50/80 border-b border-blue-200 flex flex-col sm:flex-row sm:items-center justify-between gap-1">
-            <h4 className="text-xs font-bold uppercase text-blue-950 flex items-center gap-1.5">
-              <CalendarClock className="w-4 h-4 text-blue-800" />
-              Prospetto Informativo Crediti &amp; Debiti Aperti al 31/12/{annoBilancio}
-            </h4>
-            <span className="text-[11px] text-blue-900">
-              Riconciliazione a cavallo d&apos;anno (D.M. 05/03/2020) — fuori totali per cassa Modello D
+        <CardComprimibileInfo
+          titolo={`Crediti & Debiti Aperti al 31/12/${annoBilancio}`}
+          icona={<CalendarClock className="w-4 h-4 text-blue-800" />}
+          badge={
+            <span className="text-[11px] font-mono font-semibold text-blue-900 bg-blue-50 border border-blue-200 px-2 py-0.5 rounded">
+              Cred.: {formatEuro(creditiDebiti31Dic.totaleCreditiAperti)} · Deb.: {formatEuro(creditiDebiti31Dic.totaleDebitiAperti)}
             </span>
-          </div>
-
-          <div className="p-4 bg-white space-y-3">
+          }
+          infoTitolo="Riconciliazione a cavallo d'anno"
+          infoTesto="Mostra fatture emesse o ricevute non ancora saldate al 31/12 (le Pro-Forma sono escluse). Serve per conciliare cassa e competenza senza alterare i totali del Modello D."
+          controlloEsterno={controlloCard('creditiDebiti')}
+          stampaSempreVisibile
+          containerClassName="border border-blue-200 rounded-xl overflow-hidden"
+          headerClassName="bg-blue-50/80 hover:bg-blue-100/60"
+          bodyClassName="p-4 bg-white border-t border-blue-200 space-y-3"
+        >
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-xs">
               <div className="p-2.5 rounded-lg border border-emerald-200 bg-emerald-50/40">
                 <div className="text-[11px] text-emerald-900 font-semibold">Crediti vs Terzi al 31/12/{annoBilancio}</div>
@@ -755,23 +807,31 @@ export default function ModuloRunts({
                 </table>
               </div>
             )}
-          </div>
-        </div>
+        </CardComprimibileInfo>
 
         {/* RIEPILOGO CONTI CORRENTI (IBAN) & TRASPARENZA CONTRIBUTI PUBBLICI L. 124/2017 */}
-        {(contiCorrentiAttivi.length > 0 || trasparenzaL124.totaleComplessivoPubblico > 0) && (
-          <div className="border border-indigo-200 rounded-xl overflow-hidden">
-            <div className="px-4 py-2.5 bg-indigo-50/80 border-b border-indigo-200 flex flex-col sm:flex-row sm:items-center justify-between gap-1">
-              <h4 className="text-xs font-bold uppercase text-indigo-950 flex items-center gap-1.5">
-                <Building2 className="w-4 h-4 text-indigo-800" />
-                Conti Correnti (IBAN) &amp; Trasparenza Contributi Pubblici L. 124/2017 ({annoBilancio})
-              </h4>
-              <span className="text-[11px] text-indigo-900">
-                Allegato informativo — fuori totali per cassa Modello D
-              </span>
+        <CardComprimibileInfo
+          titolo={`Conti Correnti (IBAN) & Contributi Pubblici L. 124/2017 (${annoBilancio})`}
+          icona={<Building2 className="w-4 h-4 text-indigo-800" />}
+          badge={
+            <span className="text-[11px] font-mono font-semibold text-indigo-900 bg-indigo-50 border border-indigo-200 px-2 py-0.5 rounded">
+              {contiCorrentiAttivi.length} IBAN · PA: {formatEuro(trasparenzaL124.totaleComplessivoPubblico)}
+            </span>
+          }
+          infoTitolo="IBAN e Legge 124/2017"
+          infoTesto="Riporta i conti bancari attivi da Rapporti & Contratti e somma i contributi ricevuti da Enti Pubblici. Se si raggiunge o supera 10.000 €/anno scatta l'obbligo di pubblicazione online (Art. 1 c. 125 L. 124/2017)."
+          controlloEsterno={controlloCard('ibanL124')}
+          stampaSempreVisibile={contiCorrentiAttivi.length > 0 || trasparenzaL124.totaleComplessivoPubblico > 0}
+          containerClassName="border border-indigo-200 rounded-xl overflow-hidden"
+          headerClassName="bg-indigo-50/80 hover:bg-indigo-100/60"
+          bodyClassName="p-4 bg-white border-t border-indigo-200 space-y-3 text-xs"
+        >
+          {contiCorrentiAttivi.length === 0 && trasparenzaL124.totaleComplessivoPubblico === 0 ? (
+            <div className="text-slate-500">
+              Nessun conto bancario attivo in Rapporti &amp; Contratti e nessun contributo pubblico registrato nel {annoBilancio}.
             </div>
-
-            <div className="p-4 bg-white space-y-3 text-xs">
+          ) : (
+            <>
               {contiCorrentiAttivi.length > 0 && (
                 <div className="space-y-1.5">
                   <div className="text-[11px] font-bold uppercase text-slate-600 flex items-center gap-1.5">
@@ -843,23 +903,15 @@ export default function ModuloRunts({
                   </ul>
                 )}
               </div>
-            </div>
-          </div>
-        )}
+            </>
+          )}
+        </CardComprimibileInfo>
 
         {/* SPRINT 19 — TEST SECONDARIETÀ ATTIVITÀ DIVERSE (ART. 6 CTS / DM 107/2021) */}
-        <div
-          className={`border rounded-xl overflow-hidden ${
-            !testArt6.conforme
-              ? 'border-[#F2C6CD] bg-[#FDF0F2]/50'
-              : 'border-[#C6E5D6] bg-[#EDF7F2]/40'
-          }`}
-        >
-          <div className="px-4 py-2.5 border-b border-black/5 flex flex-wrap items-center justify-between gap-2">
-            <h4 className="text-xs font-bold uppercase text-slate-900 flex items-center gap-1.5">
-              <Scale className="w-4 h-4 text-[#1E3A6D]" />
-              Verifica Secondarietà Attività Diverse — Art. 6 CTS / DM 107/2021 ({annoBilancio})
-            </h4>
+        <CardComprimibileInfo
+          titolo={`Verifica Secondarietà Attività Diverse — Art. 6 CTS (${annoBilancio})`}
+          icona={<Scale className="w-4 h-4 text-[#1E3A6D]" />}
+          badge={
             <span
               className={`inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-bold ${
                 testArt6.conforme
@@ -877,8 +929,19 @@ export default function ModuloRunts({
                 </>
               )}
             </span>
-          </div>
-          <div className="p-4 bg-white grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
+          }
+          infoTitolo="Test Secondarietà (D.M. 107/2021)"
+          infoTesto="Le attività diverse (sezione B del Modello D) sono consentite solo se i ricavi non superano il 30% delle entrate complessive oppure il 66% dei costi complessivi dell'ente. Basta rispettare almeno uno dei due criteri."
+          controlloEsterno={controlloCard('art6')}
+          stampaSempreVisibile
+          containerClassName={`border rounded-xl overflow-hidden ${
+            !testArt6.conforme
+              ? 'border-[#F2C6CD] bg-[#FDF0F2]/50'
+              : 'border-[#C6E5D6] bg-[#EDF7F2]/40'
+          }`}
+          headerClassName={!testArt6.conforme ? 'bg-[#FDF0F2]/70 hover:bg-[#FDF0F2]' : 'bg-[#EDF7F2]/60 hover:bg-[#EDF7F2]'}
+          bodyClassName="p-4 bg-white border-t border-black/5 grid grid-cols-1 md:grid-cols-2 gap-4 text-xs"
+        >
             <div className="space-y-1.5">
               <div className="flex justify-between font-semibold text-slate-700">
                 <span>Criterio 1 — Entrate B / Totale Entrate (soglia ≤ 30%)</span>
@@ -915,22 +978,13 @@ export default function ModuloRunts({
                 <span className="font-mono">{formatEuro(testArt6.totaleUscite)}</span>
               </div>
             </div>
-          </div>
-        </div>
+        </CardComprimibileInfo>
 
         {/* RIFORMA FISCALE ETS 2026 (ART. 79 / 86 CTS) & SOGLIE L. 104/2024 */}
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 print-avoid-break">
-          <div
-            className={`border rounded-xl overflow-hidden ${
-              indicatoriFiscali2026.rispettaTestEnteNonCommercialeArt79
-                ? 'border-[#C8D6EA] bg-[#EAF0F8]/40'
-                : 'border-[#F2C6CD] bg-[#FDF0F2]/50'
-            }`}
-          >
-            <div className="px-4 py-2 border-b border-black/5 flex items-center justify-between gap-2">
-              <h4 className="text-[11px] font-bold uppercase text-slate-900">
-                Riforma Fiscale ETS 2026 — Art. 79 / 86 CTS
-              </h4>
+          <CardComprimibileInfo
+            titolo="Riforma Fiscale ETS 2026 — Art. 79 / 86 CTS"
+            badge={
               <span
                 className={`px-2 py-0.5 rounded text-[10px] font-bold ${
                   indicatoriFiscali2026.rispettaTestEnteNonCommercialeArt79
@@ -942,8 +996,19 @@ export default function ModuloRunts({
                   ? 'Prevalenza Non Comm.'
                   : 'Verifica Art. 79'}
               </span>
-            </div>
-            <div className="p-3 bg-white text-xs space-y-1.5">
+            }
+            infoTitolo="Riforma fiscale 2026"
+            infoTesto="Dal 01/01/2026 si applica il titolo X del CTS (artt. 79/85/86). Verifica il peso delle entrate potenzialmente commerciali rispetto alle non commerciali e il tetto di 85.000 € del regime forfettario APS (coeff. 3%)."
+            controlloEsterno={controlloCard('riforma2026')}
+            stampaSempreVisibile
+            containerClassName={`border rounded-xl overflow-hidden ${
+              indicatoriFiscali2026.rispettaTestEnteNonCommercialeArt79
+                ? 'border-[#C8D6EA] bg-[#EAF0F8]/40'
+                : 'border-[#F2C6CD] bg-[#FDF0F2]/50'
+            }`}
+            headerClassName="bg-transparent hover:bg-white/40"
+            bodyClassName="p-3 bg-white border-t border-black/5 text-xs space-y-1.5"
+          >
               <div className="flex justify-between">
                 <span className="text-slate-600">Entrate potenz. commerciali (A.7, A.9, B.*, C.1):</span>
                 <span className="font-mono font-bold">
@@ -973,25 +1038,27 @@ export default function ModuloRunts({
               <div className="text-[10.5px] text-slate-500">
                 {indicatoriFiscali2026.avvisoArt79} IVA associativa art. 4 DPR 633/72 prorogata al 31/12/2035.
               </div>
-            </div>
-          </div>
+          </CardComprimibileInfo>
 
-          <div
-            className={`border rounded-xl overflow-hidden ${
+          <CardComprimibileInfo
+            titolo="Soglie Dimensionali L. 104/2024 (Art. 13 / 30 / 31)"
+            badge={
+              <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-white border border-slate-200 text-slate-700">
+                Dip. medi: {soglieLegge104.dipendentiMedi}
+              </span>
+            }
+            infoTitolo="Soglie L. 104/2024"
+            infoTesto="Calcola il modello di bilancio applicabile e monitora il superamento di 2 parametri su 3 per 2 esercizi consecutivi (obbligo Organo di Controllo Art. 30 o Revisione Legale Art. 31)."
+            controlloEsterno={controlloCard('legge104')}
+            stampaSempreVisibile
+            containerClassName={`border rounded-xl overflow-hidden ${
               soglieLegge104.allertaOrganoControllo || soglieLegge104.allertaRevisioneLegale
                 ? 'border-[#EBD596] bg-[#FEF8E7]/60'
                 : 'border-slate-200 bg-slate-50/60'
             }`}
+            headerClassName="bg-transparent hover:bg-white/40"
+            bodyClassName="p-3 bg-white border-t border-black/5 text-xs space-y-1.5"
           >
-            <div className="px-4 py-2 border-b border-black/5 flex items-center justify-between gap-2">
-              <h4 className="text-[11px] font-bold uppercase text-slate-900">
-                Soglie Dimensionali L. 104/2024 (Art. 13 / 30 / 31)
-              </h4>
-              <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-white border border-slate-200 text-slate-700">
-                Dip. medi: {soglieLegge104.dipendentiMedi}
-              </span>
-            </div>
-            <div className="p-3 bg-white text-xs space-y-1.5">
               <div>
                 <span className="text-slate-600">Modello bilancio: </span>
                 <strong className="text-[#1E3A6D]">{soglieLegge104.etichettaBilancio}</strong>
@@ -1021,8 +1088,7 @@ export default function ModuloRunts({
                   {soglieLegge104.note.join(' ')}
                 </div>
               )}
-            </div>
-          </div>
+          </CardComprimibileInfo>
         </div>
 
         {/* BLOCCO FIRMA OBBLIGATORIO (SOLO STAMPA FALLBACK BROWSER MODELLO D) */}
@@ -1064,47 +1130,51 @@ export default function ModuloRunts({
             </div>
           )}
         </div>
-      </div>
+      </CardComprimibileInfo>
 
       {/* SPRINT 24 — CHECKLIST PDF/A RUNTS */}
-      <div className="bg-white rounded-xl border border-[#DDE3ED] print:hidden overflow-hidden">
-        <button
-          type="button"
-          onClick={() => setMostraChecklistPdfA((v) => !v)}
-          className="w-full px-4 py-3 flex items-center justify-between text-left text-xs font-bold text-slate-800 hover:bg-slate-50 cursor-pointer"
-        >
-          <span>Checklist Deposito RUNTS &amp; Formato PDF/A (D.M. 05/03/2020)</span>
-          {mostraChecklistPdfA ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
-        </button>
-        {mostraChecklistPdfA && (
-          <div className="px-4 pb-4 pt-1 border-t border-slate-100 text-xs text-[#526075] space-y-2">
-            <p className="p-2.5 rounded-lg bg-[#FEF8E7] border border-[#EBD596] text-[#8A5D00]">
-              <strong>Nota tecnica importante:</strong> la stampa del browser produce un PDF standard, non automaticamente certificato ISO 19005 (PDF/A). Prima di caricare sul portale RUNTS converti il file salvato in <strong>PDF/A-1b o PDF/A-2b</strong> (es. tramite LibreOffice, PDF24 o Adobe Acrobat) e verifica che sia leggibile e senza password.
-            </p>
-            <ul className="list-disc pl-5 space-y-1">
-              <li>Verifica corrispondenza saldi Cassa e Banca al 31/12/{annoBilancio} con estratto conto bancario.</li>
-              <li>Controlla esito verifica secondarietà Art. 6 CTS (se presenti voci B).</li>
-              <li>Allega eventuale relazione di raccolta fondi occasionale (voce C.2) e rendiconto 5x1000.</li>
-              <li>Acquisisci verbale di approvazione Assemblea Ordinaria entro il termine statutario.</li>
-              <li>Carica il Rendiconto in formato <strong>PDF/A</strong> sul portale RUNTS entro il <strong>30 giugno {Number(annoBilancio) + 1}</strong>.</li>
-            </ul>
-          </div>
-        )}
-      </div>
+      <CardComprimibileInfo
+        titolo="Checklist Deposito RUNTS & Formato PDF/A (D.M. 05/03/2020)"
+        icona={<FileCheck2 className="w-4 h-4 text-[#1E3A6D]" />}
+        infoTitolo="Deposito annuale RUNTS"
+        infoTesto="Promemoria dei controlli prima di caricare il rendiconto sul portale RUNTS entro il 30 giugno dell'anno successivo (inclusa conversione PDF/A-1b/2b)."
+        controlloEsterno={controlloCard('checklist')}
+        bodyClassName="px-4 pb-4 pt-2 border-t border-slate-100 text-xs text-[#526075] space-y-2"
+      >
+        <p className="p-2.5 rounded-lg bg-[#FEF8E7] border border-[#EBD596] text-[#8A5D00]">
+          <strong>Nota tecnica importante:</strong> la stampa del browser produce un PDF standard, non automaticamente certificato ISO 19005 (PDF/A). Prima di caricare sul portale RUNTS converti il file salvato in <strong>PDF/A-1b o PDF/A-2b</strong> (es. tramite LibreOffice, PDF24 o Adobe Acrobat) e verifica che sia leggibile e senza password.
+        </p>
+        <ul className="list-disc pl-5 space-y-1">
+          <li>Verifica corrispondenza saldi Cassa e Banca al 31/12/{annoBilancio} con estratto conto bancario.</li>
+          <li>Controlla esito verifica secondarietà Art. 6 CTS (se presenti voci B).</li>
+          <li>Allega eventuale relazione di raccolta fondi occasionale (voce C.2) e rendiconto 5x1000.</li>
+          <li>Acquisisci verbale di approvazione Assemblea Ordinaria entro il termine statutario.</li>
+          <li>Carica il Rendiconto in formato <strong>PDF/A</strong> sul portale RUNTS entro il <strong>30 giugno {Number(annoBilancio) + 1}</strong>.</li>
+        </ul>
+      </CardComprimibileInfo>
 
       {/* SPRINT 24 — MONITORAGGIO 5x1000 */}
-      {riepilogo5x1000.righe.length > 0 && (
-        <div className="bg-white rounded-xl border border-[#DDE3ED] overflow-hidden print:hidden">
-          <div className="px-4 py-2.5 bg-[#EAF0F8]/70 border-b border-[#DDE3ED] flex flex-wrap items-center justify-between gap-2">
-            <h3 className="text-xs font-bold uppercase text-[#1E3A6D] flex items-center gap-1.5">
-              <HeartHandshake className="w-4 h-4" />
-              Monitoraggio 5x1000 &amp; Scadenza Rendicontazione (12 mesi)
-            </h3>
-            <span className="text-[11px] font-mono font-semibold text-slate-700">
-              Ricevuto: {formatEuro(riepilogo5x1000.totaleRicevuto)} · Speso: {formatEuro(riepilogo5x1000.totaleSpeso)} · Residuo:{' '}
-              {formatEuro(riepilogo5x1000.totaleResiduo)}
-            </span>
+      <CardComprimibileInfo
+        titolo="Monitoraggio 5x1000 & Scadenza Rendicontazione (12 mesi)"
+        icona={<HeartHandshake className="w-4 h-4 text-[#1E3A6D]" />}
+        badge={
+          <span className="text-[11px] font-mono font-semibold text-slate-700">
+            {riepilogo5x1000.righe.length === 0
+              ? 'Nessuna quota'
+              : `${riepilogo5x1000.righe.length} quote · Res.: ${formatEuro(riepilogo5x1000.totaleResiduo)}`}
+          </span>
+        }
+        infoTitolo="Monitoraggio 5x1000"
+        infoTesto="Traccia gli accrediti 5x1000 collegati alle riserve vincolate in Prima Nota e calcola la scadenza dei 12 mesi per spendere e rendicontare i fondi."
+        controlloEsterno={controlloCard('cinquePerMille')}
+        headerClassName="bg-[#EAF0F8]/70 hover:bg-[#EAF0F8]"
+        bodyClassName="border-t border-[#DDE3ED]"
+      >
+        {riepilogo5x1000.righe.length === 0 ? (
+          <div className="p-4 text-xs text-slate-500">
+            Nessuna riserva 5x1000 registrata. Crea una riserva con tipologia &ldquo;5x1000&rdquo; in Prima Nota per attivare il monitoraggio scadenze.
           </div>
+        ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-left border-collapse text-xs">
               <thead>
@@ -1143,16 +1213,29 @@ export default function ModuloRunts({
               </tbody>
             </table>
           </div>
-        </div>
-      )}
+        )}
+      </CardComprimibileInfo>
 
       {/* SPRINT 24 — RIEPILOGO PER PROGETTO / TAG */}
-      {riepilogoProgetti.length > 0 && (
-        <div className="bg-white rounded-xl border border-[#DDE3ED] overflow-hidden print:hidden">
-          <div className="px-4 py-2.5 bg-slate-50 border-b border-[#DDE3ED] flex items-center gap-1.5 text-xs font-bold uppercase text-slate-800">
-            <Tag className="w-4 h-4 text-[#1E3A6D]" />
-            Riepilogo per Progetto / Iniziativa ({annoBilancio})
+      <CardComprimibileInfo
+        titolo={`Riepilogo per Progetto / Iniziativa (${annoBilancio})`}
+        icona={<Tag className="w-4 h-4 text-[#1E3A6D]" />}
+        badge={
+          <span className="text-[11px] font-mono font-semibold text-slate-600">
+            {riepilogoProgetti.length === 0 ? 'Nessun progetto' : `${riepilogoProgetti.length} tag`}
+          </span>
+        }
+        infoTitolo="Riepilogo per Tag Progetto"
+        infoTesto="Aggrega entrate, uscite e saldo di ciascun tag progetto assegnato ai movimenti in Prima Nota nell'anno selezionato. Utile per rendicontare bandi, corsi ed eventi singoli."
+        controlloEsterno={controlloCard('progetti')}
+        headerClassName="bg-slate-50 hover:bg-slate-100/70"
+        bodyClassName="border-t border-[#DDE3ED]"
+      >
+        {riepilogoProgetti.length === 0 ? (
+          <div className="p-4 text-xs text-slate-500">
+            Nessun movimento con Tag Progetto nell&apos;esercizio {annoBilancio}. Compila il campo &ldquo;Tag Progetto&rdquo; in Prima Nota per raggruppare i conti per iniziativa.
           </div>
+        ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-left border-collapse text-xs">
               <thead>
@@ -1183,43 +1266,38 @@ export default function ModuloRunts({
               </tbody>
             </table>
           </div>
-        </div>
-      )}
+        )}
+      </CardComprimibileInfo>
 
       {/* SPRINT 24 — PREVENTIVO VS CONSUNTIVO MODELLO D */}
-      <div className="bg-white rounded-xl border border-[#DDE3ED] overflow-hidden print:hidden">
-        <div className="px-4 py-3 flex flex-wrap items-center justify-between gap-2 bg-slate-50 border-b border-[#DDE3ED]">
-          <button
-            type="button"
-            onClick={() => setMostraPreventivo((v) => !v)}
-            className="flex items-center gap-2 text-xs font-bold uppercase text-slate-800 cursor-pointer"
-          >
-            <FileCheck2 className="w-4 h-4 text-[#1E3A6D]" />
-            Preventivo vs Consuntivo Modello D ({annoBilancio})
-            {mostraPreventivo ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
-          </button>
-          <div className="flex items-center gap-3 text-xs font-mono">
-            <span>
-              Prev. E: <strong>{formatEuro(totPrevEntrate)}</strong>
-            </span>
-            <span>
-              Prev. U: <strong>{formatEuro(totPrevUscite)}</strong>
-            </span>
-            {mostraPreventivo && (
-              <button
-                type="button"
-                disabled={salvaBudgetInCorso}
-                onClick={salvaPreventivo}
-                className="inline-flex items-center gap-1 px-3 py-1.5 bg-[#1E3A6D] hover:bg-[#294982] text-white rounded-lg text-xs font-sans font-semibold disabled:opacity-60 cursor-pointer"
-              >
-                <Save className="w-3.5 h-3.5" />
-                {salvaBudgetInCorso ? 'Salvataggio...' : 'Salva Preventivo'}
-              </button>
-            )}
-          </div>
-        </div>
-        {mostraPreventivo && (
-          <div className="p-4 grid grid-cols-1 lg:grid-cols-2 gap-5 text-xs">
+      <CardComprimibileInfo
+        titolo={`Preventivo vs Consuntivo Modello D (${annoBilancio})`}
+        icona={<FileCheck2 className="w-4 h-4 text-[#1E3A6D]" />}
+        badge={
+          <span className="text-[11px] font-mono text-slate-700">
+            Prev. E: <strong>{formatEuro(totPrevEntrate)}</strong> · U: <strong>{formatEuro(totPrevUscite)}</strong>
+          </span>
+        }
+        azioniHeaderDestra={
+          mostraPreventivo ? (
+            <button
+              type="button"
+              disabled={salvaBudgetInCorso}
+              onClick={salvaPreventivo}
+              className="inline-flex items-center gap-1 px-3 py-1 bg-[#1E3A6D] hover:bg-[#294982] text-white rounded-lg text-xs font-sans font-semibold disabled:opacity-60 cursor-pointer"
+            >
+              <Save className="w-3.5 h-3.5" />
+              {salvaBudgetInCorso ? 'Salvataggio...' : 'Salva Preventivo'}
+            </button>
+          ) : undefined
+        }
+        infoTitolo="Bilancio di Previsione"
+        infoTesto="Permette di inserire gli importi preventivi approvati dall'Assemblea per ciascuna voce del Modello D e confrontarli in tempo reale con i movimenti consuntivi dell'anno. I dati sono salvati in preventivi_runts."
+        controlloEsterno={controlloCard('preventivo')}
+        headerClassName="bg-slate-50 hover:bg-slate-100/70"
+        bodyClassName="border-t border-[#DDE3ED]"
+      >
+        <div className="p-4 grid grid-cols-1 lg:grid-cols-2 gap-5 text-xs">
             <div className="space-y-1.5">
               <div className="font-bold text-[#1B7A54] uppercase">Entrate — Preventivo vs Consuntivo</div>
               {VOCI_RUNTS_ENTRATE.map((v) => {
@@ -1284,41 +1362,21 @@ export default function ModuloRunts({
                 );
               })}
             </div>
-          </div>
-        )}
-      </div>
-
-      {/* GENERATORE RICEVUTE ART. 83 / ART. 17 */}
-      <div className="bg-white rounded-xl border border-slate-200 p-5 shadow-xs space-y-3 print:hidden">
-        <h3 className="font-bold text-sm uppercase text-slate-800 flex items-center gap-2">
-          <Receipt className="w-4 h-4 text-blue-800" />
-          Emissione Ricevute Fiscali (Art. 83 Erogazioni Liberali &amp; Rimborsi Art. 17)
-        </h3>
-        <div className="divide-y divide-slate-100 text-sm">
-          {movimentiRicevute.length === 0 ? (
-            <p className="text-xs text-slate-400 py-2">
-              Nessun movimento idoneo per ricevuta nell&apos;esercizio {annoBilancio} (i giroconti interni sono esclusi).
-            </p>
-          ) : (
-            movimentiRicevute.map((m) => (
-              <div key={m.id} className="py-2.5 flex items-center justify-between gap-2">
-                <div>
-                  <span className="font-mono text-xs text-slate-500 mr-2">{m.data}</span>
-                  <span className="font-semibold text-slate-800">{m.descrizione}</span>
-                  <span className="ml-2 text-xs font-mono text-slate-500">({formatEuro(m.importo)})</span>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => stampaRicevuta(m)}
-                  className="inline-flex items-center gap-1 px-3 py-1 bg-slate-100 hover:bg-blue-100 text-blue-900 rounded text-xs font-semibold whitespace-nowrap cursor-pointer"
-                >
-                  <Printer className="w-3.5 h-3.5" /> Stampa Ricevuta
-                </button>
-              </div>
-            ))
-          )}
         </div>
-      </div>
+      </CardComprimibileInfo>
+
+      {/* GENERATORE RICEVUTE ART. 83 / ART. 17 + REGISTRO IMMUTABILE + IN NATURA */}
+      <SezioneRicevuteRunts
+        annoBilancio={annoBilancio}
+        movimenti={movimenti}
+        soci={soci}
+        ricevuteFiscali={ricevuteFiscali}
+        erogazioniNatura={erogazioniNatura}
+        anagraficaEnte={anagraficaEnte}
+        nomeAssociazione={nomeAssociazione}
+        cfAssociazione={cfAssociazione}
+        controlloEsterno={controlloCard('ricevute')}
+      />
     </div>
   );
 }

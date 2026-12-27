@@ -7,6 +7,7 @@ import { type AnagraficaEnte } from '../types';
 import { formatDenominazioneEnte, formatIndirizzoSedeLegale } from '../utils/stampa';
 import { useDialog } from './DialogProvider';
 import { annoLocale } from '../utils/date';
+import { HeaderCardInfo } from './ui/CardComprimibileInfo';
 
 export const ANAGRAFICA_ENTE_DOC_ID = 'profilo_principale';
 
@@ -323,11 +324,16 @@ export default function ModaleAnagraficaEnte({ aperto, anagrafica, onChiudi }: P
 
         <form onSubmit={salva} className="p-5 space-y-4 text-xs sm:text-sm">
           {/* Anteprima live intestazione PDF */}
-          <div className="p-3 rounded-xl border border-[#C8D6EA] bg-[#F8FAFC]">
-            <div className="text-[10px] uppercase font-bold text-[#526075] mb-1.5 flex items-center gap-1">
-              <CheckCircle2 className="w-3.5 h-3.5 text-[#1B7A54]" />
-              Anteprima blocco sinistro intestazione PDF
-            </div>
+          <div className="p-3 rounded-xl border border-[#C8D6EA] bg-[#F8FAFC] space-y-1.5">
+            <HeaderCardInfo
+              infoTitolo="Anagrafica Ente & Propagazione PDF"
+              infoTesto="I dati salvati qui aggiornano istantaneamente l'intestazione dei documenti stampabili (Modello D, libri sociali, verbali, ricevute fiscali) e i dati cedente dell'XML FatturaPA. Attiva la spunta RUNTS per aggiungere la sigla ETS."
+            >
+              <div className="text-[10px] uppercase font-bold text-[#526075] flex items-center gap-1">
+                <CheckCircle2 className="w-3.5 h-3.5 text-[#1B7A54]" />
+                Anteprima blocco sinistro intestazione PDF
+              </div>
+            </HeaderCardInfo>
             <div className="flex items-start gap-2.5 border-b-2 border-[#012169] pb-2 bg-white px-2.5 pt-2 rounded-md">
               <img src={BRAND.logoUrl} alt={anteprimaDenominazione} className="h-9 w-auto object-contain shrink-0" />
               <div className="min-w-0 text-[10px] text-slate-600 leading-tight space-y-0.5">
@@ -507,10 +513,15 @@ export default function ModaleAnagraficaEnte({ aperto, anagrafica, onChiudi }: P
 
           {/* Firma riutilizzabile Presidente / Legale Rappresentante */}
           <div className="space-y-3 pt-3 border-t border-[#DDE3ED]">
-            <div className="flex items-center gap-2 text-xs font-bold uppercase text-[#1E3A6D]">
-              <PenTool className="w-4 h-4" />
-              Firma Riutilizzabile Presidente / Legale Rappresentante
-            </div>
+            <HeaderCardInfo
+              infoTitolo="Firma Grafica vs FEQ AgID"
+              infoTesto="La firma disegnata su Canvas o caricata come immagine PNG/JPG compare solo sulle stampe interne e quietanze. Non ha valore di Firma Elettronica Qualificata (FEQ/PAdES/CAdES), necessaria esternamente per deposito RUNTS e libri digitali."
+            >
+              <div className="flex items-center gap-2 text-xs font-bold uppercase text-[#1E3A6D]">
+                <PenTool className="w-4 h-4" />
+                Firma Riutilizzabile Presidente / Legale Rappresentante
+              </div>
+            </HeaderCardInfo>
 
             <div className="p-2.5 rounded-lg bg-[#FEF8E7] border border-[#EBD596] flex items-start gap-2 text-[11px] text-[#8A5D00] leading-snug">
               <ShieldAlert className="w-4 h-4 shrink-0 mt-0.5" />
@@ -663,9 +674,14 @@ export default function ModaleAnagraficaEnte({ aperto, anagrafica, onChiudi }: P
 
           {/* Parametri Fiscali 2026 & Controllo Esercizi */}
           <div className="space-y-3 pt-3 border-t border-[#DDE3ED]">
-            <div className="text-xs font-bold uppercase text-[#1E3A6D]">
-              Parametri Fiscali 2026 (L. 104/2024 / XML) &amp; Controllo Esercizi Chiusi
-            </div>
+            <HeaderCardInfo
+              infoTitolo="Parametri Fiscali 2026 & Esercizi Chiusi"
+              infoTesto="Imposta dipendenti medi, personalità giuridica e regime XML FatturaPA (RF01 Ordinario / RF19 Forfettario) usati nel pannello soglie L. 104/2024 e nelle fatture XML. Contrassegnare un anno come chiuso attiva un avviso di conferma prima di modificare movimenti in Prima Nota di quell'esercizio."
+            >
+              <div className="text-xs font-bold uppercase text-[#1E3A6D]">
+                Parametri Fiscali 2026 (L. 104/2024 / XML) &amp; Controllo Esercizi Chiusi
+              </div>
+            </HeaderCardInfo>
 
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
               <div>

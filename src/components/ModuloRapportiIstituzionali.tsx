@@ -61,6 +61,7 @@ import {
 } from 'lucide-react';
 import { GraficoBarreConfronto, PALETTE_RIPOSANTE } from './ui/GraficiAssociativi';
 import { GuidaModulo } from './ui/GuidaModulo';
+import { HeaderCardInfo } from './ui/CardComprimibileInfo';
 
 interface Props {
   rapporti: RapportoIstituzionale[];
@@ -788,6 +789,14 @@ export default function ModuloRapportiIstituzionali({
 
       {/* BARRA CATEGORIE E FILTRI */}
       <div className="bg-white p-4 rounded-xl border border-[#DDE3ED] space-y-3">
+        <HeaderCardInfo
+          infoTitolo="Archivio Rapporti, Banche, Polizze & Enti PA"
+          infoTesto="Raggruppa conti bancari (IBAN), polizze Art. 18, convenzioni/progetti PA (L. 124/2017), fornitori, noleggi e convenzioni di tirocinio con controllo automatico scadenze e disdette."
+        >
+          <div className="text-xs font-bold uppercase text-slate-600">
+            Categorie Rapporti &amp; Contratti
+          </div>
+        </HeaderCardInfo>
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex flex-wrap gap-1.5">
             <button

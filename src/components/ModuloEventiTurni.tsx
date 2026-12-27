@@ -3,13 +3,14 @@ import {
   collection, addDoc, updateDoc, deleteDoc, doc, writeBatch
 } from 'firebase/firestore';
 import { db } from '../firebase';
-import { type Socio, type EventoAssocia, type TurnoEvento } from '../types';
+import { type Socio, type EventoAssocia, type MovimentoPrimaNota, type RichiestaRimborsoSpese, type TurnoEvento } from '../types';
 import {
   Calendar, Clock, MapPin, Users, AlertTriangle, CheckCircle2,
   Plus, Trash2, Printer, UserCheck, X, Edit2
 } from 'lucide-react';
 import { BarraDistribuzione, PALETTE_RIPOSANTE } from './ui/GraficiAssociativi';
 import { GuidaModulo } from './ui/GuidaModulo';
+import { HeaderCardInfo } from './ui/CardComprimibileInfo';
 import { useDialog } from './DialogProvider';
 import { escapeHtml, stampaDocumentoHtml } from '../utils/stampa';
 import { oggiLocaleIso } from '../utils/date';
@@ -18,6 +19,8 @@ interface Props {
   eventi: EventoAssocia[];
   turni: TurnoEvento[];
   soci: Socio[];
+  movimenti?: MovimentoPrimaNota[];
+  rimborsi?: RichiestaRimborsoSpese[];
 }
 
 const calcolaOreDaFascia = (inizio: string, fine: string): number => {
@@ -28,7 +31,13 @@ const calcolaOreDaFascia = (inizio: string, fine: string): number => {
   return diffMin > 0 ? Number((diffMin / 60).toFixed(2)) : 0;
 };
 
-export default function ModuloEventiTurni({ eventi, turni, soci }: Props) {
+export default function ModuloEventiTurni({
+  eventi,
+  turni,
+  soci,
+  movimenti = [],
+  rimborsi = [],
+}: Props) {
   const { conferma, notifica } = useDialog();
   const oggi = oggiLocaleIso();
 
@@ -151,12 +160,22 @@ export default function ModuloEventiTurni({ eventi, turni, soci }: Props) {
 
   const eliminaEvento = async (ev: EventoAssocia) => {
     const turniCollegati = turni.filter((t) => t.eventoId === ev.id);
+    const movCollegati = movimenti.filter((m) => m.eventoId === ev.id);
+    const rimCollegati = rimborsi.filter((r) => r.eventoId === ev.id);
+    const extraScollega: string[] = [];
+    if (movCollegati.length > 0) extraScollega.push(`${movCollegati.length} movimenti Prima Nota`);
+    if (rimCollegati.length > 0) extraScollega.push(`${rimCollegati.length} richieste rimborso`);
+    const notaExtra =
+      extraScollega.length > 0
+        ? ` Verrà rimosso automaticamente il collegamento da ${extraScollega.join(' e ')} lasciando intatti i record.`
+        : '';
+
     const ok = await conferma({
       titolo: 'Elimina evento',
       messaggio:
         turniCollegati.length > 0
-          ? `Eliminare l'evento "${ev.titolo}" e i ${turniCollegati.length} turni collegati?`
-          : `Eliminare l'evento "${ev.titolo}"?`,
+          ? `Eliminare l'evento "${ev.titolo}" e i ${turniCollegati.length} turni collegati?${notaExtra}`
+          : `Eliminare l'evento "${ev.titolo}"?${notaExtra}`,
       testoConferma: 'Elimina',
     });
     if (!ok) return;
@@ -164,6 +183,8 @@ export default function ModuloEventiTurni({ eventi, turni, soci }: Props) {
     try {
       const batch = writeBatch(db);
       turniCollegati.forEach((t) => batch.delete(doc(db, 'turni', t.id)));
+      movCollegati.forEach((m) => batch.update(doc(db, 'primanota', m.id), { eventoId: null }));
+      rimCollegati.forEach((r) => batch.update(doc(db, 'rimborsi_spese', r.id), { eventoId: null }));
       batch.delete(doc(db, 'eventi', ev.id));
       await batch.commit();
       if (eventoAttivo?.id === ev.id) setEventoSelezionatoId('');
@@ -433,7 +454,12 @@ export default function ModuloEventiTurni({ eventi, turni, soci }: Props) {
       />
 
       {/* BARRA CONTROLLI EVENTI */}
-      <div className="bg-white p-4 rounded-xl border border-slate-200 flex flex-col md:flex-row gap-3 justify-between items-start md:items-center">
+      <div className="bg-white p-4 rounded-xl border border-slate-200">
+      <HeaderCardInfo
+        infoTitolo="Gestione Eventi & Turni Volontari"
+        infoTesto="Filtra gli eventi per stato o creane uno nuovo. Selezionando un evento nella colonna sinistra puoi gestire turni orari, assegnazioni volontari, check-in e foglio firme A4."
+      >
+      <div className="flex flex-col md:flex-row gap-3 justify-between items-start md:items-center">
         <div className="flex flex-wrap items-center gap-2">
           <select
             value={filtroStatoEvento}
@@ -454,6 +480,8 @@ export default function ModuloEventiTurni({ eventi, turni, soci }: Props) {
         >
           <Plus className="w-4 h-4" /> Nuovo Evento
         </button>
+      </div>
+      </HeaderCardInfo>
       </div>
 
       {/* GRIGLIA A DUE COLONNE: ELENCO EVENTI + DETTAGLIO TURNI E PRESENZE */}

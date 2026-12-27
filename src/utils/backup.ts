@@ -8,11 +8,13 @@ import {
   type ConvocazioneAssemblea,
   type ConvocazioneConsiglio,
   type DocumentoStatutario,
+  type ErogazioneNatura,
   type EventoAssocia,
   type FatturaTesoriere,
   type MovimentoPrimaNota,
   type PreventivoRunts,
   type RapportoIstituzionale,
+  type RicevutaFiscale,
   type RichiestaRimborsoSpese,
   type RiservaAccantonamento,
   type Socio,
@@ -63,6 +65,8 @@ export interface DatiBackupIntegraleInput {
   preventiviRunts?: PreventivoRunts[];
   anagraficaEnte?: AnagraficaEnte[];
   tirocini?: Tirocinio[];
+  ricevuteFiscali?: RicevutaFiscale[];
+  erogazioniNatura?: ErogazioneNatura[];
   allegatiDocumenti: AllegatoDocumentoBackup[];
   allegatiNonTrovati?: string[];
 }
@@ -94,6 +98,8 @@ export const MAPPA_COLLEZIONI_BACKUP: VoceMappaCollezioneBackup[] = [
   { jsonKey: 'preventiviRunts', firestoreCollection: 'preventivi_runts', etichetta: 'Preventivi Modello D RUNTS' },
   { jsonKey: 'anagraficaEnte', firestoreCollection: 'anagrafica_ente', etichetta: 'Anagrafica Ente & Dati Sociali' },
   { jsonKey: 'tirocini', firestoreCollection: 'tirocini', etichetta: 'Tirocini & Convenzioni' },
+  { jsonKey: 'ricevuteFiscali', firestoreCollection: 'ricevute_fiscali', etichetta: 'Registro Ricevute Fiscali' },
+  { jsonKey: 'erogazioniNatura', firestoreCollection: 'erogazioni_natura', etichetta: 'Erogazioni in Natura (Art. 83)' },
   { jsonKey: 'allegatiDocumenti', firestoreCollection: 'allegati_documenti', etichetta: 'File Allegati (Base64 / Storage)' },
 ];
 
@@ -176,13 +182,15 @@ export function costruisciPayloadBackupIntegrale(input: DatiBackupIntegraleInput
   const preventiviRunts = input.preventiviRunts || [];
   const anagraficaEnte = input.anagraficaEnte || [];
   const tirocini = input.tirocini || [];
+  const ricevuteFiscali = input.ricevuteFiscali || [];
+  const erogazioniNatura = input.erogazioniNatura || [];
   const allegatiFirebaseStorage = input.allegatiDocumenti.filter(
     (a) => a.storageProvider === 'firebase_storage' || Boolean(a.storagePath)
   ).length;
 
   return {
     dataEsportazione,
-    versione: '2.9',
+    versione: '2.10',
     ente: anagraficaEnte[0]?.denominazione || BRAND.nomeEnte,
     riepilogoConteggi: {
       soci: input.soci.length,
@@ -206,6 +214,8 @@ export function costruisciPayloadBackupIntegrale(input: DatiBackupIntegraleInput
       preventiviRunts: preventiviRunts.length,
       anagraficaEnte: anagraficaEnte.length,
       tirocini: tirocini.length,
+      ricevuteFiscali: ricevuteFiscali.length,
+      erogazioniNatura: erogazioniNatura.length,
       allegatiDocumenti: input.allegatiDocumenti.length,
       allegatiFirebaseStorage,
       allegatiNonTrovati: allegatiNonTrovati.length,
@@ -231,6 +241,8 @@ export function costruisciPayloadBackupIntegrale(input: DatiBackupIntegraleInput
     preventiviRunts,
     anagraficaEnte,
     tirocini,
+    ricevuteFiscali,
+    erogazioniNatura,
     allegatiDocumenti: input.allegatiDocumenti,
     allegatiNonTrovati,
   };
@@ -350,13 +362,16 @@ export function validaBackupJson(raw: unknown): RisultatoValidazioneBackup {
     totaleRecord += puliti.length;
   }
 
-  const isV26 = versione === '2.6';
-  const isPreV28 = versione.startsWith('2.') && versione < '2.8';
-  const isPreV29 = versione.startsWith('2.') && versione < '2.9';
+  const minorMatch = /^2\.(\d+)/.exec(versione);
+  const minorNum = minorMatch ? parseInt(minorMatch[1], 10) : 0;
+  const isPreV27 = Boolean(minorMatch) && minorNum < 7;
+  const isPreV28 = Boolean(minorMatch) && minorNum < 8;
+  const isPreV29 = Boolean(minorMatch) && minorNum < 9;
+  const isPreV210 = Boolean(minorMatch) && minorNum < 10;
 
-  if (isV26) {
+  if (isPreV27 && (conteggi.gdprRegistri || 0) === 0 && (conteggi.preventiviRunts || 0) === 0) {
     warning.push(
-      'Backup v2.6 rilevato: le nuove sezioni GDPR & Privacy e Preventivi RUNTS non sono presenti nel file e resteranno invariate.'
+      `Backup v${versione} rilevato: le sezioni GDPR & Privacy e Preventivi RUNTS non sono presenti nel file e resteranno preservate anche in modalità Sovrascrivi.`
     );
   }
   if (isPreV28 && (conteggi.anagraficaEnte || 0) === 0) {
@@ -369,40 +384,80 @@ export function validaBackupJson(raw: unknown): RisultatoValidazioneBackup {
       `Backup v${versione} rilevato: la sezione Tirocini & Convenzioni non è presente nel file e resterà preservata anche in modalità Sovrascrivi.`
     );
   }
+  if (isPreV210 && (conteggi.ricevuteFiscali || 0) === 0 && (conteggi.erogazioniNatura || 0) === 0) {
+    warning.push(
+      `Backup v${versione} rilevato: le sezioni Registro Ricevute Fiscali ed Erogazioni in Natura non sono presenti nel file e resteranno preservate anche in modalità Sovrascrivi.`
+    );
+  }
+  if ((conteggi.ricevuteFiscali || 0) > 0) {
+    warning.push(
+      'Nota audit trail: anche in modalità Sovrascrivi la collezione immutabile ricevute_fiscali non viene svuotata (solo import/aggiornamento merge).'
+    );
+  }
   if (allegatiEsterniCount > 0) {
     warning.push(
       `${allegatiEsterniCount} file allegati risiedono su Firebase Storage esterno: il backup ripristina i collegamenti e i metadati, non i file binari remoti.`
     );
   }
-  const rapportiIds = new Set(
-    ((collezioni.rapportiIstituzionali as Record<string, unknown>[]) || [])
-      .map((r) => (typeof r.id === 'string' ? r.id.trim() : ''))
-      .filter(Boolean)
-  );
-  const tirociniOrfani = ((collezioni.tirocini as Record<string, unknown>[]) || []).filter((t) => {
-    const rid = typeof t.rapportoId === 'string' ? t.rapportoId.trim() : '';
-    return rid && !rapportiIds.has(rid);
-  }).length;
-  if (tirociniOrfani > 0) {
-    warning.push(
-      `${tirociniOrfani} tirocinio/i riferiscono un ID rapportoId assente in rapportiIstituzionali nel backup (verificare i collegamenti dopo il ripristino).`
+  const estraiIdSet = (key: string) =>
+    new Set(
+      ((collezioni[key] as Record<string, unknown>[]) || [])
+        .map((rec) => (typeof rec.id === 'string' ? rec.id.trim() : ''))
+        .filter(Boolean)
     );
-  }
-  const tirociniIds = new Set(
-    ((collezioni.tirocini as Record<string, unknown>[]) || [])
-      .map((t) => (typeof t.id === 'string' ? t.id.trim() : ''))
-      .filter(Boolean)
-  );
-  const contaTirocinioOrfani = (lista: Record<string, unknown>[] | undefined) =>
-    (lista || []).filter((rec) => {
-      const tid = typeof rec.tirocinioId === 'string' ? rec.tirocinioId.trim() : '';
-      return tid && !tirociniIds.has(tid);
+  const contaOrfani = (key: string, field: string, targetIds: Set<string>) =>
+    ((collezioni[key] as Record<string, unknown>[]) || []).filter((rec) => {
+      const refId = typeof rec[field] === 'string' ? (rec[field] as string).trim() : '';
+      return Boolean(refId) && !targetIds.has(refId);
     }).length;
-  const movTirocinioOrfani = contaTirocinioOrfani(collezioni.primanota as Record<string, unknown>[]);
-  const fatTirocinioOrfani = contaTirocinioOrfani(collezioni.fatture as Record<string, unknown>[]);
-  if (movTirocinioOrfani > 0 || fatTirocinioOrfani > 0) {
+
+  const sociIds = estraiIdSet('soci');
+  const primanotaIds = estraiIdSet('primanota');
+  const accantonamentiIds = estraiIdSet('accantonamentiRiserve');
+  const rimborsiIds = estraiIdSet('rimborsiSpese');
+  const fattureIds = estraiIdSet('fatture');
+  const rapportiIds = estraiIdSet('rapportiIstituzionali');
+  const eventiIds = estraiIdSet('eventi');
+  const convAssIds = estraiIdSet('convAssemblee');
+  const attiPresIds = estraiIdSet('attiPresidente');
+  const tirociniIds = estraiIdSet('tirocini');
+  const naturaIds = estraiIdSet('erogazioniNatura');
+
+  const controlliFk: Array<[string, string, string, Set<string>]> = [
+    ['tirocini', 'rapportoId', 'tirocini.rapportoId', rapportiIds],
+    ['tirocini', 'socioIdCollegato', 'tirocini.socioIdCollegato', sociIds],
+    ['primanota', 'socioId', 'primanota.socioId', sociIds],
+    ['primanota', 'rapportoId', 'primanota.rapportoId', rapportiIds],
+    ['primanota', 'tirocinioId', 'primanota.tirocinioId', tirociniIds],
+    ['primanota', 'fatturaId', 'primanota.fatturaId', fattureIds],
+    ['primanota', 'accantonamentoId', 'primanota.accantonamentoId', accantonamentiIds],
+    ['primanota', 'eventoId', 'primanota.eventoId', eventiIds],
+    ['primanota', 'richiestaRimborsoId', 'primanota.richiestaRimborsoId', rimborsiIds],
+    ['primanota', 'attoPresidenteId', 'primanota.attoPresidenteId', attiPresIds],
+    ['fatture', 'rapportoId', 'fatture.rapportoId', rapportiIds],
+    ['fatture', 'tirocinioId', 'fatture.tirocinioId', tirociniIds],
+    ['rimborsiSpese', 'socioId', 'rimborsi_spese.socioId', sociIds],
+    ['rimborsiSpese', 'eventoId', 'rimborsi_spese.eventoId', eventiIds],
+    ['rimborsiSpese', 'movimentoPrimaNotaId', 'rimborsi_spese.movimentoPrimaNotaId', primanotaIds],
+    ['accantonamentiRiserve', 'movimentoOrigineId', 'accantonamenti_riserve.movimentoOrigineId', primanotaIds],
+    ['rapportiIstituzionali', 'accantonamentoId', 'rapporti_istituzionali.accantonamentoId', accantonamentiIds],
+    ['turni', 'eventoId', 'turni.eventoId', eventiIds],
+    ['cariche', 'socioId', 'cariche.socioId', sociIds],
+    ['verbAssemblee', 'convocazioneId', 'verb_assemblee.convocazioneId', convAssIds],
+    ['ricevuteFiscali', 'movimentoId', 'ricevute_fiscali.movimentoId', primanotaIds],
+    ['ricevuteFiscali', 'erogazioneNaturaId', 'ricevute_fiscali.erogazioneNaturaId', naturaIds],
+  ];
+
+  const orfaniRilevati = controlliFk
+    .map(([key, field, etichetta, targetIds]) => ({
+      etichetta,
+      n: contaOrfani(key, field, targetIds),
+    }))
+    .filter((x) => x.n > 0);
+
+  if (orfaniRilevati.length > 0) {
     warning.push(
-      `Collegamenti tirocinioId orfani rilevati nel backup (${movTirocinioOrfani} movimenti Prima Nota, ${fatTirocinioOrfani} fatture). Verificare dopo il ripristino.`
+      `Collegamenti orfani rilevati nel backup: ${orfaniRilevati.map((x) => `${x.etichetta} (${x.n})`).join(', ')}. Gli snapshot ricevute restano comunque leggibili.`
     );
   }
 
@@ -452,7 +507,12 @@ export async function eseguiRipristinoBackup(
   backup: RisultatoValidazioneBackup,
   modalita: 'unisci' | 'sovrascrivi',
   onProgress?: (info: { fase: string; completate: number; totali: number }) => void
-): Promise<{ scritti: number; eliminati: number; collezioniAggiornate: number }> {
+): Promise<{
+  scritti: number;
+  eliminati: number;
+  collezioniAggiornate: number;
+  saltatiRicevute: number;
+}> {
   if (!backup.valido) {
     throw new Error(backup.errore || 'Backup non valido.');
   }
@@ -463,6 +523,7 @@ export async function eseguiRipristinoBackup(
   let scritti = 0;
   let eliminati = 0;
   let collezioniAggiornate = 0;
+  let saltatiRicevute = 0;
 
   for (const mappa of MAPPA_COLLEZIONI_BACKUP) {
     const docsBackup = backup.collezioni[mappa.jsonKey] || [];
@@ -476,22 +537,38 @@ export async function eseguiRipristinoBackup(
       });
 
       // In modalità sovrascrivi non cancelliamo collezioni introdotte in versioni successive al backup
-      const saltoCollezioneNuovaV26 =
-        backup.versione === '2.6' &&
+      const minorMatchRip = /^2\.(\d+)/.exec(backup.versione);
+      const minorRip = minorMatchRip ? parseInt(minorMatchRip[1], 10) : 0;
+      const saltoCollezioneNuovaPreV27 =
+        Boolean(minorMatchRip) &&
+        minorRip < 7 &&
         (mappa.jsonKey === 'gdprRegistri' || mappa.jsonKey === 'preventiviRunts') &&
         docsBackup.length === 0;
       const saltoAnagraficaPreV28 =
-        backup.versione.startsWith('2.') &&
-        backup.versione < '2.8' &&
+        Boolean(minorMatchRip) &&
+        minorRip < 8 &&
         mappa.jsonKey === 'anagraficaEnte' &&
         docsBackup.length === 0;
       const saltoTirociniPreV29 =
-        backup.versione.startsWith('2.') &&
-        backup.versione < '2.9' &&
+        Boolean(minorMatchRip) &&
+        minorRip < 9 &&
         mappa.jsonKey === 'tirocini' &&
         docsBackup.length === 0;
+      const saltoRicevuteNaturaPreV210 =
+        Boolean(minorMatchRip) &&
+        minorRip < 10 &&
+        (mappa.jsonKey === 'ricevuteFiscali' || mappa.jsonKey === 'erogazioniNatura') &&
+        docsBackup.length === 0;
+      // Audit trail immutabile: mai eliminare ricevute_fiscali (coerente con firestore.rules allow delete: if false)
+      const saltoDeleteRicevuteImmutabili = mappa.jsonKey === 'ricevuteFiscali';
 
-      if (!saltoCollezioneNuovaV26 && !saltoAnagraficaPreV28 && !saltoTirociniPreV29) {
+      if (
+        !saltoCollezioneNuovaPreV27 &&
+        !saltoAnagraficaPreV28 &&
+        !saltoTirociniPreV29 &&
+        !saltoRicevuteNaturaPreV210 &&
+        !saltoDeleteRicevuteImmutabili
+      ) {
         const snap = await getDocs(colRef);
         const idsDaEliminare = snap.docs.map((d) => d.id);
         for (let i = 0; i < idsDaEliminare.length; i += MAX_OPS_PER_BATCH) {
@@ -514,12 +591,119 @@ export async function eseguiRipristinoBackup(
       totali: Math.max(1, operazioniTotaliStimate),
     });
 
+    // Gestione audit-safe ricevute_fiscali coerente con firestore.rules:
+    // - allow create solo con stato == 'emessa'
+    // - allow update solo emessa -> annullata a parità di campi immutabili
+    if (mappa.jsonKey === 'ricevuteFiscali') {
+      const snapEsistenti = await getDocs(colRef);
+      const mappaEsistenti = new Map<string, Record<string, unknown>>();
+      for (const d of snapEsistenti.docs) {
+        mappaEsistenti.set(d.id, d.data() as Record<string, unknown>);
+      }
+
+      const daCreare: Array<{ id: string; body: Record<string, unknown>; poiAnnulla?: Record<string, unknown> }> = [];
+      const daAnnullare: Array<{ id: string; patch: Record<string, unknown> }> = [];
+
+      for (const item of docsBackup) {
+        const body = sanitizeDocBody(item);
+        const esistente = mappaEsistenti.get(item.id);
+        const statoBackup = typeof body.stato === 'string' ? body.stato : 'emessa';
+
+        if (!esistente) {
+          if (statoBackup === 'annullata') {
+            const motivoPulito =
+              typeof body.motivoAnnullamento === 'string'
+                ? body.motivoAnnullamento.slice(0, 500)
+                : null;
+            daCreare.push({
+              id: item.id,
+              body: {
+                ...body,
+                stato: 'emessa',
+                annullataIl: null,
+                motivoAnnullamento: null,
+              },
+              poiAnnulla: {
+                stato: 'annullata',
+                annullataIl: typeof body.annullataIl === 'string' ? body.annullataIl : null,
+                motivoAnnullamento: motivoPulito,
+              },
+            });
+          } else {
+            daCreare.push({ id: item.id, body: { ...body, stato: 'emessa' } });
+          }
+          continue;
+        }
+
+        const campiImmutabiliUguali =
+          esistente.numeroProgressivo === body.numeroProgressivo &&
+          esistente.importo === body.importo &&
+          esistente.dataOperazione === body.dataOperazione &&
+          esistente.tipo === body.tipo;
+
+        if (esistente.stato === 'emessa' && statoBackup === 'annullata' && campiImmutabiliUguali) {
+          daAnnullare.push({
+            id: item.id,
+            patch: {
+              stato: 'annullata',
+              annullataIl: typeof body.annullataIl === 'string' ? body.annullataIl : null,
+              motivoAnnullamento:
+                typeof body.motivoAnnullamento === 'string'
+                  ? body.motivoAnnullamento.slice(0, 500)
+                  : null,
+            },
+          });
+        } else {
+          saltatiRicevute += 1;
+        }
+      }
+
+      for (let i = 0; i < daCreare.length; i += MAX_OPS_PER_BATCH) {
+        const chunk = daCreare.slice(i, i + MAX_OPS_PER_BATCH);
+        const batch = writeBatch(db);
+        for (const op of chunk) {
+          batch.set(doc(db, mappa.firestoreCollection, op.id), op.body);
+        }
+        await batch.commit();
+        scritti += chunk.length;
+        completate += chunk.length;
+      }
+
+      const annullamentiPostCreate = daCreare
+        .filter((op) => Boolean(op.poiAnnulla))
+        .map((op) => ({ id: op.id, patch: op.poiAnnulla! }));
+      const tuttiAnnullamenti = [...annullamentiPostCreate, ...daAnnullare];
+
+      for (let i = 0; i < tuttiAnnullamenti.length; i += MAX_OPS_PER_BATCH) {
+        const chunk = tuttiAnnullamenti.slice(i, i + MAX_OPS_PER_BATCH);
+        const batch = writeBatch(db);
+        for (const op of chunk) {
+          batch.update(doc(db, mappa.firestoreCollection, op.id), op.patch);
+        }
+        await batch.commit();
+      }
+      scritti += daAnnullare.length;
+      completate += daAnnullare.length + saltatiRicevute;
+      onProgress?.({
+        fase: `Ripristino ${mappa.etichetta} (${docsBackup.length}/${docsBackup.length})...`,
+        completate,
+        totali: Math.max(1, operazioniTotaliStimate),
+      });
+
+      if (daCreare.length > 0 || daAnnullare.length > 0) {
+        collezioniAggiornate += 1;
+      }
+      continue;
+    }
+
     for (let i = 0; i < docsBackup.length; i += MAX_OPS_PER_BATCH) {
       const chunk = docsBackup.slice(i, i + MAX_OPS_PER_BATCH);
       const batch = writeBatch(db);
       for (const item of chunk) {
         const targetRef = doc(db, mappa.firestoreCollection, item.id);
-        batch.set(targetRef, sanitizeDocBody(item), { merge: modalita === 'unisci' });
+        batch.set(targetRef, sanitizeDocBody(item), {
+          merge: modalita === 'unisci',
+        });
       }
       await batch.commit();
       scritti += chunk.length;
@@ -534,5 +718,5 @@ export async function eseguiRipristinoBackup(
     collezioniAggiornate += 1;
   }
 
-  return { scritti, eliminati, collezioniAggiornate };
+  return { scritti, eliminati, collezioniAggiornate, saltatiRicevute };
 }

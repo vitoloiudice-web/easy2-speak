@@ -3,7 +3,7 @@ import {
   collection, addDoc, updateDoc, deleteDoc, doc, writeBatch
 } from 'firebase/firestore';
 import { db } from '../firebase';
-import { type AnagraficaEnte, type CaricaAssociativa, type MovimentoPrimaNota, type RichiestaRimborsoSpese, type Socio, type QualificaSocio, type CanaleContabile, type TurnoEvento, type VerbaleAssemblea, type VerbaleConsiglio } from '../types';
+import { type AnagraficaEnte, type CaricaAssociativa, type MovimentoPrimaNota, type RichiestaRimborsoSpese, type Socio, type QualificaSocio, type CanaleContabile, type Tirocinio, type TurnoEvento, type VerbaleAssemblea, type VerbaleConsiglio } from '../types';
 import { BRAND } from '../branding';
 import { generaNumeroProtocollo } from '../utils/protocollo';
 import { annoLocale, formatEuro, oggiLocaleIso } from '../utils/date';
@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import { BarraDistribuzione, PALETTE_RIPOSANTE } from './ui/GraficiAssociativi';
 import { GuidaModulo } from './ui/GuidaModulo';
+import { HeaderCardInfo } from './ui/CardComprimibileInfo';
 
 interface Props {
   soci: Socio[];
@@ -26,6 +27,7 @@ interface Props {
   turni?: TurnoEvento[];
   verbAssemblee?: VerbaleAssemblea[];
   verbConsigli?: VerbaleConsiglio[];
+  tirocini?: Tirocinio[];
 }
 
 export default function ModuloSoci({
@@ -38,6 +40,7 @@ export default function ModuloSoci({
   turni = [],
   verbAssemblee = [],
   verbConsigli = [],
+  tirocini = [],
 }: Props) {
   const { conferma, notifica } = useDialog();
   const [ricerca, setRicerca] = useState('');
@@ -187,7 +190,17 @@ export default function ModuloSoci({
     ).length;
     const vaC = verbAssemblee.filter((v) => (v.presentiIds || []).includes(socioId)).length;
     const vcC = verbConsigli.filter((v) => (v.presentiIds || []).includes(socioId)).length;
-    return { movC, carC, rimC, turC, vaC, vcC, totale: movC + carC + rimC + turC + vaC + vcC };
+    const tirC = tirocini.filter((t) => t.socioIdCollegato === socioId).length;
+    return {
+      movC,
+      carC,
+      rimC,
+      turC,
+      vaC,
+      vcC,
+      tirC,
+      totale: movC + carC + rimC + turC + vaC + vcC + tirC,
+    };
   };
 
   const eliminaSocio = async (socio: Socio) => {
@@ -195,7 +208,7 @@ export default function ModuloSoci({
     if (rif.totale > 0) {
       const okCessa = await conferma({
         titolo: 'Socio collegato ad atti o movimenti storici',
-        messaggio: `${socio.cognome} ${socio.nome} è collegato a ${rif.totale} record (Prima Nota: ${rif.movC}, Cariche: ${rif.carC}, Rimborsi: ${rif.rimC}, Turni: ${rif.turC}, Verbali: ${rif.vaC + rif.vcC}). Per preservare l'integrità storica (Art. 2220 c.c. / RUNTS) l'eliminazione definitiva è bloccata. Vuoi impostarlo come "Cessato" e anonimizzare recapiti personali (Art. 17 GDPR)?`,
+        messaggio: `${socio.cognome} ${socio.nome} è collegato a ${rif.totale} record (Prima Nota: ${rif.movC}, Cariche: ${rif.carC}, Rimborsi: ${rif.rimC}, Turni: ${rif.turC}, Verbali: ${rif.vaC + rif.vcC}, Tirocini: ${rif.tirC}). Per preservare l'integrità storica (Art. 2220 c.c. / RUNTS) l'eliminazione definitiva è bloccata. Vuoi impostarlo come "Cessato" e anonimizzare recapiti personali (Art. 17 GDPR)?`,
         testoConferma: 'Cessa e Anonimizza Recapiti',
       });
       if (!okCessa) return;
@@ -620,7 +633,14 @@ export default function ModuloSoci({
       />
 
       {/* BARRA STRUMENTI */}
-      <div className="bg-white p-4 rounded-xl border border-slate-200 flex flex-col md:flex-row gap-3 justify-between">
+      <div className="bg-white p-4 rounded-xl border border-slate-200 space-y-3">
+        <HeaderCardInfo
+          infoTitolo="Libro Soci, Filtri & Import/Export CSV"
+          infoTesto="Cerca per nome, cognome, CF o tessera e filtra per stato quota o qualifica Volontario. Puoi importare soci da CSV (punto e virgola), esportare l'elenco completo e aggiungere nuovi soci con numerazione tessera progressiva."
+        >
+          <div className="text-xs font-bold uppercase text-slate-600">Elenco &amp; Gestione Libro Soci</div>
+        </HeaderCardInfo>
+        <div className="flex flex-col md:flex-row gap-3 justify-between">
         <div className="relative flex-1">
           <Search className="w-4 h-4 text-slate-400 absolute left-3 top-3" />
           <input
@@ -673,6 +693,7 @@ export default function ModuloSoci({
           >
             <UserPlus className="w-4 h-4" /> Nuovo Socio
           </button>
+        </div>
         </div>
       </div>
 
