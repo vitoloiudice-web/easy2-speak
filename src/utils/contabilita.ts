@@ -1,4 +1,5 @@
 import {
+  type AnagraficaEnte,
   type FatturaTesoriere,
   type MovimentoPrimaNota,
   type RiservaAccantonamento,
@@ -6,6 +7,7 @@ import {
   type StatoRiserva,
   type TipoDocumentoFattura,
 } from '../types';
+import { diffGiorniIso, oggiLocaleIso, round2 } from './date';
 
 export const ETICHETTE_TIPOLOGIA_RISERVA: Record<TipologiaRiserva, string> = {
   '5_per_mille': '5 per mille (vincolo rendicontazione)',
@@ -38,9 +40,16 @@ export interface SaldiLiquiditaCalcolati {
   tensioneCassa: boolean;
 }
 
-function round2(n: number): number {
-  return Number((Number.isFinite(n) ? n : 0).toFixed(2));
-}
+export const SOGLIA_BILANCIO_SEMPLIFICATO = 60_000;
+export const SOGLIA_BILANCIO_ORDINARIO = 300_000; // Art. 13 CTS / L. 104/2024
+export const SOGLIA_ORGANO_CONTROLLO_ATTIVO = 150_000; // Art. 30 CTS / L. 104/2024
+export const SOGLIA_ORGANO_CONTROLLO_ENTRATE = 300_000; // Art. 30 CTS / L. 104/2024
+export const SOGLIA_ORGANO_CONTROLLO_DIPENDENTI = 7; // Art. 30 CTS / L. 104/2024
+export const SOGLIA_REVISIONE_ATTIVO = 1_500_000; // Art. 31 CTS / L. 104/2024
+export const SOGLIA_REVISIONE_ENTRATE = 3_000_000; // Art. 31 CTS / L. 104/2024
+export const SOGLIA_REVISIONE_DIPENDENTI = 20; // Art. 31 CTS / L. 104/2024
+export const SOGLIA_FORFETTARIO_APS_ART86 = 85_000; // Art. 86 CTS (dal 01/01/2026, coeff. 3%)
+export const COEFF_FORFETTARIO_APS_ART86 = 0.03;
 
 export function getCanaleDestinazioneGiroconto(m: MovimentoPrimaNota): 'cassa' | 'banca' {
   if (m.canaleDestinazione && m.canaleDestinazione !== m.canale) {
@@ -245,13 +254,6 @@ export interface StatoFatturaCalcolato {
   competenzaMistaAnno: boolean;
 }
 
-function diffGiorniIso(dataA: string, dataB: string): number {
-  const a = Date.parse(`${dataA}T00:00:00Z`);
-  const b = Date.parse(`${dataB}T00:00:00Z`);
-  if (!Number.isFinite(a) || !Number.isFinite(b)) return 0;
-  return Math.floor((b - a) / 86_400_000);
-}
-
 export function calcolaStatoFattura(
   fattura: FatturaTesoriere,
   movimenti: MovimentoPrimaNota[],
@@ -259,7 +261,7 @@ export function calcolaStatoFattura(
   options?: { finoAData?: string; dataRiferimentoOggi?: string }
 ): StatoFatturaCalcolato {
   const tipoDocumento = getTipoDocumentoFattura(fattura);
-  const oggiIso = options?.dataRiferimentoOggi || new Date().toISOString().split('T')[0];
+  const oggiIso = options?.dataRiferimentoOggi || oggiLocaleIso();
   const finoAData = options?.finoAData;
 
   const tuttiMovCollegati = movimenti
@@ -524,10 +526,21 @@ export function getGuidaFiscaleVoceRunts(
     if (tipo === 'entrata' && codice === 'A.7') {
       return {
         natura: 'istituzionale',
-        etichettaBreve: 'Attività IG vs Terzi · Verifica IVA/Fiscale',
+        etichettaBreve: 'Attività IG vs Terzi · Verifica Art. 79 CTS',
         documentoSuggerito: 'Ricevuta / Fattura secondo corrispettivo e regime ETS',
-        notaOperativa: 'Entrate da non soci: verifica se operazione commerciale o decommercializzata (Art. 79 CTS).',
+        notaOperativa:
+          'Entrate da non soci: verifica margine sui costi (Art. 79 CTS, tolleranza 6% ai fini IRES dal 2026) e rilevanza IVA (Art. 10 DPR 633/72 se applicabile).',
         classeBadge: 'bg-[#FEF8E7] text-[#8A5D00] border-[#EBD596]',
+      };
+    }
+    if (tipo === 'entrata' && codice === 'A.9') {
+      return {
+        natura: 'istituzionale',
+        etichettaBreve: 'Contratto PA · Escluso L. 124/2017',
+        documentoSuggerito: 'Fattura elettronica PA / Convenzione sinallagmatica',
+        notaOperativa:
+          'Corrispettivi da contratti con enti pubblici: tenuti distinti dai contributi a fondo perduto A.8 e esclusi dal cumulo trasparenza L. 124/2017.',
+        classeBadge: 'bg-[#EAF0F8] text-[#1E3A6D] border-[#C8D6EA]',
       };
     }
     return {
@@ -537,8 +550,8 @@ export function getGuidaFiscaleVoceRunts(
         tipo === 'entrata' ? 'Ricevuta non fiscale / quietanza' : 'Fattura passiva, scontrino o nota rimborso Art. 17',
       notaOperativa:
         tipo === 'entrata'
-          ? 'Normalmente fuori campo IVA (Art. 4 DPR 633/72 / Art. 148 TUIR) per quote ed entrate associative.'
-          : 'Conserva giustificativo originale allegato per rendiconto per cassa RUNTS.',
+          ? 'Dal 2026: IRES regolato da Artt. 79/85 CTS (ex Art. 148 TUIR non applicabile ad APS RUNTS); IVA rapporti associativi esclusa Art. 4 DPR 633/72 (proroga fino al 31/12/2035).'
+          : 'Conserva giustificativo originale allegato per rendiconto per cassa RUNTS (10 anni ex Art. 2220 c.c.).',
       classeBadge: 'bg-[#EDF7F2] text-[#1B7A54] border-[#C6E5D6]',
     };
   }
@@ -546,11 +559,11 @@ export function getGuidaFiscaleVoceRunts(
   if (sezione === 'B') {
     return {
       natura: 'commerciale',
-      etichettaBreve: 'Attività Diverse (Art. 6) · Possibile Commerciale',
+      etichettaBreve: 'Attività Diverse (Art. 6) · Rileva Art. 79/86 CTS',
       documentoSuggerito:
         tipo === 'entrata' ? 'Fattura elettronica TD01 / Corrispettivo (se P.IVA attiva)' : 'Fattura passiva separata per attività diversa',
       notaOperativa:
-        'Rileva ai fini dei limiti di secondarietà DM 107/2021 (≤ 30% entrate totali o ≤ 66% costi totali).',
+        'Rileva per secondarietà DM 107/2021 (<= 30% entrate o <= 66% costi) e per soglia forfettario APS Art. 86 CTS (<= 85.000 €, coeff. 3%).',
       classeBadge: 'bg-[#FDF0F2] text-[#A62639] border-[#F2C6CD]',
     };
   }
@@ -665,7 +678,7 @@ export function calcolaRiepilogo5x1000(
   totaleResiduo: number;
   avvisiScadenza: number;
 } {
-  const oggiIso = dataOggiIso || new Date().toISOString().split('T')[0];
+  const oggiIso = dataOggiIso || oggiLocaleIso();
   const righe: RigaTracciamento5x1000[] = [];
 
   const riserve5x = accantonamenti.filter((a) => a.tipologia === '5_per_mille');
@@ -705,12 +718,16 @@ export function calcolaRiepilogo5x1000(
   // Eventuali incassi A.5 in Prima Nota non ancora vincolati in una riserva 5x1000 dedicata
   const movA5 = movimenti.filter((m) => m.tipo === 'entrata' && m.categoriaRunts === 'A.5');
   for (const m of movA5) {
-    const giaCoperto = riserve5x.some(
-      (r) =>
-        (r.riferimentoAtto && m.protocollo && r.riferimentoAtto.includes(m.protocollo)) ||
-        (r.dataCostituzione.slice(0, 4) === (m.data || '').slice(0, 4) &&
-          Math.abs((r.importoAccantonato || 0) - (m.importo || 0)) < 0.01)
-    );
+    // Match deterministico tramite chiave esterna esplicita; fallback prudenziale solo per riserve storiche prive di FK
+    const giaCoperto = riserve5x.some((r) => {
+      if (r.movimentoOrigineId) {
+        return r.movimentoOrigineId === m.id;
+      }
+      if (r.riferimentoAtto && m.protocollo && r.riferimentoAtto.includes(m.protocollo)) {
+        return true;
+      }
+      return false;
+    });
     if (giaCoperto) continue;
 
     const scadenzaRendiconto = aggiungi12MesiIso(m.data || oggiIso);
@@ -743,3 +760,134 @@ export function calcolaRiepilogo5x1000(
 
   return { righe, totaleRicevuto, totaleSpeso, totaleResiduo, avvisiScadenza };
 }
+
+// ============================================================
+// Riforma Fiscale ETS 2026 (Artt. 79 / 86 CTS) & Soglie L. 104/2024
+// ============================================================
+
+export interface RisultatoIndicatoriFiscali2026 {
+  annoBilancio: string;
+  entrateNonCommercialiStimate: number; // A.1-A.6, A.8, A.10, C.2, D.1, E.*
+  entratePotenzialmenteCommerciali: number; // A.7, A.9, B.*, C.1
+  rapportoCommercialiSuTotalePct: number;
+  rispettaTestEnteNonCommercialeArt79: boolean;
+  superaSogliaForfettarioArt86: boolean;
+  impostaIresStimataArt86: number; // Stima reddito imponibile 3% (solo se forfettario APS)
+  redditoImponibileForfettarioArt86: number;
+  avvisoArt79: string;
+}
+
+export function calcolaIndicatoriFiscali2026(
+  bilancio: BilancioRuntsCalcolato,
+  annoBilancio = ''
+): RisultatoIndicatoriFiscali2026 {
+  const codiciCommerciali = new Set(['A.7', 'A.9', 'B.1', 'B.2', 'C.1']);
+  let comm = 0;
+  let nonComm = 0;
+  for (const [cod, val] of Object.entries(bilancio.mappaEntrate)) {
+    const imp = Number(val) || 0;
+    if (codiciCommerciali.has(cod) || cod.startsWith('B.')) {
+      comm += imp;
+    } else {
+      nonComm += imp;
+    }
+  }
+  const entrateComm = round2(comm);
+  const entrateNonComm = round2(nonComm);
+  const tot = round2(entrateComm + entrateNonComm);
+  const pct = tot > 0 ? round2((entrateComm / tot) * 100) : 0;
+  const rispettaArt79 = entrateComm <= entrateNonComm;
+  const superaArt86 = entrateComm > SOGLIA_FORFETTARIO_APS_ART86;
+  const redditoForf = round2(entrateComm * COEFF_FORFETTARIO_APS_ART86);
+
+  return {
+    annoBilancio,
+    entrateNonCommercialiStimate: entrateNonComm,
+    entratePotenzialmenteCommerciali: entrateComm,
+    rapportoCommercialiSuTotalePct: pct,
+    rispettaTestEnteNonCommercialeArt79: rispettaArt79,
+    superaSogliaForfettarioArt86: superaArt86,
+    redditoImponibileForfettarioArt86: redditoForf,
+    impostaIresStimataArt86: round2(redditoForf * 0.24),
+    avvisoArt79: rispettaArt79
+      ? 'Prevalenza entrate non commerciali (stima Art. 79 CTS). Verifica comunque corrispettivi A.7/A.9 vs costi (+6% tolleranza).'
+      : 'Attenzione: entrate potenzialmente commerciali superiori a quelle non commerciali. Verifica subito con commercialista la qualifica fiscale Art. 79 CTS.',
+  };
+}
+
+export interface RisultatoSoglieLegge104 {
+  annoBilancio: string;
+  totaleEntrate: number;
+  liquiditaAttivo: number;
+  dipendentiMedi: number;
+  modelloBilancioSuggerito: 'super_semplificato' | 'modello_d_cassa' | 'bilancio_ordinario_abc';
+  etichettaBilancio: string;
+  parametriSuperatiOrganoControllo: number;
+  allertaOrganoControllo: boolean;
+  parametriSuperatiRevisione: number;
+  allertaRevisioneLegale: boolean;
+  note: string[];
+}
+
+export function calcolaSoglieLegge104(
+  bilancio: BilancioRuntsCalcolato,
+  anagrafica?: AnagraficaEnte | null,
+  annoBilancio = ''
+): RisultatoSoglieLegge104 {
+  const entrate = round2(bilancio.totEntrate);
+  const attivo = round2(Math.max(0, bilancio.saldiFineEsercizio.totale));
+  const dip = Math.max(0, Math.floor(Number(anagrafica?.dipendentiMediAnno) || 0));
+  const haPG = Boolean(anagrafica?.haPersonalitaGiuridica);
+
+  let modelloBilancioSuggerito: RisultatoSoglieLegge104['modelloBilancioSuggerito'] = 'super_semplificato';
+  let etichettaBilancio = 'Modello D super-semplificato (<= 60.000 €)';
+  const note: string[] = [];
+
+  if (entrate > SOGLIA_BILANCIO_ORDINARIO || (haPG && entrate > SOGLIA_BILANCIO_SEMPLIFICATO)) {
+    modelloBilancioSuggerito = 'bilancio_ordinario_abc';
+    etichettaBilancio = haPG
+      ? 'Bilancio ordinario Modelli A/B/C (ente con personalità giuridica > 60.000 €)'
+      : 'Bilancio ordinario Modelli A/B/C (entrate > 300.000 € — Art. 13 CTS / L. 104/2024)';
+    note.push('Superata soglia rendiconto per cassa: verifica passaggio a bilancio per competenza con commercialista.');
+  } else if (entrate > SOGLIA_BILANCIO_SEMPLIFICATO) {
+    modelloBilancioSuggerito = 'modello_d_cassa';
+    etichettaBilancio = 'Modello D Rendiconto per Cassa (60.000 € – 300.000 €)';
+  }
+
+  let paramOC = 0;
+  if (attivo > SOGLIA_ORGANO_CONTROLLO_ATTIVO) paramOC += 1;
+  if (entrate > SOGLIA_ORGANO_CONTROLLO_ENTRATE) paramOC += 1;
+  if (dip > SOGLIA_ORGANO_CONTROLLO_DIPENDENTI) paramOC += 1;
+  const allertaOC = paramOC >= 2;
+  if (allertaOC) {
+    note.push(
+      'Raggiunti almeno 2/3 limiti Art. 30 CTS (L. 104/2024): se confermati per 2 esercizi consecutivi scatta obbligo Organo di Controllo.'
+    );
+  }
+
+  let paramRev = 0;
+  if (attivo > SOGLIA_REVISIONE_ATTIVO) paramRev += 1;
+  if (entrate > SOGLIA_REVISIONE_ENTRATE) paramRev += 1;
+  if (dip > SOGLIA_REVISIONE_DIPENDENTI) paramRev += 1;
+  const allertaRev = paramRev >= 2;
+  if (allertaRev) {
+    note.push(
+      'Raggiunti almeno 2/3 limiti Art. 31 CTS (L. 104/2024): se confermati per 2 esercizi consecutivi scatta obbligo Revisione Legale.'
+    );
+  }
+
+  return {
+    annoBilancio,
+    totaleEntrate: entrate,
+    liquiditaAttivo: attivo,
+    dipendentiMedi: dip,
+    modelloBilancioSuggerito,
+    etichettaBilancio,
+    parametriSuperatiOrganoControllo: paramOC,
+    allertaOrganoControllo: allertaOC,
+    parametriSuperatiRevisione: paramRev,
+    allertaRevisioneLegale: allertaRev,
+    note,
+  };
+}
+

@@ -25,6 +25,7 @@ import {
   normalizzaTelefonoWhatsApp,
 } from '../utils/whatsapp';
 import { TEMPLATE_VERBALI_ASSEMBLEA } from '../utils/templateVerbali';
+import { annoLocale, oggiLocaleIso } from '../utils/date';
 
 interface Props {
   convAssemblee: ConvocazioneAssemblea[];
@@ -40,7 +41,7 @@ export default function ModuloAssembleaSoci({
   protocolliEsistenti,
 }: Props) {
   const { conferma, notifica } = useDialog();
-  const oggi = new Date().toISOString().split('T')[0];
+  const oggi = oggiLocaleIso();
 
   const [ricerca, setRicerca] = useState('');
   const [filtroAnno, setFiltroAnno] = useState<string>('tutti');
@@ -81,9 +82,29 @@ export default function ModuloAssembleaSoci({
   const [luogoSeduta, setLuogoSeduta] = useState('Sede Sociale');
   const [convRiferimento, setConvRiferimento] = useState<'1ª Convocazione' | '2ª Convocazione'>('2ª Convocazione');
   const [presentiIds, setPresentiIds] = useState<string[]>([]);
+  const [delegheCount, setDelegheCount] = useState<number>(0);
   const [odgVerb, setOdgVerb] = useState('');
   const [svolgimento, setSvolgimento] = useState('');
   const [delibereSintesi, setDelibereSintesi] = useState('');
+
+  const sociAventiDirittoCount = useMemo(
+    () => soci.filter((s) => s.stato === 'attivo' && (s.qualifica === 'ordinario' || s.qualifica === 'fondatore')).length,
+    [soci]
+  );
+  const maxDeleghePerSocio = sociAventiDirittoCount > 500 ? 5 : 3;
+  const maxDelegheTeoriche = presentiIds.length * maxDeleghePerSocio;
+  const totaleVotiRappresentati = presentiIds.length + Math.max(0, Number(delegheCount) || 0);
+  const quorumPrimaConv = sociAventiDirittoCount > 0 ? Math.floor(sociAventiDirittoCount / 2) + 1 : 0;
+  const quorumRaggiunto =
+    convRiferimento === '2ª Convocazione' ||
+    (quorumPrimaConv > 0 && totaleVotiRappresentati >= quorumPrimaConv);
+  const presentiNonAttivi = useMemo(
+    () =>
+      presentiIds
+        .map((id) => soci.find((s) => s.id === id))
+        .filter((s): s is Socio => Boolean(s && s.stato !== 'attivo')),
+    [presentiIds, soci]
+  );
 
   const anniDisponibili = useMemo(() => {
     const s = new Set<string>([oggi.slice(0, 4)]);
@@ -309,7 +330,7 @@ export default function ModuloAssembleaSoci({
   const apriNuovoVerbale = (conv?: ConvocazioneAssemblea) => {
     setVerbInModifica(null);
     const dataTarget = conv?.secondaData || oggi;
-    const anno = dataTarget.slice(0, 4) || String(new Date().getFullYear());
+    const anno = dataTarget.slice(0, 4) || annoLocale();
     const prog = String(verbAssemblee.length + 1).padStart(2, '0');
     setProtocolloVerb(generaNumeroProtocollo(dataTarget, protocolliEsistenti, 'AS'));
     setConvocazioneRifId(conv?.id || '');
@@ -320,6 +341,7 @@ export default function ModuloAssembleaSoci({
     setLuogoSeduta(conv?.secondaLuogo || 'Sede Sociale');
     setConvRiferimento('2ª Convocazione');
     setPresentiIds([]);
+    setDelegheCount(0);
     setOdgVerb(conv?.ordineDelGiorno || '');
     setSvolgimento('');
     setDelibereSintesi('');
@@ -337,6 +359,7 @@ export default function ModuloAssembleaSoci({
     setLuogoSeduta(v.luogo);
     setConvRiferimento(v.convocazioneRiferimento);
     setPresentiIds(v.presentiIds || []);
+    setDelegheCount(Math.max(0, Number(v.delegheCount) || 0));
     setOdgVerb(v.ordineDelGiorno);
     setSvolgimento(v.svolgimento || '');
     setDelibereSintesi(v.delibereSintesi || '');
@@ -352,6 +375,14 @@ export default function ModuloAssembleaSoci({
   const salvaVerbale = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!odgVerb.trim()) return;
+    const deleghePulite = Math.max(0, Math.floor(Number(delegheCount) || 0));
+    if (deleghePulite > maxDelegheTeoriche) {
+      notifica(
+        `Limite deleghe Art. 24 c.3 CTS superato: con ${presentiIds.length} presenti il massimo teorico è ${maxDelegheTeoriche} (${maxDeleghePerSocio} deleghe per socio).`,
+        'error'
+      );
+      return;
+    }
 
     const prot = protocolloVerb.trim() || generaNumeroProtocollo(dataSeduta, protocolliEsistenti, 'AS');
     const payload = {
@@ -364,9 +395,11 @@ export default function ModuloAssembleaSoci({
       luogo: luogoSeduta.trim() || 'Sede Sociale',
       convocazioneRiferimento: convRiferimento,
       presentiIds,
+      delegheCount: deleghePulite,
       ordineDelGiorno: odgVerb.trim(),
       svolgimento: svolgimento.trim(),
       delibereSintesi: delibereSintesi.trim(),
+      aggiornatoIl: new Date().toISOString(),
     };
 
     try {
@@ -418,8 +451,9 @@ export default function ModuloAssembleaSoci({
   };
 
   const stampaVerbale = (v: VerbaleAssemblea) => {
+    const delegheVal = Math.max(0, Number(v.delegheCount) || 0);
     const corpoHtml = `
-      <div class="sec-title">Soci Presenti (${(v.presentiIds || []).length})</div>
+      <div class="sec-title">Soci Presenti (${(v.presentiIds || []).length})${delegheVal > 0 ? ` · Deleghe Art. 24 c.3 CTS: ${delegheVal} (Tot. rappresentati: ${(v.presentiIds || []).length + delegheVal})` : ''}</div>
       <div>${escapeHtml(getNomiPresenti(v.presentiIds || []))}</div>
       <div class="sec-title">Ordine del Giorno</div>
       <div class="pdf-pre">${escapeHtml(v.ordineDelGiorno)}</div>
@@ -683,7 +717,13 @@ export default function ModuloAssembleaSoci({
 
                 <div className="space-y-3 text-xs text-slate-700">
                   <div>
-                    <span className="font-bold uppercase text-slate-500">Presenti ({(verbaleAttivo.presentiIds || []).length}):</span>
+                    <span className="font-bold uppercase text-slate-500">
+                      Presenti ({(verbaleAttivo.presentiIds || []).length})
+                      {(verbaleAttivo.delegheCount || 0) > 0
+                        ? ` + ${verbaleAttivo.delegheCount} deleghe = ${(verbaleAttivo.presentiIds || []).length + (verbaleAttivo.delegheCount || 0)} voti`
+                        : ''}
+                      :
+                    </span>
                     <div className="mt-1">{getNomiPresenti(verbaleAttivo.presentiIds || [])}</div>
                   </div>
                   <div>
@@ -893,12 +933,51 @@ export default function ModuloAssembleaSoci({
                   {[...soci]
                     .sort((a, b) => a.cognome.localeCompare(b.cognome))
                     .map((s) => (
-                      <label key={s.id} className="flex items-center gap-2 px-3 py-1.5 text-xs cursor-pointer hover:bg-slate-50">
-                        <input type="checkbox" checked={presentiIds.includes(s.id)} onChange={() => togglePresente(s.id)} />
-                        <span>{s.cognome} {s.nome} (#{s.numeroTessera})</span>
+                      <label key={s.id} className="flex items-center justify-between gap-2 px-3 py-1.5 text-xs cursor-pointer hover:bg-slate-50">
+                        <span className="flex items-center gap-2">
+                          <input type="checkbox" checked={presentiIds.includes(s.id)} onChange={() => togglePresente(s.id)} />
+                          <span>{s.cognome} {s.nome} (#{s.numeroTessera})</span>
+                        </span>
+                        {s.stato !== 'attivo' && (
+                          <span className="px-1.5 py-0.5 rounded bg-amber-100 text-amber-900 text-[10px] font-bold uppercase">
+                            {s.stato}
+                          </span>
+                        )}
                       </label>
                     ))}
                 </div>
+                <div className="mt-2 grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
+                  <div>
+                    <label className="block font-bold text-slate-600 mb-1">
+                      Deleghe (Art. 24 c.3 CTS — max {maxDeleghePerSocio}/socio)
+                    </label>
+                    <input
+                      type="number"
+                      min={0}
+                      max={Math.max(0, maxDelegheTeoriche)}
+                      value={delegheCount}
+                      onChange={(e) => setDelegheCount(Math.max(0, Math.floor(Number(e.target.value) || 0)))}
+                      className="w-full px-3 py-1.5 border border-slate-300 rounded-lg font-mono"
+                    />
+                  </div>
+                  <div className={`p-2 rounded-lg border flex flex-col justify-center ${quorumRaggiunto ? 'bg-emerald-50 border-emerald-200 text-emerald-900' : 'bg-amber-50 border-amber-200 text-amber-900'}`}>
+                    <div className="font-bold">
+                      {convRiferimento === '2ª Convocazione'
+                        ? 'Quorum 2ª conv.: valida qualsiasi numero'
+                        : quorumRaggiunto
+                        ? `Quorum 1ª conv. raggiunto (${totaleVotiRappresentati}/${quorumPrimaConv})`
+                        : `Quorum 1ª conv. non raggiunto (${totaleVotiRappresentati}/${quorumPrimaConv})`}
+                    </div>
+                    <div className="text-[11px] opacity-85">
+                      Aventi diritto attivi: {sociAventiDirittoCount} · Max deleghe: {maxDelegheTeoriche}
+                    </div>
+                  </div>
+                </div>
+                {presentiNonAttivi.length > 0 && (
+                  <div className="mt-2 p-2 rounded-lg bg-amber-50 border border-amber-300 text-[11px] text-amber-900">
+                    Attenzione: {presentiNonAttivi.length} soci selezionati non risultano &quot;attivi&quot; ({presentiNonAttivi.map((s) => `${s.cognome} [${s.stato}]`).join(', ')}).
+                  </div>
+                )}
               </div>
 
               <div>
@@ -1098,6 +1177,11 @@ export default function ModuloAssembleaSoci({
                           <span className="px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 text-[10px] uppercase font-bold">
                             {socio.qualifica}
                           </span>
+                          {socio.consensoComunicazioni === false && (
+                            <span className="ml-1 px-1.5 py-0.5 rounded bg-amber-100 text-amber-900 text-[10px] font-bold">
+                              No consenso comm.
+                            </span>
+                          )}
                           <div className="text-[11px] font-mono text-slate-500 mt-0.5">
                             {telNorm ? `+${telNorm}` : 'Telefono mancante'}
                           </div>

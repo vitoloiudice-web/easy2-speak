@@ -1,6 +1,6 @@
 import React, { useState, useMemo } from 'react';
 import {
-  collection, addDoc, updateDoc, deleteDoc, doc
+  collection, addDoc, updateDoc, deleteDoc, doc, writeBatch
 } from 'firebase/firestore';
 import { db } from '../firebase';
 import { type Socio, type EventoAssocia, type TurnoEvento } from '../types';
@@ -12,6 +12,7 @@ import { BarraDistribuzione, PALETTE_RIPOSANTE } from './ui/GraficiAssociativi';
 import { GuidaModulo } from './ui/GuidaModulo';
 import { useDialog } from './DialogProvider';
 import { escapeHtml, stampaDocumentoHtml } from '../utils/stampa';
+import { oggiLocaleIso } from '../utils/date';
 
 interface Props {
   eventi: EventoAssocia[];
@@ -29,7 +30,7 @@ const calcolaOreDaFascia = (inizio: string, fine: string): number => {
 
 export default function ModuloEventiTurni({ eventi, turni, soci }: Props) {
   const { conferma, notifica } = useDialog();
-  const oggi = new Date().toISOString().split('T')[0];
+  const oggi = oggiLocaleIso();
 
   const [eventoSelezionatoId, setEventoSelezionatoId] = useState<string>('');
   const [filtroStatoEvento, setFiltroStatoEvento] = useState<'tutti' | EventoAssocia['stato']>('tutti');
@@ -161,10 +162,10 @@ export default function ModuloEventiTurni({ eventi, turni, soci }: Props) {
     if (!ok) return;
 
     try {
-      await Promise.allSettled(
-        turniCollegati.map((t) => deleteDoc(doc(db, 'turni', t.id)))
-      );
-      await deleteDoc(doc(db, 'eventi', ev.id));
+      const batch = writeBatch(db);
+      turniCollegati.forEach((t) => batch.delete(doc(db, 'turni', t.id)));
+      batch.delete(doc(db, 'eventi', ev.id));
+      await batch.commit();
       if (eventoAttivo?.id === ev.id) setEventoSelezionatoId('');
       if (eventoInModifica?.id === ev.id) {
         setEventoInModifica(null);
@@ -236,7 +237,7 @@ export default function ModuloEventiTurni({ eventi, turni, soci }: Props) {
           oraFine: oraFineTurno,
           volontariRichiesti: Math.max(1, Number(volontariRichiesti) || 1),
           assegnatiIds: assegnatiSelezionati,
-          presentiIds: assegnatiSelezionati, // Pre-popolato sugli assegnati, modificabile con 1 clic
+          presentiIds: [], // Check-in manuale effettivo (no presenze presunte)
           note: noteTurno.trim()
         });
         notifica('Turno aggiunto.', 'success');
@@ -660,19 +661,47 @@ export default function ModuloEventiTurni({ eventi, turni, soci }: Props) {
                             <div className="flex flex-wrap gap-2">
                               {elencoPersone.map((pid) => {
                                 const isPresente = presenti.includes(pid);
+                                const sObj = soci.find((item) => item.id === pid);
+                                const polizzaOk =
+                                  sObj?.isVolontario &&
+                                  Boolean(
+                                    sObj.scadenzaAssicurazioneVolontario &&
+                                      sObj.scadenzaAssicurazioneVolontario >= (eventoAttivo?.data || oggi)
+                                  );
+                                const avvisoPolizza = !sObj
+                                  ? null
+                                  : !sObj.isVolontario
+                                  ? 'Non volontario'
+                                  : !polizzaOk
+                                  ? 'Polizza Art. 18 scaduta/mancante'
+                                  : null;
                                 return (
                                   <button
                                     key={pid}
                                     type="button"
                                     onClick={() => togglePresenzaTurno(turno, pid)}
-                                    className={`px-2.5 py-1 rounded-lg text-xs font-medium border transition ${
+                                    title={avvisoPolizza || 'Clicca per alternare presenza'}
+                                    className={`px-2.5 py-1 rounded-lg text-xs font-medium border transition inline-flex items-center gap-1.5 ${
                                       isPresente
                                         ? 'bg-emerald-600 text-white border-emerald-700'
                                         : 'bg-slate-50 text-slate-700 border-slate-300'
                                     }`}
                                   >
-                                    {isPresente ? '✓ ' : ''}
-                                    {getSocioLabel(pid)}
+                                    <span>
+                                      {isPresente ? '✓ ' : ''}
+                                      {getSocioLabel(pid)}
+                                    </span>
+                                    {avvisoPolizza && (
+                                      <span
+                                        className={`px-1 py-0.5 rounded text-[9px] font-bold uppercase ${
+                                          !sObj?.isVolontario
+                                            ? 'bg-amber-100 text-amber-900'
+                                            : 'bg-red-100 text-red-800'
+                                        }`}
+                                      >
+                                        {!sObj?.isVolontario ? 'NO VOL' : 'NO ART.18'}
+                                      </span>
+                                    )}
                                   </button>
                                 );
                               })}
@@ -898,29 +927,50 @@ export default function ModuloEventiTurni({ eventi, turni, soci }: Props) {
                 <div className="max-h-44 overflow-y-auto border border-slate-200 rounded-lg divide-y divide-slate-100">
                   {[...soci]
                     .sort((a, b) => a.cognome.localeCompare(b.cognome))
-                    .map((s) => (
-                      <label
-                        key={s.id}
-                        className="flex items-center justify-between px-3 py-2 text-xs hover:bg-slate-50 cursor-pointer"
-                      >
-                        <span className="flex items-center gap-2">
-                          <input
-                            type="checkbox"
-                            checked={assegnatiSelezionati.includes(s.id)}
-                            onChange={() => toggleAssegnatoForm(s.id)}
-                          />
-                          <span className="font-semibold text-slate-800">
-                            {s.cognome} {s.nome}
+                    .map((s) => {
+                      const dataRef = eventoAttivo?.data || oggi;
+                      const polizzaOk =
+                        s.isVolontario &&
+                        Boolean(
+                          s.scadenzaAssicurazioneVolontario &&
+                            s.scadenzaAssicurazioneVolontario >= dataRef
+                        );
+                      return (
+                        <label
+                          key={s.id}
+                          className="flex items-center justify-between gap-2 px-3 py-2 text-xs hover:bg-slate-50 cursor-pointer"
+                        >
+                          <span className="flex items-center gap-2 min-w-0">
+                            <input
+                              type="checkbox"
+                              checked={assegnatiSelezionati.includes(s.id)}
+                              onChange={() => toggleAssegnatoForm(s.id)}
+                            />
+                            <span className="font-semibold text-slate-800 truncate">
+                              {s.cognome} {s.nome}
+                            </span>
+                            <span className="font-mono text-slate-400">#{s.numeroTessera}</span>
                           </span>
-                          <span className="font-mono text-slate-400">#{s.numeroTessera}</span>
-                        </span>
-                        {s.isVolontario && (
-                          <span className="bg-purple-100 text-purple-800 px-1.5 py-0.5 rounded text-[10px] font-bold">
-                            VOLONTARIO
+                          <span className="flex items-center gap-1 shrink-0">
+                            {s.isVolontario ? (
+                              polizzaOk ? (
+                                <span className="bg-purple-100 text-purple-800 px-1.5 py-0.5 rounded text-[10px] font-bold">
+                                  VOLONTARIO · OK
+                                </span>
+                              ) : (
+                                <span className="bg-red-100 text-red-800 px-1.5 py-0.5 rounded text-[10px] font-bold">
+                                  POLIZZA ART.18!
+                                </span>
+                              )
+                            ) : (
+                              <span className="bg-amber-50 text-amber-800 border border-amber-200 px-1.5 py-0.5 rounded text-[10px] font-semibold">
+                                NON VOLONTARIO
+                              </span>
+                            )}
                           </span>
-                        )}
-                      </label>
-                    ))}
+                        </label>
+                      );
+                    })}
                 </div>
               </div>
 

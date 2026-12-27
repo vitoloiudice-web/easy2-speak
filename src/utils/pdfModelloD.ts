@@ -10,8 +10,11 @@ import {
   ETICHETTE_TIPOLOGIA_RISERVA,
   type calcolaBilancioRunts,
   type calcolaCreditiDebitiApertiAl31Dic,
+  type calcolaIndicatoriFiscali2026,
+  type calcolaSoglieLegge104,
   type calcolaTestAttivitaDiverseArt6,
 } from './contabilita';
+import { formatEuro as formatEuroPdf } from './date';
 import { SOGLIA_TRASPARENZA_L124, type calcolaTrasparenzaLegge124 } from './rapporti';
 import { formatDataOraStampa, formatDenominazioneEnte, formatIndirizzoSedeLegale } from './stampa';
 import {
@@ -24,9 +27,6 @@ import {
   generaEScaricaPdf,
   sanitizzaTestoPdf,
 } from './pdfCore';
-
-const formatEuroPdf = (n: number) =>
-  new Intl.NumberFormat('it-IT', { style: 'currency', currency: 'EUR' }).format(n || 0);
 
 function creaBarraProgressoSvg(pct: number, sogliaPct: number, ok: boolean, widthPt: number): string {
   const ratio = Math.max(0, Math.min(1, pct / sogliaPct));
@@ -45,6 +45,8 @@ export interface DatiPdfModelloD {
   contiCorrentiAttivi: RapportoIstituzionale[];
   trasparenzaL124: ReturnType<typeof calcolaTrasparenzaLegge124>;
   testArt6: ReturnType<typeof calcolaTestAttivitaDiverseArt6>;
+  indicatoriFiscali2026?: ReturnType<typeof calcolaIndicatoriFiscali2026>;
+  soglieLegge104?: ReturnType<typeof calcolaSoglieLegge104>;
 }
 
 export async function scaricaPdfModelloD(dati: DatiPdfModelloD): Promise<Blob> {
@@ -618,6 +620,55 @@ export async function scaricaPdfModelloD(dati: DatiPdfModelloD): Promise<Blob> {
     },
     unbreakable: true,
   });
+
+  // Sintesi Riforma Fiscale ETS 2026 (Art. 79/86) & Soglie L. 104/2024 (Art. 13/30/31)
+  if (dati.indicatoriFiscali2026 || dati.soglieLegge104) {
+    const f26 = dati.indicatoriFiscali2026;
+    const l104 = dati.soglieLegge104;
+    content.push({
+      table: {
+        widths: ['*', '*'],
+        body: [
+          [
+            {
+              fillColor: COLORI_PDF.sfondoBox,
+              stack: f26
+                ? [
+                    { text: 'INDICATORI FISCALI ETS 2026 (ART. 79 / 86 CTS)', bold: true, fontSize: 6.4, color: COLORI_PDF.bluPrimario, margin: [0, 0, 0, 2] },
+                    { text: `Entrate non comm.: ${formatEuroPdf(f26.entrateNonCommercialiStimate)} · Potenz. comm.: ${formatEuroPdf(f26.entratePotenzialmenteCommerciali)}`, fontSize: 6.2 },
+                    { text: `Art. 79: ${f26.rispettaTestEnteNonCommercialeArt79 ? 'Prevalenza non commerciale' : 'ATTENZIONE verificare test'} · Art. 86 (85k/3%): ${f26.superaSogliaForfettarioArt86 ? 'Soglia superata' : `IRES stima ${formatEuroPdf(f26.impostaIresStimataArt86)}`}`, fontSize: 6.1, color: COLORI_PDF.testoSecondario },
+                    { text: 'IVA associativa Art. 4 DPR 633/72 prorogata al 31/12/2035.', fontSize: 5.8, color: COLORI_PDF.testoMuted },
+                  ]
+                : [{ text: '', fontSize: 6 }],
+            },
+            {
+              fillColor: COLORI_PDF.sfondoBox,
+              stack: l104
+                ? [
+                    { text: 'SOGLIE DIMENSIONALI L. 104/2024 (ART. 13 / 30 / 31)', bold: true, fontSize: 6.4, color: COLORI_PDF.bluPrimario, margin: [0, 0, 0, 2] },
+                    { text: `Bilancio: ${sanitizzaTestoPdf(l104.etichettaBilancio)}`, fontSize: 6.2 },
+                    { text: `Organo controllo Art. 30: ${l104.parametriSuperatiOrganoControllo}/3 · Revisione Art. 31: ${l104.parametriSuperatiRevisione}/3 (dip. medi: ${l104.dipendentiMedi})`, fontSize: 6.1, color: COLORI_PDF.testoSecondario },
+                    ...(l104.note.length > 0 ? [{ text: sanitizzaTestoPdf(l104.note.join(' ')), fontSize: 5.8, color: COLORI_PDF.ambra }] : []),
+                  ]
+                : [{ text: '', fontSize: 6 }],
+            },
+          ],
+        ],
+      },
+      layout: {
+        hLineWidth: () => 0.5,
+        vLineWidth: () => 0.5,
+        hLineColor: () => COLORI_PDF.bordoChiaro,
+        vLineColor: () => COLORI_PDF.bordoChiaro,
+        paddingLeft: () => 6,
+        paddingRight: () => 6,
+        paddingTop: () => 4,
+        paddingBottom: () => 4,
+      },
+      margin: [0, 6, 0, 0],
+      unbreakable: true,
+    });
+  }
 
   // Blocco firma obbligatorio Presidente / Legale Rappresentante (Art. 13 CTS / D.M. 05/03/2020)
   const qualifica = (

@@ -17,10 +17,13 @@ import {
   ETICHETTE_TIPOLOGIA_RISERVA,
   calcolaBilancioRunts,
   calcolaCreditiDebitiApertiAl31Dic,
+  calcolaIndicatoriFiscali2026,
   calcolaRiepilogo5x1000,
   calcolaRiepilogoTagProgetto,
+  calcolaSoglieLegge104,
   calcolaTestAttivitaDiverseArt6,
 } from '../utils/contabilita';
+import { annoLocale, formatEuro } from '../utils/date';
 import { SOGLIA_TRASPARENZA_L124, calcolaTrasparenzaLegge124 } from '../utils/rapporti';
 import {
   escapeHtml,
@@ -72,7 +75,7 @@ export default function ModuloRunts({
   anagraficaEnte = null,
 }: Props) {
   const { notifica } = useDialog();
-  const annoCorrente = String(new Date().getFullYear());
+  const annoCorrente = annoLocale();
   const [annoBilancio, setAnnoBilancio] = useState(annoCorrente);
   const [nomeAssociazione, setNomeAssociazione] = useState(anagraficaEnte?.denominazione || BRAND.nomeEnte);
   const [cfAssociazione, setCfAssociazione] = useState(
@@ -190,6 +193,17 @@ export default function ModuloRunts({
     [bilancioRunts, annoBilancio]
   );
 
+  // Riforma Fiscale ETS 2026 (Art. 79 / Art. 86 CTS) & Soglie L. 104/2024 (Art. 13/30/31)
+  const indicatoriFiscali2026 = useMemo(
+    () => calcolaIndicatoriFiscali2026(bilancioRunts, annoBilancio),
+    [bilancioRunts, annoBilancio]
+  );
+  const soglieLegge104 = useMemo(
+    () => calcolaSoglieLegge104(bilancioRunts, anagraficaEnte, annoBilancio),
+    [bilancioRunts, anagraficaEnte, annoBilancio]
+  );
+  const esercizioChiuso = Boolean(anagraficaEnte?.eserciziChiusi?.includes(annoBilancio));
+
   // Riepilogo 5x1000 & progetti per tagProgetto (Sprint 24)
   const riepilogo5x1000 = useMemo(
     () => calcolaRiepilogo5x1000(movimenti, accantonamenti),
@@ -217,30 +231,45 @@ export default function ModuloRunts({
     [budgetUscite]
   );
 
-  const formatEuro = (n: number) =>
-    new Intl.NumberFormat('it-IT', { style: 'currency', currency: 'EUR' }).format(n || 0);
-
   // Stampa ricevuta fiscale singola tramite iframe sicuro (evita popup blocker)
   const stampaRicevuta = (m: MovimentoPrimaNota) => {
     const socio = soci.find((s) => s.id === m.socioId);
     const isErogazione = m.categoriaRunts === 'A.4';
-    const titoloDoc = isErogazione
+    const isTracciabile = m.canale === 'banca';
+    const isErogazioneDetraibile = isErogazione && isTracciabile;
+
+    if (isErogazione && !isTracciabile) {
+      notifica(
+        'Attenzione: erogazione liberale incassata in contanti. Non detraibile/deducibile ai sensi Art. 83 CTS; emessa ricevuta ordinaria non fiscale.',
+        'info'
+      );
+    }
+
+    const titoloDoc = isErogazioneDetraibile
       ? 'RICEVUTA DI EROGAZIONE LIBERALE IN DENARO (Art. 83 D.Lgs. 117/2017)'
+      : isErogazione
+      ? 'RICEVUTA SEMPLICE DI CONTRIBUTO IN CONTANTI (Non valida Art. 83 CTS)'
       : m.tipo === 'uscita'
       ? 'DISTINTA DI RIMBORSO SPESE DOCUMENTATE (Art. 17 D.Lgs. 117/2017)'
       : 'RICEVUTA DI INCASSO QUOTA / CONTRIBUTO ASSOCIATIVO';
+
+    const notaRegimeFiscale = anagraficaEnte?.iscrittaRunts
+      ? 'Operazione non rilevante ai fini IVA fino al 31/12/2035 (art. 4 D.P.R. 633/72) e disciplinata ai fini IRES dal Codice del Terzo Settore (artt. 79 e 85 D.Lgs. 117/2017, in vigore dal 01/01/2026).'
+      : 'Operazione fuori campo IVA ai sensi art. 4 D.P.R. 633/72 (proroga 31/12/2035); verificare inquadramento IRES (ETS RUNTS art. 79/85 CTS o regime ordinario).';
 
     const bodyHtml = `
       <div class="doc-box">
         <p><strong>Documento N.:</strong> ${escapeHtml(m.protocollo || m.numeroRicevuta || m.id.slice(0, 6).toUpperCase())} &nbsp;|&nbsp; <strong>Data:</strong> ${escapeHtml(m.data)}</p>
         <p><strong>Soggetto:</strong> ${socio ? `${escapeHtml(socio.cognome)} ${escapeHtml(socio.nome)} (C.F. ${escapeHtml(socio.codiceFiscale || 'non indicato')})` : 'Vedi causale'}</p>
         <p><strong>Causale:</strong> ${escapeHtml(m.descrizione)}</p>
-        <p><strong>Modalità tracciabile:</strong> ${m.canale === 'banca' ? 'Mezzo tracciabile (Banca/Bonifico/POS)' : 'Contanti'}</p>
+        <p><strong>Modalità pagamento:</strong> ${isTracciabile ? 'Mezzo tracciabile (Banca/Bonifico/POS)' : 'Contanti (non tracciabile)'}</p>
         <div class="doc-amount">Importo: ${escapeHtml(formatEuro(m.importo))}</div>
         ${
-          isErogazione
+          isErogazioneDetraibile
             ? `<div class="doc-note">Ai fini della detrazione/deduzione fiscale prevista dall'art. 83 del D.Lgs. 117/2017 (Codice del Terzo Settore), si attesta che l'erogazione liberale è stata effettuata esclusivamente tramite sistema di pagamento tracciabile.</div>`
-            : `<div class="doc-note">Operazione fuori campo IVA ai sensi dell'art. 4 D.P.R. 633/72 e art. 148 TUIR.</div>`
+            : isErogazione
+            ? `<div class="doc-note"><strong>Avviso fiscale (Art. 83 c. 5 D.Lgs. 117/2017):</strong> l'erogazione liberale in contanti <strong>non consente</strong> detrazione o deduzione fiscale. Per i benefici fiscali è obbligatorio il versamento tracciabile (banca, bonifico, carta, assegno).</div>`
+            : `<div class="doc-note">${notaRegimeFiscale}</div>`
         }
         <div class="doc-sign-row">
           <div class="doc-sign-col"></div>
@@ -254,7 +283,7 @@ export default function ModuloRunts({
       nomeEntePersonalizzato: nomeAssociazione,
       cfEntePersonalizzato: cfAssociazione,
       sottotitolo: `Documento N.: <strong>${escapeHtml(m.protocollo || m.numeroRicevuta || m.id.slice(0, 6).toUpperCase())}</strong> · Data: <strong>${escapeHtml(m.data)}</strong>`,
-      notaFeq: isErogazione
+      notaFeq: isErogazioneDetraibile
         ? 'Attestazione fiscale erogazione liberale (Art. 83 CTS): per trasmissione formale/archiviazione digitale esterna apporre Firma Elettronica Qualificata (FEQ PAdES/CAdES); la firma grafica ha valore per copia interna.'
         : 'Per invio digitale formale o conservazione sostitutiva è raccomandata Firma Elettronica Qualificata (FEQ PAdES/CAdES).',
     });
@@ -297,7 +326,7 @@ export default function ModuloRunts({
           >
             {anniDisponibili.map((a) => (
               <option key={a} value={a}>
-                Esercizio {a}
+                Esercizio {a}{anagraficaEnte?.eserciziChiusi?.includes(a) ? ' (Chiuso)' : ''}
               </option>
             ))}
           </select>
@@ -320,6 +349,8 @@ export default function ModuloRunts({
                 contiCorrentiAttivi,
                 trasparenzaL124,
                 testArt6,
+                indicatoriFiscali2026,
+                soglieLegge104,
               });
               notifica(`PDF Modello D ${annoBilancio} scaricato.`, 'success');
             } catch (err) {
@@ -336,6 +367,14 @@ export default function ModuloRunts({
           {generazionePdfInCorso ? 'Generazione PDF...' : 'Scarica PDF Modello D'}
         </button>
       </div>
+
+      {esercizioChiuso && (
+        <div className="p-3 rounded-xl bg-slate-100 border border-slate-300 text-xs text-slate-700 flex items-center justify-between print:hidden">
+          <span>
+            <strong>Esercizio {annoBilancio} chiuso/approvato:</strong> i movimenti in Prima Nota di questo anno sono protetti da avviso di modifica (configurabile in Anagrafica Ente).
+          </span>
+        </div>
+      )}
 
       <div className="print:hidden space-y-4">
         <BarraDistribuzione
@@ -875,6 +914,113 @@ export default function ModuloRunts({
                 Attività diverse (B): <span className="font-mono">{formatEuro(testArt6.entrateB)}</span> su costi{' '}
                 <span className="font-mono">{formatEuro(testArt6.totaleUscite)}</span>
               </div>
+            </div>
+          </div>
+        </div>
+
+        {/* RIFORMA FISCALE ETS 2026 (ART. 79 / 86 CTS) & SOGLIE L. 104/2024 */}
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 print-avoid-break">
+          <div
+            className={`border rounded-xl overflow-hidden ${
+              indicatoriFiscali2026.rispettaTestEnteNonCommercialeArt79
+                ? 'border-[#C8D6EA] bg-[#EAF0F8]/40'
+                : 'border-[#F2C6CD] bg-[#FDF0F2]/50'
+            }`}
+          >
+            <div className="px-4 py-2 border-b border-black/5 flex items-center justify-between gap-2">
+              <h4 className="text-[11px] font-bold uppercase text-slate-900">
+                Riforma Fiscale ETS 2026 — Art. 79 / 86 CTS
+              </h4>
+              <span
+                className={`px-2 py-0.5 rounded text-[10px] font-bold ${
+                  indicatoriFiscali2026.rispettaTestEnteNonCommercialeArt79
+                    ? 'bg-[#EDF7F2] text-[#1B7A54]'
+                    : 'bg-[#FDF0F2] text-[#A62639]'
+                }`}
+              >
+                {indicatoriFiscali2026.rispettaTestEnteNonCommercialeArt79
+                  ? 'Prevalenza Non Comm.'
+                  : 'Verifica Art. 79'}
+              </span>
+            </div>
+            <div className="p-3 bg-white text-xs space-y-1.5">
+              <div className="flex justify-between">
+                <span className="text-slate-600">Entrate potenz. commerciali (A.7, A.9, B.*, C.1):</span>
+                <span className="font-mono font-bold">
+                  {formatEuro(indicatoriFiscali2026.entratePotenzialmenteCommerciali)}
+                </span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-slate-600">Entrate non commerciali stimate:</span>
+                <span className="font-mono font-semibold text-[#1B7A54]">
+                  {formatEuro(indicatoriFiscali2026.entrateNonCommercialiStimate)}
+                </span>
+              </div>
+              <div className="flex justify-between border-t border-slate-100 pt-1">
+                <span className="text-slate-600">Forfettario APS Art. 86 (tetto 85.000 € · coeff. 3%):</span>
+                <span
+                  className={`font-mono font-semibold ${
+                    indicatoriFiscali2026.superaSogliaForfettarioArt86
+                      ? 'text-[#A62639]'
+                      : 'text-[#1E3A6D]'
+                  }`}
+                >
+                  {indicatoriFiscali2026.superaSogliaForfettarioArt86
+                    ? 'Soglia superata'
+                    : `IRES stima ${formatEuro(indicatoriFiscali2026.impostaIresStimataArt86)}`}
+                </span>
+              </div>
+              <div className="text-[10.5px] text-slate-500">
+                {indicatoriFiscali2026.avvisoArt79} IVA associativa art. 4 DPR 633/72 prorogata al 31/12/2035.
+              </div>
+            </div>
+          </div>
+
+          <div
+            className={`border rounded-xl overflow-hidden ${
+              soglieLegge104.allertaOrganoControllo || soglieLegge104.allertaRevisioneLegale
+                ? 'border-[#EBD596] bg-[#FEF8E7]/60'
+                : 'border-slate-200 bg-slate-50/60'
+            }`}
+          >
+            <div className="px-4 py-2 border-b border-black/5 flex items-center justify-between gap-2">
+              <h4 className="text-[11px] font-bold uppercase text-slate-900">
+                Soglie Dimensionali L. 104/2024 (Art. 13 / 30 / 31)
+              </h4>
+              <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-white border border-slate-200 text-slate-700">
+                Dip. medi: {soglieLegge104.dipendentiMedi}
+              </span>
+            </div>
+            <div className="p-3 bg-white text-xs space-y-1.5">
+              <div>
+                <span className="text-slate-600">Modello bilancio: </span>
+                <strong className="text-[#1E3A6D]">{soglieLegge104.etichettaBilancio}</strong>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-slate-600">Organo controllo Art. 30 (2/3 per 2 es.):</span>
+                <span
+                  className={`font-mono font-bold ${
+                    soglieLegge104.allertaOrganoControllo ? 'text-[#8A5D00]' : 'text-[#1B7A54]'
+                  }`}
+                >
+                  {soglieLegge104.parametriSuperatiOrganoControllo}/3 parametri
+                </span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-slate-600">Revisione legale Art. 31 (2/3 per 2 es.):</span>
+                <span
+                  className={`font-mono font-bold ${
+                    soglieLegge104.allertaRevisioneLegale ? 'text-[#A62639]' : 'text-[#1B7A54]'
+                  }`}
+                >
+                  {soglieLegge104.parametriSuperatiRevisione}/3 parametri
+                </span>
+              </div>
+              {soglieLegge104.note.length > 0 && (
+                <div className="text-[10.5px] text-[#8A5D00] pt-0.5">
+                  {soglieLegge104.note.join(' ')}
+                </div>
+              )}
             </div>
           </div>
         </div>

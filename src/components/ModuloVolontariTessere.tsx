@@ -1,34 +1,46 @@
 import { useState, useMemo } from 'react';
 import { QRCodeSVG } from 'qrcode.react';
-import { type Socio } from '../types';
+import { type AnagraficaEnte, type Socio } from '../types';
 import { BRAND } from '../branding';
 import {
   HeartHandshake, ShieldAlert, ShieldCheck, Printer,
   QrCode, Search, CheckCircle2, XCircle
 } from 'lucide-react';
-import { escapeHtml, stampaDocumentoHtml } from '../utils/stampa';
+import { escapeHtml, formatDenominazioneEnte, stampaDocumentoHtml } from '../utils/stampa';
+import { oggiLocaleIso } from '../utils/date';
 
 interface Props {
   soci: Socio[];
+  anagraficaEnte?: AnagraficaEnte | null;
 }
 
-export default function ModuloVolontariTessere({ soci }: Props) {
-  const oggi = new Date().toISOString().split('T')[0];
+export default function ModuloVolontariTessere({ soci, anagraficaEnte }: Props) {
+  const oggi = oggiLocaleIso();
+  const denominazioneEnte = formatDenominazioneEnte(anagraficaEnte);
   const [tesseraSelezionata, setTesseraSelezionata] = useState<Socio | null>(null);
   const [codiceVerifica, setCodiceVerifica] = useState('');
+  const [mostraCessati, setMostraCessati] = useState(false);
 
-  // Filtra solo i volontari iscritti (Art. 17-18 CTS)
-  const volontari = useMemo(() => {
+  // Tutti i volontari iscritti o cessati (storico D.M. 06/10/2021)
+  const tuttiVolontariStorico = useMemo(() => {
     return [...soci]
-      .filter((s) => s.isVolontario)
+      .filter((s) => s.isVolontario || Boolean(s.dataCessazioneVolontario))
       .sort((a, b) => a.numeroTessera - b.numeroTessera);
   }, [soci]);
 
-  const volontariScoperti = volontari.filter(
+  const volontariAttivi = useMemo(
+    () => tuttiVolontariStorico.filter((s) => s.isVolontario && !s.dataCessazioneVolontario && s.stato !== 'cessato'),
+    [tuttiVolontariStorico]
+  );
+
+  const volontariVisibili = mostraCessati ? tuttiVolontariStorico : volontariAttivi;
+  const volontariCessatiCount = Math.max(0, tuttiVolontariStorico.length - volontariAttivi.length);
+
+  const volontariScoperti = volontariAttivi.filter(
     (v) => !v.scadenzaAssicurazioneVolontario || v.scadenzaAssicurazioneVolontario < oggi
   ).length;
 
-  // Verifica stato tessera da codice QR (formato: APS-TESSERA-<numero>-<CF>)
+  // Verifica stato tessera da codice QR (formato: APS-<numero>-<CF>)
   const esitoVerifica = useMemo(() => {
     const q = codiceVerifica.trim().toUpperCase();
     if (!q) return null;
@@ -43,26 +55,37 @@ export default function ModuloVolontariTessere({ soci }: Props) {
     });
 
     if (!match) return { trovato: false as const };
+    const quotaValida = Boolean(match.scadenzaQuota && match.scadenzaQuota >= oggi);
+    const inRegola = match.stato === 'attivo' && quotaValida;
+    const polizzaArt18Ok =
+      !match.isVolontario ||
+      Boolean(
+        match.scadenzaAssicurazioneVolontario &&
+          match.scadenzaAssicurazioneVolontario >= oggi &&
+          !match.dataCessazioneVolontario
+      );
     return {
       trovato: true as const,
       socio: match,
-      inRegola: match.scadenzaQuota >= oggi
+      inRegola,
+      quotaValida,
+      polizzaArt18Ok,
     };
   }, [codiceVerifica, soci, oggi]);
 
-  // Stampa Registro Volontari Vidimabile (D.M. 06/10/2021)
+  // Stampa Registro Volontari Vidimabile (D.M. 06/10/2021) — include storico cessati
   const stampaRegistroVolontari = () => {
-    const righeHtml = volontari
+    const righeHtml = tuttiVolontariStorico
       .map(
         (v, idx) => `
         <tr>
           <td class="pdf-text-center pdf-nowrap">${idx + 1}</td>
           <td class="pdf-nowrap">#${String(v.numeroTessera).padStart(3, '0')}</td>
-          <td><strong>${escapeHtml(v.cognome)} ${escapeHtml(v.nome)}</strong></td>
+          <td><strong>${escapeHtml(v.cognome)} ${escapeHtml(v.nome)}</strong>${v.dataCessazioneVolontario ? ` <span style="font-size:8px;color:#64748b;">(Cessato il ${escapeHtml(v.dataCessazioneVolontario)})</span>` : ''}</td>
           <td class="pdf-nowrap">${escapeHtml(v.codiceFiscale || '-')}</td>
           <td>${escapeHtml(v.dataNascita || '-')} (${escapeHtml(v.luogoNascita || '-')})</td>
-          <td class="pdf-nowrap">${escapeHtml(v.dataAmmissione)}</td>
-          <td class="pdf-nowrap">${escapeHtml(v.scadenzaAssicurazioneVolontario || 'NON INSERITA')}</td>
+          <td class="pdf-nowrap">${escapeHtml(v.dataInizioVolontariato || v.dataAmmissione)}</td>
+          <td class="pdf-nowrap">${escapeHtml(v.scadenzaAssicurazioneVolontario || 'NON INSERITA')}${v.numeroPolizzaVolontario ? `<br/><span style="font-size:8px;">Pol. ${escapeHtml(v.numeroPolizzaVolontario)}</span>` : ''}</td>
         </tr>
       `
       )
@@ -75,10 +98,10 @@ export default function ModuloVolontariTessere({ soci }: Props) {
             <th style="width:6%;" class="pdf-text-center">Progr.</th>
             <th style="width:8%;">Tessera</th>
             <th style="width:22%;">Cognome e Nome</th>
-            <th style="width:17%;">Codice Fiscale</th>
-            <th style="width:22%;">Data e Luogo Nascita</th>
-            <th style="width:12%;">Inizio Attività</th>
-            <th style="width:13%;">Scad. Polizza Art. 18</th>
+            <th style="width:16%;">Codice Fiscale</th>
+            <th style="width:21%;">Data e Luogo Nascita</th>
+            <th style="width:11%;">Inizio Attività</th>
+            <th style="width:16%;">Polizza Art. 18 (Scad. / N.)</th>
           </tr>
         </thead>
         <tbody>
@@ -94,7 +117,7 @@ export default function ModuloVolontariTessere({ soci }: Props) {
     stampaDocumentoHtml('Registro dei Volontari non Occasionali', corpoHtml, {
       orientamento: 'landscape',
       mostraIntestazioneStandard: true,
-      sottotitolo: `Tenuto ai sensi dell&apos;art. 17, comma 1, D.Lgs. 117/2017 e D.M. 06/10/2021 · Iscritti: <strong>${volontari.length}</strong>`,
+      sottotitolo: `Tenuto ai sensi dell&apos;art. 17, comma 1, D.Lgs. 117/2017 e D.M. 06/10/2021 · Attivi: <strong>${volontariAttivi.length}</strong> · Storico totale: <strong>${tuttiVolontariStorico.length}</strong>`,
       notaFeq: 'Registro Volontari (Art. 17 c.1 CTS, D.M. 06/10/2021): se tenuto in modalità informatica richiede vidimazione/apposizione esterna di Firma Elettronica Qualificata (FEQ) e marca temporale del Legale Rappresentante. La firma grafica ha valore solo per copia interna.',
     });
   };
@@ -135,7 +158,7 @@ export default function ModuloVolontariTessere({ soci }: Props) {
               {!esitoVerifica.trovato ? (
                 <div className="font-semibold">Nessuna tessera corrispondente trovata nel database.</div>
               ) : (
-                <div className="flex items-center justify-between">
+                <div className="flex flex-wrap items-center justify-between gap-2">
                   <div>
                     <div className="font-bold text-base">
                       {esitoVerifica.socio.cognome} {esitoVerifica.socio.nome} (#
@@ -143,8 +166,23 @@ export default function ModuloVolontariTessere({ soci }: Props) {
                     </div>
                     <div className="text-xs mt-0.5">
                       Qualifica: <span className="uppercase font-semibold">{esitoVerifica.socio.qualifica}</span> ·
-                      Scadenza Quota: <strong>{esitoVerifica.socio.scadenzaQuota}</strong>
+                      Stato: <span className="uppercase font-semibold">{esitoVerifica.socio.stato}</span> ·
+                      Scadenza Quota: <strong>{esitoVerifica.socio.scadenzaQuota || '—'}</strong>
                     </div>
+                    {esitoVerifica.socio.isVolontario && (
+                      <div className="text-[11px] mt-1">
+                        {esitoVerifica.polizzaArt18Ok ? (
+                          <span className="text-emerald-700 font-semibold">
+                            Polizza Art. 18 attiva fino al {esitoVerifica.socio.scadenzaAssicurazioneVolontario}
+                            {esitoVerifica.socio.numeroPolizzaVolontario ? ` (N. ${esitoVerifica.socio.numeroPolizzaVolontario})` : ''}
+                          </span>
+                        ) : (
+                          <span className="text-red-700 font-bold">
+                            Attenzione: Polizza volontario Art. 18 mancante, scaduta o cessata
+                          </span>
+                        )}
+                      </div>
+                    )}
                   </div>
                   {esitoVerifica.inRegola ? (
                     <span className="inline-flex items-center gap-1 font-bold text-emerald-700">
@@ -152,7 +190,7 @@ export default function ModuloVolontariTessere({ soci }: Props) {
                     </span>
                   ) : (
                     <span className="inline-flex items-center gap-1 font-bold text-red-700">
-                      <XCircle className="w-6 h-6" /> SCADUTA
+                      <XCircle className="w-6 h-6" /> {esitoVerifica.socio.stato !== 'attivo' ? esitoVerifica.socio.stato.toUpperCase() : 'SCADUTA'}
                     </span>
                   )}
                 </div>
@@ -193,7 +231,7 @@ export default function ModuloVolontariTessere({ soci }: Props) {
             >
               <div className="space-y-1">
                 <div className="text-[10px] uppercase tracking-widest text-white/80 font-bold">
-                  {BRAND.nomeEnte}
+                  {denominazioneEnte}
                 </div>
                 <div className="text-lg font-bold">
                   {tesseraSelezionata.cognome} {tesseraSelezionata.nome}
@@ -230,7 +268,8 @@ export default function ModuloVolontariTessere({ soci }: Props) {
               Registro Volontari ETS (Art. 17-18 D.Lgs. 117/2017)
             </h3>
             <p className="text-xs text-slate-500">
-              Totale volontari iscritti: <strong>{volontari.length}</strong> ·{' '}
+              Volontari attivi: <strong>{volontariAttivi.length}</strong>
+              {volontariCessatiCount > 0 ? ` · Cessati in storico: ${volontariCessatiCount}` : ''} ·{' '}
               {volontariScoperti > 0 ? (
                 <span className="text-red-600 font-bold">
                   Attenzione: {volontariScoperti} volontari con polizza assicurativa scaduta o mancante!
@@ -243,12 +282,24 @@ export default function ModuloVolontariTessere({ soci }: Props) {
             </p>
           </div>
 
-          <button
-            onClick={stampaRegistroVolontari}
-            className="inline-flex items-center gap-2 px-4 py-2 bg-purple-800 hover:bg-purple-700 text-white rounded-lg text-sm font-semibold"
-          >
-            <Printer className="w-4 h-4" /> Stampa Registro Vidimabile
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            {volontariCessatiCount > 0 && (
+              <label className="inline-flex items-center gap-1.5 text-xs text-slate-700 px-3 py-2 rounded-lg border border-slate-300 bg-slate-50 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={mostraCessati}
+                  onChange={(e) => setMostraCessati(e.target.checked)}
+                />
+                Mostra cessati ({volontariCessatiCount})
+              </label>
+            )}
+            <button
+              onClick={stampaRegistroVolontari}
+              className="inline-flex items-center gap-2 px-4 py-2 bg-purple-800 hover:bg-purple-700 text-white rounded-lg text-sm font-semibold"
+            >
+              <Printer className="w-4 h-4" /> Stampa Registro Vidimabile
+            </button>
+          </div>
         </div>
 
         <div className="overflow-x-auto">
@@ -258,44 +309,69 @@ export default function ModuloVolontariTessere({ soci }: Props) {
                 <th className="py-2.5 px-4 font-bold">Tessera</th>
                 <th className="py-2.5 px-4 font-bold">Volontario</th>
                 <th className="py-2.5 px-4 font-bold">Codice Fiscale</th>
+                <th className="py-2.5 px-4 font-bold">Inizio / Cessazione</th>
                 <th className="py-2.5 px-4 font-bold">Copertura Assicurativa (Art. 18)</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-200">
-              {volontari.length === 0 ? (
+              {volontariVisibili.length === 0 ? (
                 <tr>
-                  <td colSpan={4} className="py-6 text-center text-slate-400">
+                  <td colSpan={5} className="py-6 text-center text-slate-400">
                     Nessun volontario attivo. Per aggiungere un volontario, modifica la sua scheda nel Libro Soci e spunta "Iscritto nel Registro Volontari".
                   </td>
                 </tr>
               ) : (
-                volontari.map((v) => {
+                volontariVisibili.map((v) => {
+                  const cessato = Boolean(v.dataCessazioneVolontario) || v.stato === 'cessato';
                   const assicurato =
-                    v.scadenzaAssicurazioneVolontario && v.scadenzaAssicurazioneVolontario >= oggi;
+                    !cessato &&
+                    Boolean(v.scadenzaAssicurazioneVolontario && v.scadenzaAssicurazioneVolontario >= oggi);
                   return (
-                    <tr key={v.id} className="hover:bg-slate-50">
+                    <tr key={v.id} className={`hover:bg-slate-50 ${cessato ? 'opacity-70 bg-slate-50/60' : ''}`}>
                       <td className="py-2.5 px-4 font-mono font-bold text-purple-900">
                         #{String(v.numeroTessera).padStart(3, '0')}
                       </td>
                       <td className="py-2.5 px-4 font-semibold text-slate-800">
                         {v.cognome} {v.nome}
+                        {cessato && (
+                          <span className="ml-2 px-1.5 py-0.5 rounded bg-slate-200 text-slate-700 text-[10px] font-bold uppercase">
+                            Cessato
+                          </span>
+                        )}
                       </td>
                       <td className="py-2.5 px-4 font-mono text-xs text-slate-600">
                         {v.codiceFiscale || '-'}
                       </td>
-                      <td className="py-2.5 px-4">
-                        {assicurato ? (
-                          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
-                            <ShieldCheck className="w-3.5 h-3.5" /> Attiva fino al {v.scadenzaAssicurazioneVolontario}
-                          </span>
-                        ) : (
-                          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-red-50 text-red-700 border border-red-200">
-                            <ShieldAlert className="w-3.5 h-3.5" />{' '}
-                            {v.scadenzaAssicurazioneVolontario
-                              ? `Scaduta il ${v.scadenzaAssicurazioneVolontario}`
-                              : 'Data polizza mancante'}
-                          </span>
+                      <td className="py-2.5 px-4 font-mono text-xs text-slate-600">
+                        <div>Dal {v.dataInizioVolontariato || v.dataAmmissione}</div>
+                        {v.dataCessazioneVolontario && (
+                          <div className="text-slate-500">Al {v.dataCessazioneVolontario}</div>
                         )}
+                      </td>
+                      <td className="py-2.5 px-4">
+                        <div className="space-y-1">
+                          {cessato ? (
+                            <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-slate-100 text-slate-600 border border-slate-300">
+                              Storico chiuso
+                            </span>
+                          ) : assicurato ? (
+                            <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                              <ShieldCheck className="w-3.5 h-3.5" /> Attiva fino al {v.scadenzaAssicurazioneVolontario}
+                            </span>
+                          ) : (
+                            <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-red-50 text-red-700 border border-red-200">
+                              <ShieldAlert className="w-3.5 h-3.5" />{' '}
+                              {v.scadenzaAssicurazioneVolontario
+                                ? `Scaduta il ${v.scadenzaAssicurazioneVolontario}`
+                                : 'Data polizza mancante'}
+                            </span>
+                          )}
+                          {v.numeroPolizzaVolontario && (
+                            <div className="text-[11px] font-mono text-slate-500">
+                              Polizza n. {v.numeroPolizzaVolontario}
+                            </div>
+                          )}
+                        </div>
                       </td>
                     </tr>
                   );

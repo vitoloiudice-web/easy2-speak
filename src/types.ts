@@ -18,11 +18,16 @@ export interface Socio {
   stato: StatoSocio;
   isVolontario: boolean;
   scadenzaAssicurazioneVolontario?: string; // Art. 18 CTS
+  dataInizioVolontariato?: string; // D.M. 06/10/2021
+  dataCessazioneVolontario?: string; // Storico cessazione senza cancellare dal registro
+  numeroPolizzaVolontario?: string; // Estremi polizza Art. 18 CTS
   note?: string;
   // Sprint 22: consensi GDPR opzionali (retrocompatibili)
   consensoPrivacyData?: string; // YYYY-MM-DD data presa visione informativa
   consensoImmagini?: boolean; // pubblicazione foto/video istituzionali
   consensoComunicazioni?: boolean; // newsletter / avvisi WhatsApp o email
+  anonimizzatoIl?: string; // Art. 17 GDPR conciliato con Art. 2220 c.c.
+  aggiornatoIl?: string;
 }
 
 export type StorageProviderAllegato = 'firestore_base64' | 'firebase_storage';
@@ -65,6 +70,7 @@ export interface MovimentoPrimaNota {
   attoPresidenteId?: string;
   accantonamentoId?: string; // Collegamento opzionale su uscita per scalare residuo riserva vincolata
   rapportoId?: string; // Collegamento opzionale a Rapporto Istituzionale / Banca / Polizza / Progetto / Fornitore
+  tirocinioId?: string; // Collegamento opzionale a Tirocinio (indennità mensili / spese dedicate)
   // Sprint 24: classificazione per progetto / evento
   tagProgetto?: string;
   eventoId?: string;
@@ -91,8 +97,10 @@ export interface RiservaAccantonamento {
   dataCostituzione: string; // YYYY-MM-DD
   dataScadenzaVincolo?: string; // YYYY-MM-DD
   riferimentoAtto?: string;
+  movimentoOrigineId?: string; // Collegamento esplicito all'incasso A.5 / entrata che ha originato la riserva
   stato: StatoRiserva;
   note?: string;
+  aggiornatoIl?: string;
 }
 
 // Voci ufficiali Rendiconto per Cassa (Modello D - D.M. 05/03/2020)
@@ -154,10 +162,17 @@ export const VOCI_RUNTS_ENTRATE = [
     esempio: 'Il Comune eroga 2.500 € per sostenere un progetto sociale realizzato sul territorio.',
   },
   {
+    codice: 'A.9',
+    sezione: 'A) Attività di interesse generale',
+    label: 'A.9) Entrate da contratti con enti pubblici',
+    spiegazione: 'Sono i soldi incassati da Comuni, Regioni o scuole in base a contratti/appalti sinallagmatici di fornitura servizi (diversi dai contributi a fondo perduto A.8).',
+    esempio: 'Corrispettivo da gara/affidamento pubblico per gestione doposcuola: escluso da trasparenza L. 124/2017.',
+  },
+  {
     codice: 'A.10',
     sezione: 'A) Attività di interesse generale',
     label: 'A.10) Altre entrate da attività di interesse generale',
-    spiegazione: "È il cassetto per altre entrate legate alle attività principali che non rientrano nelle voci da A.1 a A.8.",
+    spiegazione: "È il cassetto per altre entrate legate alle attività principali che non rientrano nelle voci da A.1 a A.9.",
     esempio: "Indennizzo assicurativo incassato per un danno durante un'attività associativa.",
   },
   {
@@ -198,9 +213,37 @@ export const VOCI_RUNTS_ENTRATE = [
   {
     codice: 'E.1',
     sezione: 'E) Supporto generale',
-    label: 'E.1) Entrate da distacco del personale / Altre entrate supporto',
-    spiegazione: 'Sono soldi ricevuti per rimborsare spese generali di ufficio non legate a un singolo progetto oppure per personale prestato ad altri enti.',
+    label: 'E.1) Entrate da distacco del personale',
+    spiegazione: 'Sono i rimborsi incassati per personale temporaneamente distaccato presso altri enti.',
+    esempio: 'Rimborso ricevuto da un ente partner per personale in distacco.',
+  },
+  {
+    codice: 'E.2',
+    sezione: 'E) Supporto generale',
+    label: 'E.2) Altre entrate di supporto generale',
+    spiegazione: 'Sono entrate di supporto generale non legate al distacco del personale né alle attività A–D.',
     esempio: 'Rimborso forfettario ricevuto da un ente partner per spese condivise di segreteria.',
+  },
+  {
+    codice: 'E.3',
+    sezione: 'E) Supporto generale',
+    label: 'E.3) Rimborsi da attività di supporto generale',
+    spiegazione: 'Rimborsi o concorsi spesa specifici rientranti nella gestione interna e di supporto.',
+    esempio: 'Restituzione di cauzione o rimborso spese postali/amministrative.',
+  },
+  {
+    codice: 'E.4',
+    sezione: 'E) Supporto generale',
+    label: 'E.4) Altre entrate di supporto generale (residuali)',
+    spiegazione: 'Voce residuale per entrate di supporto non classificabili in E.1–E.3.',
+    esempio: 'Piccoli arrotondamenti attivi o sopravvenienze di gestione generale.',
+  },
+  {
+    codice: 'E.5',
+    sezione: 'E) Supporto generale',
+    label: 'E.5) Altri rimborsi spese diverse e indennizzi',
+    spiegazione: 'Restituzione di somme, acconti non spesi o indennizzi monetari residuali.',
+    esempio: 'Storno/rimborso di una commissione addebitata per errore dal fornitore.',
   },
 ] as const;
 
@@ -255,6 +298,13 @@ export const VOCI_RUNTS_USCITE = [
     esempio: 'Spesa pagata al grafico per preparare le grafiche promozionali degli sponsor.',
   },
   {
+    codice: 'B.3',
+    sezione: 'B) Attività diverse (Art. 6)',
+    label: 'B.3) Godimento beni di terzi e altre uscite (Att. diverse)',
+    spiegazione: 'Uscite per noleggi, affitti o costi vari dedicati esclusivamente ad attività diverse/secondarie.',
+    esempio: 'Noleggio di uno stand o attrezzatura usato solo per attività commerciale secondaria.',
+  },
+  {
     codice: 'C.1',
     sezione: 'C) Raccolte fondi (Art. 7)',
     label: 'C.1) Uscite per raccolte fondi abituali',
@@ -274,6 +324,13 @@ export const VOCI_RUNTS_USCITE = [
     label: 'D.1) Su rapporti bancari (commissioni, bolli bancari)',
     spiegazione: 'Sono i costi che la banca trattiene sul conto corrente o sulle carte, come commissioni dei bonifici e canone.',
     esempio: 'Addebito di 1 € per commissione bonifico o 5 € di canone mensile del conto.',
+  },
+  {
+    codice: 'D.2',
+    sezione: 'D) Attività finanziarie e patrimoniali',
+    label: 'D.2) Oneri finanziari e gestione patrimoniale',
+    spiegazione: 'Interessi passivi su finanziamenti o spese straordinarie legate a beni patrimoniali dell’ente.',
+    esempio: 'Interessi passivi su prestito bancario o manutenzione straordinaria di immobile di proprietà.',
   },
   {
     codice: 'E.1',
@@ -375,9 +432,11 @@ export interface VerbaleAssemblea {
   luogo: string;
   convocazioneRiferimento: '1ª Convocazione' | '2ª Convocazione';
   presentiIds: string[];
+  delegheCount?: number; // Art. 24 c.3 CTS (max 3 deleghe <= 500 soci, max 5 > 500)
   ordineDelGiorno: string;
   svolgimento: string;
   delibereSintesi: string;
+  aggiornatoIl?: string;
 }
 
 export interface ConvocazioneConsiglio {
@@ -482,6 +541,7 @@ export interface FatturaTesoriere {
   statoPagamento: 'da_pagare' | 'parzialmente_saldata' | 'pagata' | 'incassata' | 'annullata';
   registrataInPrimaNota?: boolean;
   rapportoId?: string; // Collegamento opzionale a Rapporto / Contratto / Progetto PA
+  tirocinioId?: string; // Collegamento opzionale a Tirocinio (polizze, servizi o note dedicate)
   note?: string;
 }
 
@@ -500,7 +560,8 @@ export type CollezioneSorgenteAlbo =
   | 'primanota'
   | 'accantonamenti_riserve'
   | 'documenti_statutari'
-  | 'rapporti_istituzionali';
+  | 'rapporti_istituzionali'
+  | 'tirocini';
 
 export type CategoriaDocumentoStatutario =
   | 'atto_costitutivo'
@@ -552,6 +613,7 @@ export interface VoceAlboProtocollo {
     | 'Cariche'
     | 'Costituzione & Statuto'
     | 'Rapporti & Contratti'
+    | 'Tirocini'
     | 'Protocollo Generale';
   acronimo?: AcronimoProtocollo;
   tipologia: string;
@@ -745,5 +807,121 @@ export interface AnagraficaEnte {
   firmaGraficaDataUrl?: string;
   applicaFirmaSuPdf?: boolean;
   mostraDicituraFeq?: boolean;
+  // Gestione esercizi chiusi/approvati e soglie L. 104/2024
+  eserciziChiusi?: string[];
+  haPersonalitaGiuridica?: boolean;
+  dipendentiMediAnno?: number;
+  regimeFiscaleXml?: string; // es. RF01 (ordinario) o RF19 (forfettario)
+  aggiornatoIl?: string;
+  aggiornatoDa?: string;
+}
+
+// Richiesta #71: Tirocini curriculari (D.M. 142/1998) ed extracurriculari (L.R. Puglia 26/2023)
+export type TipoTirocinio = 'curriculare' | 'extracurriculare';
+
+export type StatoTirocinio =
+  | 'bozza'
+  | 'in_attivazione'
+  | 'attivo'
+  | 'sospeso'
+  | 'concluso'
+  | 'interrotto';
+
+export type FasciaDurataTirocinio =
+  | 'ordinario' // min 2 mesi, max 6 mesi (proroghe incluse)
+  | 'stagionale' // min 1 mese, max 6 mesi
+  | 'svantaggiato' // fino a 12 mesi (L. 381/1991 o soggetti svantaggiati)
+  | 'disabilita'; // fino a 24 mesi (con validazione servizi competenti)
+
+export interface SoggettoPromotoreTirocinio {
+  denominazione: string;
+  tipologia: 'universita' | 'scuola_its' | 'ente_accreditato' | 'cpi_arlpal' | 'altro';
+  cfPiva?: string;
+  sede?: string;
+  referenteNome?: string;
+  referenteEmail?: string;
+  referenteTelefono?: string;
+  pec?: string;
+}
+
+export interface TutorOspitanteTirocinio {
+  caricaId?: string;
+  socioId?: string;
+  nomeCognome: string;
+  ruoloCarica: string; // es. Presidente, Consigliere Direttivo
+  competenze: string; // Requisito obbligatorio di qualificazione coerente col PFO/PFI
+  email?: string;
+  telefono?: string;
+}
+
+export interface PolizzaTirocinio {
+  inailPosizione?: string;
+  inailCarico?: 'promotore' | 'ospitante';
+  rctCompagnia?: string;
+  rctNumeroPolizza?: string;
+  rctScadenza?: string; // YYYY-MM-DD
+  rctCarico?: 'promotore' | 'ospitante';
+}
+
+export interface ConvenzioneTirocinio {
+  numeroRiferimento?: string;
+  dataStipula?: string; // YYYY-MM-DD
+  dataScadenza?: string; // YYYY-MM-DD
+  testoEditato: string;
+  personalizzata: boolean;
+  ultimoAggiornamento?: string;
+}
+
+export interface Tirocinio {
+  id: string;
+  protocollo?: string;
+  organoEmittente?: OrganoEmittenteProtocollo;
+  tipo: TipoTirocinio;
+  stato: StatoTirocinio;
+  fasciaDurata: FasciaDurataTirocinio;
+  // Anagrafica tirocinante
+  nomeTirocinante: string;
+  cognomeTirocinante: string;
+  codiceFiscaleTirocinante: string;
+  dataNascita?: string; // YYYY-MM-DD
+  emailTirocinante?: string;
+  telefonoTirocinante?: string;
+  minorenne?: boolean;
+  tutoreLegaleMinore?: string;
+  socioIdCollegato?: string; // Eventuale collegamento anagrafico (bloccato se volontario attivo su tirocinio indennizzato)
+  // Ente formativo / Soggetto promotore
+  promotore: SoggettoPromotoreTirocinio;
+  // Tutor aziendale / ospitante (Presidente o membro CD)
+  tutorOspitante: TutorOspitanteTirocinio;
+  tutorPromotoreNome?: string;
+  tutorPromotoreContatti?: string;
+  // Durata, orario e sede
+  dataInizio: string; // YYYY-MM-DD
+  dataFine: string; // YYYY-MM-DD
+  sedeSvolgimento?: string;
+  oreSettimanali: number;
+  oreCcnlSettimanali?: number; // Default 40h per calcolo soglia 70% indennità ridotta Puglia
+  monteOreTotale?: number;
+  // Indennità (obbligatoria su extracurriculare L.R. Puglia 26/2023)
+  indennitaMensileEur: number;
+  rimborsoSpesePrevisto?: boolean;
+  // Obblighi normativi & sicurezza
+  polizza: PolizzaTirocinio;
+  unilavInviato?: boolean; // Obbligatorio preventivo per extracurriculari
+  unilavCodice?: string;
+  unilavData?: string; // YYYY-MM-DD
+  sicurezza81FormazioneOk?: boolean; // D.Lgs. 81/2008
+  divietoSostituzioneConfermato?: boolean; // Non sostituisce lavoratori in ferie/malattia/picchi
+  confermaCurriculareZeroVolontari?: boolean; // Policy A: presa d'atto esplicita su curriculare gratuito con 0 volontari
+  rispettoLegge68?: boolean; // Ove applicabile
+  // Obiettivi formativi PFO / PFI
+  areaAttivita?: string;
+  obiettiviFormativi?: string;
+  attivitaPreviste?: string;
+  // Convenzione editabile & collegamenti
+  convenzione: ConvenzioneTirocinio;
+  rapportoId?: string; // Collegamento opzionale a Rapporti & Contratti
+  note?: string;
+  creatoIl: string;
   aggiornatoIl?: string;
 }

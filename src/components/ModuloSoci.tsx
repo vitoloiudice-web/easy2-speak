@@ -3,10 +3,11 @@ import {
   collection, addDoc, updateDoc, deleteDoc, doc, writeBatch
 } from 'firebase/firestore';
 import { db } from '../firebase';
-import { type Socio, type QualificaSocio, type CanaleContabile } from '../types';
+import { type AnagraficaEnte, type CaricaAssociativa, type MovimentoPrimaNota, type RichiestaRimborsoSpese, type Socio, type QualificaSocio, type CanaleContabile, type TurnoEvento, type VerbaleAssemblea, type VerbaleConsiglio } from '../types';
 import { BRAND } from '../branding';
 import { generaNumeroProtocollo } from '../utils/protocollo';
-import { escapeHtml, stampaDocumentoHtml } from '../utils/stampa';
+import { annoLocale, formatEuro, oggiLocaleIso } from '../utils/date';
+import { escapeHtml, formatDenominazioneEnte, stampaDocumentoHtml } from '../utils/stampa';
 import { useDialog } from './DialogProvider';
 import {
   UserPlus, Search, MessageCircle, Download, Upload,
@@ -18,9 +19,26 @@ import { GuidaModulo } from './ui/GuidaModulo';
 interface Props {
   soci: Socio[];
   protocolliEsistenti?: string[];
+  anagraficaEnte?: AnagraficaEnte | null;
+  movimenti?: MovimentoPrimaNota[];
+  cariche?: CaricaAssociativa[];
+  rimborsi?: RichiestaRimborsoSpese[];
+  turni?: TurnoEvento[];
+  verbAssemblee?: VerbaleAssemblea[];
+  verbConsigli?: VerbaleConsiglio[];
 }
 
-export default function ModuloSoci({ soci, protocolliEsistenti = [] }: Props) {
+export default function ModuloSoci({
+  soci,
+  protocolliEsistenti = [],
+  anagraficaEnte = null,
+  movimenti = [],
+  cariche = [],
+  rimborsi = [],
+  turni = [],
+  verbAssemblee = [],
+  verbConsigli = [],
+}: Props) {
   const { conferma, notifica } = useDialog();
   const [ricerca, setRicerca] = useState('');
   const [filtroStato, setFiltroStato] = useState<'tutti' | 'regola' | 'scaduti' | 'volontari'>('tutti');
@@ -39,8 +57,9 @@ export default function ModuloSoci({ soci, protocolliEsistenti = [] }: Props) {
   const [rinnovoStampaRicevuta, setRinnovoStampaRicevuta] = useState(true);
   const [rinnovoSalvataggio, setRinnovoSalvataggio] = useState(false);
 
-  const oggi = new Date().toISOString().split('T')[0];
-  const fineAnnoCorrente = `${new Date().getFullYear()}-12-31`;
+  const oggi = oggiLocaleIso();
+  const annoCorrente = annoLocale();
+  const fineAnnoCorrente = `${annoCorrente}-12-31`;
 
   // Calcolo prossimo numero tessera progressivo
   const prossimoNumeroTessera = useMemo(() => {
@@ -108,24 +127,108 @@ export default function ModuloSoci({ soci, protocolliEsistenti = [] }: Props) {
 
   const salvaSocio = async (e: React.FormEvent) => {
     e.preventDefault();
+    const cfNorm = form.codiceFiscale.toUpperCase().replace(/\s+/g, '');
+    const tesseraNum = Number(form.numeroTessera);
+
+    const dupTessera = soci.find(
+      (s) => s.id !== socioInModifica?.id && s.numeroTessera === tesseraNum
+    );
+    if (dupTessera) {
+      notifica(
+        `Numero tessera #${tesseraNum} già assegnato a ${dupTessera.cognome} ${dupTessera.nome}.`,
+        'error'
+      );
+      return;
+    }
+
+    if (cfNorm) {
+      const dupCf = soci.find(
+        (s) =>
+          s.id !== socioInModifica?.id &&
+          (s.codiceFiscale || '').toUpperCase().replace(/\s+/g, '') === cfNorm
+      );
+      if (dupCf) {
+        notifica(
+          `Codice fiscale "${cfNorm}" già presente per ${dupCf.cognome} ${dupCf.nome} (Tessera #${dupCf.numeroTessera}).`,
+          'error'
+        );
+        return;
+      }
+    }
+
     const payload = {
       ...form,
-      codiceFiscale: form.codiceFiscale.toUpperCase().trim(),
-      telefono: form.telefono.replace(/\s+/g, '')
+      numeroTessera: tesseraNum,
+      codiceFiscale: cfNorm,
+      telefono: form.telefono.replace(/\s+/g, ''),
+      aggiornatoIl: new Date().toISOString(),
     };
 
-    if (socioInModifica) {
-      await updateDoc(doc(db, 'soci', socioInModifica.id), payload);
-    } else {
-      await addDoc(collection(db, 'soci'), payload);
+    try {
+      if (socioInModifica) {
+        await updateDoc(doc(db, 'soci', socioInModifica.id), payload);
+        notifica('Scheda socio aggiornata.', 'success');
+      } else {
+        await addDoc(collection(db, 'soci'), payload);
+        notifica(`Socio ${payload.cognome} ${payload.nome} inserito (#${tesseraNum}).`, 'success');
+      }
+      setModaleAperto(false);
+    } catch (err: any) {
+      notifica(err?.message || 'Errore durante il salvataggio del socio.', 'error');
     }
-    setModaleAperto(false);
+  };
+
+  const contaRiferimentiSocio = (socioId: string) => {
+    const movC = movimenti.filter((m) => m.socioId === socioId).length;
+    const carC = cariche.filter((c) => c.socioId === socioId).length;
+    const rimC = rimborsi.filter((r) => r.socioId === socioId).length;
+    const turC = turni.filter(
+      (t) => (t.assegnatiIds || []).includes(socioId) || (t.presentiIds || []).includes(socioId)
+    ).length;
+    const vaC = verbAssemblee.filter((v) => (v.presentiIds || []).includes(socioId)).length;
+    const vcC = verbConsigli.filter((v) => (v.presentiIds || []).includes(socioId)).length;
+    return { movC, carC, rimC, turC, vaC, vcC, totale: movC + carC + rimC + turC + vaC + vcC };
   };
 
   const eliminaSocio = async (socio: Socio) => {
+    const rif = contaRiferimentiSocio(socio.id);
+    if (rif.totale > 0) {
+      const okCessa = await conferma({
+        titolo: 'Socio collegato ad atti o movimenti storici',
+        messaggio: `${socio.cognome} ${socio.nome} è collegato a ${rif.totale} record (Prima Nota: ${rif.movC}, Cariche: ${rif.carC}, Rimborsi: ${rif.rimC}, Turni: ${rif.turC}, Verbali: ${rif.vaC + rif.vcC}). Per preservare l'integrità storica (Art. 2220 c.c. / RUNTS) l'eliminazione definitiva è bloccata. Vuoi impostarlo come "Cessato" e anonimizzare recapiti personali (Art. 17 GDPR)?`,
+        testoConferma: 'Cessa e Anonimizza Recapiti',
+      });
+      if (!okCessa) return;
+      try {
+        await updateDoc(doc(db, 'soci', socio.id), {
+          stato: 'cessato',
+          isVolontario: false,
+          dataCessazioneVolontario: socio.dataCessazioneVolontario || oggi,
+          indirizzo: '',
+          telefono: '',
+          email: '',
+          dataNascita: '',
+          luogoNascita: '',
+          anonimizzatoIl: new Date().toISOString(),
+          aggiornatoIl: new Date().toISOString(),
+        });
+        if (socioInModifica?.id === socio.id) {
+          setSocioInModifica(null);
+          setModaleAperto(false);
+        }
+        notifica(
+          `Socio #${socio.numeroTessera} impostato come cessato con recapiti anonimizzati (storico contabile conservato).`,
+          'success'
+        );
+      } catch (err: any) {
+        notifica(err?.message || 'Errore durante la cessazione/anonimizzazione.', 'error');
+      }
+      return;
+    }
+
     const ok = await conferma({
       titolo: 'Elimina Socio',
-      messaggio: `Confermi l'eliminazione di ${socio.cognome} ${socio.nome} dal Libro Soci?`,
+      messaggio: `Confermi l'eliminazione definitiva di ${socio.cognome} ${socio.nome} dal Libro Soci?`,
     });
     if (!ok) return;
     try {
@@ -163,9 +266,10 @@ export default function ModuloSoci({ soci, protocolliEsistenti = [] }: Props) {
     canale: CanaleContabile;
     nuovaScadenza: string;
   }) => {
-    const importoFmt = new Intl.NumberFormat('it-IT', { style: 'currency', currency: 'EUR' }).format(
-      params.importo
-    );
+    const importoFmt = formatEuro(params.importo);
+    const notaFiscale = anagraficaEnte?.iscrittaRunts
+      ? 'Operazione non rilevante ai fini IVA fino al 31/12/2035 (art. 4 D.P.R. 633/72) e disciplinata ai fini IRES dal Codice del Terzo Settore (artt. 79 e 85 D.Lgs. 117/2017, dal 01/01/2026).'
+      : 'Operazione fuori campo IVA ai sensi art. 4 D.P.R. 633/72 (proroga 31/12/2035); verificare regime IRES (ETS RUNTS art. 79/85 CTS).';
     const bodyHtml = `
       <div class="doc-box">
         <p><strong>Protocollo / N.:</strong> ${escapeHtml(params.protocollo)} &nbsp;|&nbsp; <strong>Data:</strong> ${escapeHtml(params.dataPagamento)}</p>
@@ -174,7 +278,7 @@ export default function ModuloSoci({ soci, protocolliEsistenti = [] }: Props) {
         <p><strong>Causale:</strong> Rinnovo quota associativa annuale — validità fino al ${escapeHtml(params.nuovaScadenza)}</p>
         <p><strong>Modalità:</strong> ${params.canale === 'banca' ? 'Mezzo tracciabile (Banca/Bonifico/POS)' : 'Contanti'}</p>
         <div class="doc-amount">Importo: ${escapeHtml(importoFmt)}</div>
-        <div class="doc-note">Operazione fuori campo IVA ai sensi dell'art. 4 D.P.R. 633/72 e art. 148 TUIR.</div>
+        <div class="doc-note">${notaFiscale}</div>
         <div class="doc-sign-row">
           <div class="doc-sign-col"></div>
           <div class="doc-sign-col" style="text-align:right;">Il Tesoriere / Legale Rappresentante<br/><br/>___________________________</div>
@@ -199,15 +303,17 @@ export default function ModuloSoci({ soci, protocolliEsistenti = [] }: Props) {
 
     setRinnovoSalvataggio(true);
     try {
-      await updateDoc(doc(db, 'soci', socioRinnovo.id), {
+      const protQuota = generaNumeroProtocollo(rinnovoDataPagamento, protocolliEsistenti, 'TE');
+      const batch = writeBatch(db);
+      batch.update(doc(db, 'soci', socioRinnovo.id), {
         scadenzaQuota: rinnovoNuovaScadenza,
         stato: 'attivo',
+        aggiornatoIl: new Date().toISOString(),
       });
 
-      const protQuota = generaNumeroProtocollo(rinnovoDataPagamento, protocolliEsistenti, 'TE');
-
       if (rinnovoRegistraPrimaNota) {
-        await addDoc(collection(db, 'primanota'), {
+        const movRef = doc(collection(db, 'primanota'));
+        batch.set(movRef, {
           protocollo: protQuota,
           organoEmittente: 'TE',
           data: rinnovoDataPagamento,
@@ -222,6 +328,8 @@ export default function ModuloSoci({ soci, protocolliEsistenti = [] }: Props) {
           allegati: [],
         });
       }
+
+      await batch.commit();
 
       const socioSnapshot = socioRinnovo;
       setSocioRinnovo(null);
@@ -264,7 +372,7 @@ export default function ModuloSoci({ soci, protocolliEsistenti = [] }: Props) {
           <strong>Qualifica richiesta:</strong> ${escapeHtml(s.qualifica)} &nbsp;|&nbsp; <strong>Volontario Art. 17 CTS:</strong> ${s.isVolontario ? 'SÌ' : 'NO'}
         </p>
         <p>
-          Il/La sottoscritto/a chiede di essere ammesso/a quale socio/a di <strong>${escapeHtml(BRAND.nomeEnte)}</strong>,
+          Il/La sottoscritto/a chiede di essere ammesso/a quale socio/a di <strong>${escapeHtml(formatDenominazioneEnte(anagraficaEnte))}</strong>,
           dichiarando di condividere le finalità istituzionali e di accettare lo Statuto sociale e gli eventuali regolamenti interni.
         </p>
         <h3 class="doc-sec">Informativa Sintetica e Consensi Privacy (Art. 13 GDPR)</h3>
@@ -352,7 +460,9 @@ export default function ModuloSoci({ soci, protocolliEsistenti = [] }: Props) {
           .filter(Boolean)
       );
 
-      const batch = writeBatch(db);
+      let batch = writeBatch(db);
+      let opsInBatch = 0;
+      const MAX_OPS_BATCH = 400;
       let tesseraCorrente = prossimoNumeroTessera;
       let importati = 0;
       let duplicatiSaltati = 0;
@@ -389,9 +499,15 @@ export default function ModuloSoci({ soci, protocolliEsistenti = [] }: Props) {
           isVolontario: false
         });
         importati++;
+        opsInBatch++;
+        if (opsInBatch >= MAX_OPS_BATCH) {
+          await batch.commit();
+          batch = writeBatch(db);
+          opsInBatch = 0;
+        }
       }
 
-      if (importati > 0) {
+      if (opsInBatch > 0) {
         await batch.commit();
       }
       const msg =
@@ -828,18 +944,60 @@ export default function ModuloSoci({ soci, protocolliEsistenti = [] }: Props) {
                       Iscritto nel Registro Volontari (Art. 17-18 CTS)
                     </label>
                     {form.isVolontario && (
-                      <div>
-                        <label className="block text-xs font-bold text-purple-800 mb-1">
-                          Scadenza Polizza Assicurativa Obbligatoria
-                        </label>
-                        <input
-                          type="date"
-                          value={form.scadenzaAssicurazioneVolontario || ''}
-                          onChange={(e) =>
-                            setForm({ ...form, scadenzaAssicurazioneVolontario: e.target.value })
-                          }
-                          className="w-full px-3 py-1.5 border border-purple-300 rounded-lg bg-white"
-                        />
+                      <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+                        <div>
+                          <label className="block text-xs font-bold text-purple-800 mb-1">
+                            Scadenza Polizza Assicurativa Obbligatoria
+                          </label>
+                          <input
+                            type="date"
+                            value={form.scadenzaAssicurazioneVolontario || ''}
+                            onChange={(e) =>
+                              setForm({ ...form, scadenzaAssicurazioneVolontario: e.target.value })
+                            }
+                            className="w-full px-3 py-1.5 border border-purple-300 rounded-lg bg-white"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-xs font-bold text-purple-800 mb-1">
+                            N. Polizza Art. 18 (opzionale)
+                          </label>
+                          <input
+                            type="text"
+                            value={form.numeroPolizzaVolontario || ''}
+                            onChange={(e) =>
+                              setForm({ ...form, numeroPolizzaVolontario: e.target.value })
+                            }
+                            placeholder="es. POL-2026-001"
+                            className="w-full px-3 py-1.5 border border-purple-300 rounded-lg bg-white font-mono text-xs"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-xs font-bold text-purple-800 mb-1">
+                            Data Inizio Attività Volontariato
+                          </label>
+                          <input
+                            type="date"
+                            value={form.dataInizioVolontariato || ''}
+                            onChange={(e) =>
+                              setForm({ ...form, dataInizioVolontariato: e.target.value })
+                            }
+                            className="w-full px-3 py-1.5 border border-purple-300 rounded-lg bg-white"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-xs font-bold text-purple-800 mb-1">
+                            Data Cessazione (se non più attivo)
+                          </label>
+                          <input
+                            type="date"
+                            value={form.dataCessazioneVolontario || ''}
+                            onChange={(e) =>
+                              setForm({ ...form, dataCessazioneVolontario: e.target.value })
+                            }
+                            className="w-full px-3 py-1.5 border border-purple-300 rounded-lg bg-white"
+                          />
+                        </div>
                       </div>
                     )}
                   </div>

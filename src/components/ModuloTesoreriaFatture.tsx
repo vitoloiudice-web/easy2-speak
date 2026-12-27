@@ -1,7 +1,8 @@
 import React, { useState, useMemo } from 'react';
-import { collection, addDoc, updateDoc, deleteDoc, doc } from 'firebase/firestore';
+import { collection, addDoc, updateDoc, deleteDoc, doc, writeBatch } from 'firebase/firestore';
 import { db } from '../firebase';
 import { BRAND } from '../branding';
+import { oggiLocaleIso } from '../utils/date';
 import {
   formatEuro,
   generaNumeroProtocollo,
@@ -29,6 +30,7 @@ import {
   type RapportoIstituzionale,
   type RigaFattura,
   type TipoDocumentoFattura,
+  type Tirocinio,
 } from '../types';
 import { useDialog } from './DialogProvider';
 import {
@@ -53,6 +55,7 @@ interface Props {
   fatture: FatturaTesoriere[];
   movimenti?: MovimentoPrimaNota[];
   rapporti?: RapportoIstituzionale[];
+  tirocini?: Tirocinio[];
   protocolliEsistenti: string[];
 }
 
@@ -110,10 +113,11 @@ export default function ModuloTesoreriaFatture({
   fatture,
   movimenti = [],
   rapporti = [],
+  tirocini = [],
   protocolliEsistenti,
 }: Props) {
   const { conferma, notifica } = useDialog();
-  const oggi = new Date().toISOString().split('T')[0];
+  const oggi = oggiLocaleIso();
 
   const [filtroDirezione, setFiltroDirezione] = useState<'tutte' | FatturaTesoriere['direzione']>('tutte');
   const [filtroStato, setFiltroStato] = useState<FiltroStatoScadenzario>('tutti');
@@ -141,6 +145,7 @@ export default function ModuloTesoreriaFatture({
   const [pecTerzo, setPecTerzo] = useState('');
   const [statoPagamento, setStatoPagamento] = useState<FatturaTesoriere['statoPagamento']>('da_pagare');
   const [rapportoId, setRapportoId] = useState('');
+  const [tirocinioId, setTirocinioId] = useState('');
   const [righe, setRighe] = useState<RigaFattura[]>([
     { descrizione: '', quantita: 1, prezzoUnitario: 0, aliquotaIvaPct: 0 },
   ]);
@@ -289,6 +294,7 @@ export default function ModuloTesoreriaFatture({
     setPecTerzo('');
     setStatoPagamento('da_pagare');
     setRapportoId('');
+    setTirocinioId('');
     setRighe([{ descrizione: '', quantita: 1, prezzoUnitario: 0, aliquotaIvaPct: 0 }]);
     setNote('');
     setModaleAperta(true);
@@ -329,6 +335,7 @@ export default function ModuloTesoreriaFatture({
     setPecTerzo(f.pecTerzo || '');
     setStatoPagamento(f.statoPagamento);
     setRapportoId(f.rapportoId || '');
+    setTirocinioId(f.tirocinioId || '');
     setRighe(
       f.righe?.length
         ? f.righe.map((r) => ({ ...r }))
@@ -369,16 +376,71 @@ export default function ModuloTesoreriaFatture({
     }));
 
     const tot = calcolaTotaliRighe(righeValide);
+    const numTrim = numeroFattura.trim();
+    const annoDoc = (dataEmissione || oggi).slice(0, 4);
+    const dupNum = fatture.find(
+      (x) =>
+        x.id !== fatturaInModifica?.id &&
+        x.direzione === direzione &&
+        getTipoDocumentoFattura(x) === tipoDocumento &&
+        (x.dataEmissione || '').slice(0, 4) === annoDoc &&
+        x.numeroFattura.trim().toUpperCase() === numTrim.toUpperCase()
+    );
+    if (dupNum) {
+      notifica(`Numero documento "${numTrim}" già presente nell'anno ${annoDoc} per questa tipologia/direzione.`, 'error');
+      return;
+    }
+
+    if (dataScadenza.trim() && dataEmissione && dataScadenza.trim() < dataEmissione) {
+      notifica('La data di scadenza non può essere antecedente alla data di emissione.', 'error');
+      return;
+    }
+
     const prot =
       protocollo.trim() ||
       generaNumeroProtocollo(dataEmissione, protocolliEsistenti, organoEmittente);
+    const protDup =
+      prot.toUpperCase() !== (fatturaInModifica?.protocollo || '').trim().toUpperCase() &&
+      protocolliEsistenti.some((p) => p.trim().toUpperCase() === prot.toUpperCase());
+    if (protDup) {
+      const okDup = await conferma({
+        titolo: 'Protocollo già esistente',
+        messaggio: `Il protocollo "${prot}" risulta già assegnato in Albo. Continuare comunque?`,
+        testoConferma: 'Salva comunque',
+      });
+      if (!okDup) return;
+    }
+
+    if (fatturaInModifica) {
+      const stEsistente = statiFatture.get(fatturaInModifica.id);
+      if (stEsistente && tot.totaleDocumento + 0.005 < stEsistente.totaleRegolato) {
+        notifica(
+          `Il totale documento (${formatEuro(tot.totaleDocumento)}) non può essere inferiore a quanto già regolato in Prima Nota (${formatEuro(stEsistente.totaleRegolato)}).`,
+          'error'
+        );
+        return;
+      }
+      if (
+        statoPagamento === 'annullata' &&
+        fatturaInModifica.statoPagamento !== 'annullata' &&
+        stEsistente &&
+        stEsistente.movimentiCollegati.length > 0
+      ) {
+        const okAnn = await conferma({
+          titolo: 'Annulla documento con movimenti collegati',
+          messaggio: `Esistono ${stEsistente.movimentiCollegati.length} movimenti in Prima Nota collegati a ${fatturaInModifica.numeroFattura}. Annullare la fattura non elimina i movimenti di cassa/banca: procedere?`,
+          testoConferma: 'Annulla documento',
+        });
+        if (!okAnn) return;
+      }
+    }
 
     const payload = {
       tipoDocumento,
       protocollo: prot,
       organoEmittente,
       direzione,
-      numeroFattura: numeroFattura.trim(),
+      numeroFattura: numTrim,
       dataEmissione,
       dataScadenza: dataScadenza.trim() || null,
       riferimentoFatturaStornataId:
@@ -395,6 +457,7 @@ export default function ModuloTesoreriaFatture({
       totaleDocumento: tot.totaleDocumento,
       statoPagamento: tipoDocumento === 'proforma' && statoPagamento !== 'annullata' ? 'da_pagare' : statoPagamento,
       rapportoId: rapportoId || null,
+      tirocinioId: tirocinioId || null,
       note: note.trim() || null,
     };
 
@@ -447,7 +510,9 @@ export default function ModuloTesoreriaFatture({
 
     setSalvataggioInCorso(true);
     try {
-      await addDoc(collection(db, 'fatture'), {
+      const batch = writeBatch(db);
+      const nuovaFatturaRef = doc(collection(db, 'fatture'));
+      batch.set(nuovaFatturaRef, {
         tipoDocumento: 'fattura',
         protocollo: nuovoProt,
         organoEmittente: org,
@@ -470,16 +535,18 @@ export default function ModuloTesoreriaFatture({
         statoPagamento: 'da_pagare',
         registrataInPrimaNota: false,
         rapportoId: pf.rapportoId || null,
+        tirocinioId: pf.tirocinioId || null,
         note: [pf.note, `Generata da Pro-Forma ${pf.numeroFattura} del ${pf.dataEmissione}`]
           .filter(Boolean)
           .join(' · '),
       });
 
-      await updateDoc(doc(db, 'fatture', pf.id), {
+      batch.update(doc(db, 'fatture', pf.id), {
         statoPagamento: 'annullata',
         numeroFatturaDefinitiva: nuovoNum,
       });
 
+      await batch.commit();
       notifica(`Fattura definitiva ${nuovoNum} creata dalla Pro-Forma.`, 'success');
     } catch (err: any) {
       notifica(`Errore conversione Pro-Forma: ${err?.message || 'operazione non riuscita'}`, 'error');
@@ -547,7 +614,9 @@ export default function ModuloTesoreriaFatture({
 
     setSalvataggioInCorso(true);
     try {
-      await addDoc(collection(db, 'primanota'), {
+      const batch = writeBatch(db);
+      const movRef = doc(collection(db, 'primanota'));
+      batch.set(movRef, {
         protocollo: protOrigine,
         organoEmittente: org,
         data: dataMovimento,
@@ -561,10 +630,12 @@ export default function ModuloTesoreriaFatture({
         allegati: [],
         fatturaId: fattura.id,
         rapportoId: fattura.rapportoId || null,
+        tirocinioId: fattura.tirocinioId || null,
       });
 
       if (moraNum > 0) {
-        await addDoc(collection(db, 'primanota'), {
+        const moraRef = doc(collection(db, 'primanota'));
+        batch.set(moraRef, {
           protocollo: protOrigine,
           organoEmittente: org,
           data: dataMovimento,
@@ -578,6 +649,7 @@ export default function ModuloTesoreriaFatture({
           allegati: [],
           fatturaId: fattura.id,
           rapportoId: fattura.rapportoId || null,
+          tirocinioId: fattura.tirocinioId || null,
         });
       }
 
@@ -589,13 +661,15 @@ export default function ModuloTesoreriaFatture({
             : 'pagata'
           : 'parzialmente_saldata';
 
-      await updateDoc(doc(db, 'fatture', fattura.id), {
+      batch.update(doc(db, 'fatture', fattura.id), {
         registrataInPrimaNota: true,
         protocollo: protOrigine,
         organoEmittente: org,
         dataSaldoEffettivo: dataMovimento,
         statoPagamento: nuovoStato,
       });
+
+      await batch.commit();
 
       setFatturaMovimento(null);
       notifica(
@@ -638,6 +712,10 @@ export default function ModuloTesoreriaFatture({
 
   const esportaXmlFatturaElettronica = (f: FatturaTesoriere) => {
     const tipo = getTipoDocumentoFattura(f);
+    if (f.direzione !== 'emessa_vs_terzi') {
+      notifica('Solo le fatture emesse verso terzi possono essere esportate verso il Sistema di Interscambio (SdI).', 'error');
+      return;
+    }
     if (tipo === 'proforma') {
       notifica('Una fattura Pro-Forma non può essere esportata verso SdI (Art. 6 DPR 633/72). Convertila prima in Fattura definitiva.', 'error');
       return;
@@ -649,18 +727,46 @@ export default function ModuloTesoreriaFatture({
         ? fatture.find((x) => x.id === f.riferimentoFatturaStornataId)
         : undefined;
 
-    const dettaglioXml = (f.righe || [])
-      .map(
-        (r, index) => `
+    const righeDoc = f.righe || [];
+    const riepilogoIvaMap = new Map<number, { imponibile: number; imposta: number }>();
+    const dettaglioXml = righeDoc
+      .map((r, index) => {
+        const q = Number(r.quantita) || 1;
+        const p = Number(r.prezzoUnitario) || 0;
+        const aliq = Number(r.aliquotaIvaPct) || 0;
+        const totRiga = Number((q * p).toFixed(2));
+        const impRiga = Number((totRiga * (aliq / 100)).toFixed(2));
+        const cur = riepilogoIvaMap.get(aliq) || { imponibile: 0, imposta: 0 };
+        cur.imponibile = Number((cur.imponibile + totRiga).toFixed(2));
+        cur.imposta = Number((cur.imposta + impRiga).toFixed(2));
+        riepilogoIvaMap.set(aliq, cur);
+
+        const naturaXml = aliq === 0 ? '\n        <Natura>N2.2</Natura>' : '';
+        return `
       <DettaglioLinee>
         <NumeroLinea>${index + 1}</NumeroLinea>
         <Descrizione>${escapeXml(r.descrizione)}</Descrizione>
-        <Quantita>${(Number(r.quantita) || 1).toFixed(2)}</Quantita>
-        <PrezzoUnitario>${(Number(r.prezzoUnitario) || 0).toFixed(2)}</PrezzoUnitario>
-        <PrezzoTotale>${((Number(r.quantita) || 1) * (Number(r.prezzoUnitario) || 0)).toFixed(2)}</PrezzoTotale>
-        <AliquotaIVA>${(Number(r.aliquotaIvaPct) || 0).toFixed(2)}</AliquotaIVA>
-      </DettaglioLinee>`
-      )
+        <Quantita>${q.toFixed(2)}</Quantita>
+        <PrezzoUnitario>${p.toFixed(2)}</PrezzoUnitario>
+        <PrezzoTotale>${totRiga.toFixed(2)}</PrezzoTotale>
+        <AliquotaIVA>${aliq.toFixed(2)}</AliquotaIVA>${naturaXml}
+      </DettaglioLinee>`;
+      })
+      .join('');
+
+    const riepilogoXml = Array.from(riepilogoIvaMap.entries())
+      .map(([aliq, vals]) => {
+        const naturaRiep =
+          aliq === 0
+            ? '\n        <Natura>N2.2</Natura>'
+            : '\n        <EsigibilitaIVA>I</EsigibilitaIVA>';
+        return `
+      <DatiRiepilogo>
+        <AliquotaIVA>${aliq.toFixed(2)}</AliquotaIVA>${naturaRiep}
+        <ImponibileImporto>${vals.imponibile.toFixed(2)}</ImponibileImporto>
+        <Imposta>${vals.imposta.toFixed(2)}</Imposta>
+      </DatiRiepilogo>`;
+      })
       .join('');
 
     const xmlCollegata = fatturaStornata
@@ -672,8 +778,33 @@ export default function ModuloTesoreriaFatture({
       : '';
 
     const anagEnte = getAnagraficaEnteStampa();
-    const cfEnteXml = (anagEnte?.codiceFiscale || BRAND.codiceFiscaleEnte || '00000000000').trim();
+    const cfEnteXml = (anagEnte?.codiceFiscale || BRAND.codiceFiscaleEnte || '00000000000').trim().toUpperCase();
+    const pivaEnteXml = (anagEnte?.partitaIva || '').replace(/\s+/g, '');
+    const regimeXml = anagEnte?.regimeFiscaleXml || 'RF01';
     const denomEnteXml = formatDenominazioneEnte(anagEnte);
+    const progInvio = (f.numeroFattura || '00001').replace(/[^A-Za-z0-9]/g, '').slice(-10) || '00001';
+
+    const sedeCedInd = (anagEnte?.indirizzoSedeLegale || 'Da completare in Anagrafica Ente').trim();
+    const sedeCedCap = (anagEnte?.capSedeLegale || '00000').replace(/\D/g, '').padStart(5, '0').slice(0, 5);
+    const sedeCedComune = (anagEnte?.comuneSedeLegale || 'N/D').trim();
+    const sedeCedProv = (anagEnte?.provinciaSedeLegale || '').trim().toUpperCase().slice(0, 2);
+
+    const idFiscaleIvaCedente = pivaEnteXml
+      ? `
+        <IdFiscaleIVA>
+          <IdPaese>IT</IdPaese>
+          <IdCodice>${escapeXml(pivaEnteXml)}</IdCodice>
+        </IdFiscaleIVA>`
+      : '';
+
+    const terzoIdRaw = (f.cfPivaTerzo || '').replace(/\s+/g, '').toUpperCase();
+    const terzoIsPiva = /^\d{11}$/.test(terzoIdRaw);
+    const terzoIdBlock = terzoIsPiva
+      ? `<IdFiscaleIVA>
+          <IdPaese>IT</IdPaese>
+          <IdCodice>${escapeXml(terzoIdRaw)}</IdCodice>
+        </IdFiscaleIVA>`
+      : `<CodiceFiscale>${escapeXml(terzoIdRaw || '00000000000')}</CodiceFiscale>`;
 
     const xml = `<?xml version="1.0" encoding="UTF-8"?>
 <p:FatturaElettronica versione="FPR12" xmlns:p="http://ivaservizi.agenziaentrate.gov.it/docs/xsd/fatture/v1.2">
@@ -681,28 +812,41 @@ export default function ModuloTesoreriaFatture({
     <DatiTrasmissione>
       <IdTrasmittente>
         <IdPaese>IT</IdPaese>
-        <IdCodice>${escapeXml(cfEnteXml)}</IdCodice>
+        <IdCodice>${escapeXml(pivaEnteXml || cfEnteXml)}</IdCodice>
       </IdTrasmittente>
-      <ProgressivoInvio>${escapeXml(f.numeroFattura)}</ProgressivoInvio>
+      <ProgressivoInvio>${escapeXml(progInvio)}</ProgressivoInvio>
       <FormatoTrasmissione>FPR12</FormatoTrasmissione>
-      <CodiceDestinatario>${escapeXml(f.codiceDestinatarioSdi || '0000000')}</CodiceDestinatario>
-      ${f.pecTerzo ? `<PECDestinatario>${escapeXml(f.pecTerzo)}</PECDestinatario>` : ''}
+      <CodiceDestinatario>${escapeXml((f.codiceDestinatarioSdi || '0000000').trim().toUpperCase())}</CodiceDestinatario>
+      ${f.pecTerzo ? `<PECDestinatario>${escapeXml(f.pecTerzo.trim())}</PECDestinatario>` : ''}
     </DatiTrasmissione>
     <CedentePrestatore>
-      <DatiAnagrafici>
+      <DatiAnagrafici>${idFiscaleIvaCedente}
         <CodiceFiscale>${escapeXml(cfEnteXml)}</CodiceFiscale>
         <Anagrafica>
           <Denominazione>${escapeXml(denomEnteXml)}</Denominazione>
         </Anagrafica>
+        <RegimeFiscale>${escapeXml(regimeXml)}</RegimeFiscale>
       </DatiAnagrafici>
+      <Sede>
+        <Indirizzo>${escapeXml(sedeCedInd)}</Indirizzo>
+        <CAP>${escapeXml(sedeCedCap)}</CAP>
+        <Comune>${escapeXml(sedeCedComune)}</Comune>${sedeCedProv ? `\n        <Provincia>${escapeXml(sedeCedProv)}</Provincia>` : ''}
+        <Nazione>IT</Nazione>
+      </Sede>
     </CedentePrestatore>
     <CessionarioCommittente>
       <DatiAnagrafici>
-        <CodiceFiscale>${escapeXml(f.cfPivaTerzo || '00000000000')}</CodiceFiscale>
+        ${terzoIdBlock}
         <Anagrafica>
           <Denominazione>${escapeXml(f.soggettoTerzo)}</Denominazione>
         </Anagrafica>
       </DatiAnagrafici>
+      <Sede>
+        <Indirizzo>Da verificare prima di invio SdI</Indirizzo>
+        <CAP>00000</CAP>
+        <Comune>N/D</Comune>
+        <Nazione>IT</Nazione>
+      </Sede>
     </CessionarioCommittente>
   </FatturaElettronicaHeader>
   <FatturaElettronicaBody>
@@ -715,7 +859,7 @@ export default function ModuloTesoreriaFatture({
         <ImportoTotaleDocumento>${(f.totaleDocumento || 0).toFixed(2)}</ImportoTotaleDocumento>
       </DatiGeneraliDocumento>${xmlCollegata}
     </DatiGenerali>
-    <DatiBeniServizi>${dettaglioXml}
+    <DatiBeniServizi>${dettaglioXml}${riepilogoXml}
     </DatiBeniServizi>
   </FatturaElettronicaBody>
 </p:FatturaElettronica>`;
@@ -724,9 +868,12 @@ export default function ModuloTesoreriaFatture({
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `FatturaPA_${xmlTipoDoc}_${f.numeroFattura}.xml`;
+    a.download = `FatturaPA_${xmlTipoDoc}_${progInvio}.xml`;
     a.click();
     setTimeout(() => URL.revokeObjectURL(url), 5_000);
+    if (!pivaEnteXml || !anagEnte?.indirizzoSedeLegale) {
+      notifica('Bozza XML FPR12 esportata: completare P.IVA/Sede Ente e indirizzo cliente prima dell’invio a SdI.', 'info');
+    }
   };
 
   const stampaFattura = (f: FatturaTesoriere) => {
@@ -1464,6 +1611,35 @@ export default function ModuloTesoreriaFatture({
                         <option key={r.id} value={r.id}>
                           {r.denominazioneControparte} — {r.oggetto} ({ETICHETTE_CATEGORIA_RAPPORTO[r.categoria]}
                           {r.cupCodice ? ` · CUP ${r.cupCodice}` : ''})
+                        </option>
+                      ))}
+                  </select>
+                </div>
+              )}
+
+              {(tirocini.length > 0 || tirocinioId) && (
+                <div>
+                  <label className="block text-xs font-bold text-slate-600 mb-1">
+                    Collega Tirocinio — Polizza / Servizio / Nota dedicata (Opzionale)
+                  </label>
+                  <select
+                    value={tirocinioId}
+                    onChange={(e) => setTirocinioId(e.target.value)}
+                    className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white text-xs"
+                  >
+                    <option value="">-- Nessun tirocinio collegato --</option>
+                    {tirocinioId && !tirocini.some((t) => t.id === tirocinioId) && (
+                      <option value={tirocinioId}>
+                        [Tirocinio eliminato / ID orfano: {tirocinioId}]
+                      </option>
+                    )}
+                    {tirocini
+                      .filter((t) => (t.stato !== 'concluso' && t.stato !== 'interrotto') || t.id === tirocinioId)
+                      .sort((a, b) => a.cognomeTirocinante.localeCompare(b.cognomeTirocinante))
+                      .map((t) => (
+                        <option key={t.id} value={t.id}>
+                          {t.cognomeTirocinante} {t.nomeTirocinante} ({t.tipo === 'curriculare' ? 'Curriculare' : 'Extracurriculare Puglia'} · {t.stato}
+                          {t.protocollo ? ` · ${t.protocollo}` : ''})
                         </option>
                       ))}
                   </select>

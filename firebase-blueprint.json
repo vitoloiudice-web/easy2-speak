@@ -1,0 +1,28 @@
+{
+  "schemaVersion": "1.0.0",
+  "projectName": "E2S gestionale (Easy2Speak APS)",
+  "notes": "Blueprint dichiarativo delle 21 collezioni Firestore e dei principali vincoli normativi CTS/RUNTS/GDPR/Tirocini Puglia.",
+  "firestore": {
+    "soci": { "description": "Libro Soci e Registro Volontari (Art. 15-18 CTS, GDPR)", "sensitive": true },
+    "primanota": { "description": "Movimenti di cassa/banca/giroconti mappati sul Modello D (D.M. 05/03/2020)" },
+    "accantonamenti_riserve": { "description": "Riserve di liquidita e vincoli 5x1000 / progetti finanziati" },
+    "rimborsi_spese": { "description": "Richieste di rimborso spese volontari Art. 17 CTS" },
+    "fatture": { "description": "Fatture attive/passive, Pro-Forma e Note di Credito TD04" },
+    "rapporti_istituzionali": { "description": "Banche, polizze Art. 18, convenzioni PA, L. 124/2017, fornitori" },
+    "eventi": { "description": "Eventi associativi" },
+    "turni": { "description": "Turni volontari e foglio presenze" },
+    "documenti_statutari": { "description": "Atto costitutivo, statuto e comunicazioni Agenzia Entrate" },
+    "cariche": { "description": "Cariche associative e mandati" },
+    "conv_assemblee": { "description": "Convocazioni Assemblea Soci" },
+    "verb_assemblee": { "description": "Verbali Assemblea Soci (Art. 15 e Art. 24 CTS)" },
+    "conv_consigli": { "description": "Convocazioni Consiglio Direttivo" },
+    "verb_consigli": { "description": "Verbali e delibere Consiglio Direttivo" },
+    "atti_presidente": { "description": "Atti del Presidente, nomine e mandati di pagamento" },
+    "albo_protocollo": { "description": "Registrazioni autonome di protocollo" },
+    "gdpr_registri": { "description": "Registro trattamenti Art. 30, nomine e richieste Art. 15-22 GDPR" },
+    "preventivi_runts": { "description": "Bilanci preventivi annuali Modello D RUNTS" },
+    "anagrafica_ente": { "description": "Profilo istituzionale ente, firma riutilizzabile ed esercizi chiusi (doc: profilo_principale)" },
+    "tirocini": { "description": "Tirocini curriculari (D.M. 142/1998) ed extracurriculari (L.R. Puglia 26/2023), tutor e convenzioni editabili", "sensitive": true },
+    "allegati_documenti": { "description": "Giustificativi Base64 (<=700 KB) e riferimenti Firebase Storage", "sensitive": true }
+  }
+}

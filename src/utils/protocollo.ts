@@ -16,6 +16,7 @@ import {
   type CategoriaDocumentoStatutario,
   type DocumentoStatutario,
   type RapportoIstituzionale,
+  type Tirocinio,
 } from '../types';
 import {
   ETICHETTE_TIPOLOGIA_RISERVA,
@@ -23,6 +24,9 @@ import {
   getTipoDocumentoFattura,
 } from './contabilita';
 import { ETICHETTE_CATEGORIA_RAPPORTO } from './rapporti';
+import { annoLocale, formatEuro, oggiLocaleIso } from './date';
+
+export { formatEuro };
 
 export const ACRONIMI_PROTOCOLLO: { id: AcronimoProtocollo; label: string; descrizione: string }[] = [
   { id: 'AS', label: 'AS — Assemblea Soci', descrizione: 'Convocazioni, verbali e delibere Assemblea' },
@@ -94,7 +98,7 @@ export function generaNumeroProtocollo(
   acronimo: AcronimoProtocollo = 'AS'
 ): string {
   const annoMatch = /^(\d{4})/.exec((dataIso || '').trim());
-  const anno = annoMatch ? annoMatch[1] : new Date().toISOString().slice(0, 4);
+  const anno = annoMatch ? annoMatch[1] : annoLocale();
   const acr = (acronimo || 'AS').toUpperCase() as AcronimoProtocollo;
   const prefisso = `P.${anno}_${acr}_`;
 
@@ -169,12 +173,7 @@ export function matchRicercaProtocollo(params: {
   return false;
 }
 
-export function formatEuro(valore: number): string {
-  return new Intl.NumberFormat('it-IT', {
-    style: 'currency',
-    currency: 'EUR',
-  }).format(Number.isFinite(valore) ? valore : 0);
-}
+
 
 const ETICHETTA_CATEGORIA_ATTO: Record<AttoPresidente['categoria'], string> = {
   lettera_intenti_proposta: 'Lettera Intenti / Proposta Incarico',
@@ -209,6 +208,7 @@ export function costruisciAlboProtocollo(params: {
   accantonamenti?: RiservaAccantonamento[];
   documentiStatutari?: DocumentoStatutario[];
   rapporti?: RapportoIstituzionale[];
+  tirocini?: Tirocinio[];
 }): VoceAlboProtocollo[] {
   const voci: VoceAlboProtocollo[] = [];
 
@@ -393,7 +393,7 @@ export function costruisciAlboProtocollo(params: {
       data: fat.dataEmissione,
       area: acr === 'PR' ? 'Presidenza' : 'Tesoreria',
       acronimo: acr,
-      tipologia: etichettaDoc,
+      tipologia: `${etichettaDoc} [${isEmessa ? 'Spedita' : 'Ricevuta'}]`,
       oggetto: `${fat.soggettoTerzo} — ${formatEuro(fat.totaleDocumento)}`,
       soggettoRiferimento: `${fat.statoPagamento.replace('_', ' ').toUpperCase()}${fat.cfPivaTerzo ? ` · ${fat.cfPivaTerzo}` : ''}`,
       direzione: isEmessa ? 'uscita' : 'entrata',
@@ -461,7 +461,7 @@ export function costruisciAlboProtocollo(params: {
     voci.push({
       id: `rapporto-${rap.id}`,
       protocollo: rap.protocollo,
-      data: rap.dataInizio || rap.dataScadenza || new Date().toISOString().split('T')[0],
+      data: rap.dataInizio || rap.dataScadenza || oggiLocaleIso(),
       area: acr === 'PR' ? 'Presidenza' : 'Rapporti & Contratti',
       acronimo: acr,
       tipologia: `${ETICHETTE_CATEGORIA_RAPPORTO[rap.categoria] || rap.categoria} · ${rap.sottotipo}`,
@@ -469,6 +469,31 @@ export function costruisciAlboProtocollo(params: {
       soggettoRiferimento: refExtra || undefined,
       sourceCollection: 'rapporti_istituzionali',
       sourceId: rap.id,
+    });
+  }
+
+  for (const tir of params.tirocini || []) {
+    if (!tir.protocollo) continue;
+    const parsed = parseProtocollo(tir.protocollo);
+    const acr = tir.organoEmittente || parsed.acronimo || 'PR';
+    const nomeTir = `${tir.cognomeTirocinante} ${tir.nomeTirocinante}`.trim();
+    voci.push({
+      id: `tirocinio-${tir.id}`,
+      protocollo: tir.protocollo,
+      data: tir.convenzione?.dataStipula || tir.dataInizio || oggiLocaleIso(),
+      area: 'Tirocini',
+      acronimo: acr,
+      tipologia:
+        tir.tipo === 'curriculare'
+          ? `Tirocinio Curriculare (${tir.stato.toUpperCase()})`
+          : `Tirocinio Extracurriculare Puglia (${tir.stato.toUpperCase()})`,
+      oggetto: `${nomeTir} — ${tir.promotore.denominazione || 'Soggetto Promotore'}`,
+      soggettoRiferimento: tir.tutorOspitante.nomeCognome
+        ? `Tutor: ${tir.tutorOspitante.nomeCognome}`
+        : undefined,
+      direzione: 'interno',
+      sourceCollection: 'tirocini',
+      sourceId: tir.id,
     });
   }
 
@@ -506,4 +531,51 @@ export function costruisciAlboProtocollo(params: {
     if (cmpData !== 0) return cmpData;
     return b.protocollo.localeCompare(a.protocollo);
   });
+}
+
+export interface CollisioneProtocollo {
+  protocollo: string;
+  voci: { area: string; tipologia: string; oggetto: string }[];
+}
+
+/**
+ * Rileva eventuali protocolli duplicati tra voci distinte dell'Albo (inclusi documenti statutari collegati).
+ */
+export function rilevaCollisioniProtocollo(
+  vociAlbo: VoceAlboProtocollo[],
+  documentiStatutari: DocumentoStatutario[] = []
+): CollisioneProtocollo[] {
+  const mappa = new Map<string, { area: string; tipologia: string; oggetto: string }[]>();
+
+  for (const v of vociAlbo) {
+    const key = (v.protocollo || '').trim().toUpperCase();
+    if (!key) continue;
+    const lista = mappa.get(key) || [];
+    lista.push({ area: v.area, tipologia: v.tipologia, oggetto: v.oggetto });
+    mappa.set(key, lista);
+  }
+
+  for (const d of documentiStatutari) {
+    const key = (d.protocollo || '').trim().toUpperCase();
+    if (!key) continue;
+    const giaInserito = vociAlbo.some(
+      (v) => v.sourceCollection === 'documenti_statutari' && v.sourceId === d.id
+    );
+    if (giaInserito) continue;
+    const lista = mappa.get(key) || [];
+    lista.push({
+      area: 'Costituzione & Statuto (nascosto in Albo)',
+      tipologia: ETICHETTA_CATEGORIA_STATUTARIO[d.categoria] || d.categoria,
+      oggetto: d.titolo,
+    });
+    mappa.set(key, lista);
+  }
+
+  const collisioni: CollisioneProtocollo[] = [];
+  for (const [protocollo, voci] of mappa.entries()) {
+    if (voci.length > 1) {
+      collisioni.push({ protocollo, voci });
+    }
+  }
+  return collisioni.sort((a, b) => a.protocollo.localeCompare(b.protocollo));
 }

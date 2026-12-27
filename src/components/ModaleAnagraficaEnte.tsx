@@ -6,6 +6,7 @@ import { BRAND } from '../branding';
 import { type AnagraficaEnte } from '../types';
 import { formatDenominazioneEnte, formatIndirizzoSedeLegale } from '../utils/stampa';
 import { useDialog } from './DialogProvider';
+import { annoLocale } from '../utils/date';
 
 export const ANAGRAFICA_ENTE_DOC_ID = 'profilo_principale';
 
@@ -35,6 +36,11 @@ export default function ModaleAnagraficaEnte({ aperto, anagrafica, onChiudi }: P
   const [firmaGraficaDataUrl, setFirmaGraficaDataUrl] = useState('');
   const [applicaFirmaSuPdf, setApplicaFirmaSuPdf] = useState(false);
   const [mostraDicituraFeq, setMostraDicituraFeq] = useState(true);
+  const [eserciziChiusi, setEserciziChiusi] = useState<string[]>([]);
+  const [nuovoAnnoChiuso, setNuovoAnnoChiuso] = useState('');
+  const [haPersonalitaGiuridica, setHaPersonalitaGiuridica] = useState(false);
+  const [dipendentiMediAnno, setDipendentiMediAnno] = useState<number>(0);
+  const [regimeFiscaleXml, setRegimeFiscaleXml] = useState('RF01');
   const [canvasSporco, setCanvasSporco] = useState(false);
   const [salvataggio, setSalvataggio] = useState(false);
 
@@ -63,6 +69,11 @@ export default function ModaleAnagraficaEnte({ aperto, anagrafica, onChiudi }: P
     setFirmaGraficaDataUrl(anagrafica?.firmaGraficaDataUrl || '');
     setApplicaFirmaSuPdf(Boolean(anagrafica?.applicaFirmaSuPdf));
     setMostraDicituraFeq(anagrafica?.mostraDicituraFeq ?? true);
+    setEserciziChiusi(Array.isArray(anagrafica?.eserciziChiusi) ? anagrafica.eserciziChiusi : []);
+    setNuovoAnnoChiuso('');
+    setHaPersonalitaGiuridica(Boolean(anagrafica?.haPersonalitaGiuridica));
+    setDipendentiMediAnno(Math.max(0, Math.floor(Number(anagrafica?.dipendentiMediAnno) || 0)));
+    setRegimeFiscaleXml(anagrafica?.regimeFiscaleXml || 'RF01');
     setCanvasSporco(false);
   }, [aperto, anagrafica]);
 
@@ -244,6 +255,10 @@ export default function ModaleAnagraficaEnte({ aperto, anagrafica, onChiudi }: P
         firmaGraficaDataUrl: firmaFinale || '',
         applicaFirmaSuPdf: Boolean(applicaFirmaSuPdf && firmaFinale),
         mostraDicituraFeq,
+        eserciziChiusi: Array.from(new Set(eserciziChiusi.map((a) => a.trim()).filter((a) => /^\d{4}$/.test(a)))).sort(),
+        haPersonalitaGiuridica,
+        dipendentiMediAnno: Math.max(0, Math.floor(Number(dipendentiMediAnno) || 0)),
+        regimeFiscaleXml: regimeFiscaleXml || 'RF01',
         aggiornatoIl: new Date().toISOString(),
       };
       await setDoc(doc(db, 'anagrafica_ente', ANAGRAFICA_ENTE_DOC_ID), payload, { merge: true });
@@ -643,6 +658,114 @@ export default function ModaleAnagraficaEnte({ aperto, anagrafica, onChiudi }: P
                   sui documenti CTS, RUNTS e GDPR.
                 </span>
               </label>
+            </div>
+          </div>
+
+          {/* Parametri Fiscali 2026 & Controllo Esercizi */}
+          <div className="space-y-3 pt-3 border-t border-[#DDE3ED]">
+            <div className="text-xs font-bold uppercase text-[#1E3A6D]">
+              Parametri Fiscali 2026 (L. 104/2024 / XML) &amp; Controllo Esercizi Chiusi
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+              <div>
+                <label className="block text-xs font-semibold text-slate-600 mb-1">
+                  Dipendenti medi anno
+                </label>
+                <input
+                  type="number"
+                  min={0}
+                  value={dipendentiMediAnno}
+                  onChange={(e) => setDipendentiMediAnno(Math.max(0, Math.floor(Number(e.target.value) || 0)))}
+                  className="w-full px-3 py-2 border border-slate-300 rounded-lg font-mono"
+                />
+              </div>
+              <div className="sm:col-span-2">
+                <label className="block text-xs font-semibold text-slate-600 mb-1">
+                  Regime Fiscale XML FatturaPA
+                </label>
+                <select
+                  value={regimeFiscaleXml}
+                  onChange={(e) => setRegimeFiscaleXml(e.target.value)}
+                  className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white"
+                >
+                  <option value="RF01">RF01 — Ordinario</option>
+                  <option value="RF19">RF19 — Forfettario (Art. 86 CTS / L. 190/2014)</option>
+                </select>
+              </div>
+            </div>
+
+            <label className="flex items-center gap-2 p-2.5 rounded-lg border border-[#DDE3ED] bg-[#F3F5F9] cursor-pointer">
+              <input
+                type="checkbox"
+                checked={haPersonalitaGiuridica}
+                onChange={(e) => setHaPersonalitaGiuridica(e.target.checked)}
+                className="rounded"
+              />
+              <span className="text-xs font-semibold text-slate-800">
+                Ente con Personalità Giuridica (Art. 22 CTS — soglia bilancio ordinario 60.000 €)
+              </span>
+            </label>
+
+            <div className="space-y-1.5">
+              <div className="text-xs font-semibold text-slate-600">
+                Esercizi chiusi / approvati (genera avviso di conferma prima di modificare Prima Nota)
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                {Array.from(
+                  new Set([
+                    String(Number(annoLocale()) - 2),
+                    String(Number(annoLocale()) - 1),
+                    annoLocale(),
+                    ...eserciziChiusi,
+                  ])
+                )
+                  .sort()
+                  .map((anno) => {
+                    const chiuso = eserciziChiusi.includes(anno);
+                    return (
+                      <button
+                        key={anno}
+                        type="button"
+                        onClick={() =>
+                          setEserciziChiusi((prev) =>
+                            prev.includes(anno) ? prev.filter((a) => a !== anno) : [...prev, anno]
+                          )
+                        }
+                        className={`px-2.5 py-1 rounded-lg border text-xs font-mono font-semibold cursor-pointer ${
+                          chiuso
+                            ? 'bg-amber-100 border-amber-400 text-amber-950'
+                            : 'bg-white border-slate-300 text-slate-600 hover:bg-slate-50'
+                        }`}
+                      >
+                        {chiuso ? '🔒 ' : ''}
+                        {anno}
+                      </button>
+                    );
+                  })}
+                <div className="inline-flex items-center gap-1">
+                  <input
+                    type="text"
+                    maxLength={4}
+                    placeholder="AAAA"
+                    value={nuovoAnnoChiuso}
+                    onChange={(e) => setNuovoAnnoChiuso(e.target.value.replace(/\D/g, '').slice(0, 4))}
+                    className="w-16 px-2 py-1 border border-slate-300 rounded-lg text-xs font-mono"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (/^\d{4}$/.test(nuovoAnnoChiuso) && !eserciziChiusi.includes(nuovoAnnoChiuso)) {
+                        setEserciziChiusi((prev) => [...prev, nuovoAnnoChiuso].sort());
+                        setNuovoAnnoChiuso('');
+                      }
+                    }}
+                    className="px-2 py-1 rounded-lg border border-slate-300 bg-slate-100 hover:bg-slate-200 text-xs font-semibold cursor-pointer"
+                  >
+                    + Aggiungi
+                  </button>
+                </div>
+              </div>
             </div>
           </div>
 

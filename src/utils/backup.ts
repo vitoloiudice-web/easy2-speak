@@ -17,6 +17,7 @@ import {
   type RiservaAccantonamento,
   type Socio,
   type StorageProviderAllegato,
+  type Tirocinio,
   type TurnoEvento,
   type VerbaleAssemblea,
   type VerbaleConsiglio,
@@ -61,6 +62,7 @@ export interface DatiBackupIntegraleInput {
   gdprRegistri?: VoceRegistroGdpr[];
   preventiviRunts?: PreventivoRunts[];
   anagraficaEnte?: AnagraficaEnte[];
+  tirocini?: Tirocinio[];
   allegatiDocumenti: AllegatoDocumentoBackup[];
   allegatiNonTrovati?: string[];
 }
@@ -91,6 +93,7 @@ export const MAPPA_COLLEZIONI_BACKUP: VoceMappaCollezioneBackup[] = [
   { jsonKey: 'gdprRegistri', firestoreCollection: 'gdpr_registri', etichetta: 'GDPR & Privacy' },
   { jsonKey: 'preventiviRunts', firestoreCollection: 'preventivi_runts', etichetta: 'Preventivi Modello D RUNTS' },
   { jsonKey: 'anagraficaEnte', firestoreCollection: 'anagrafica_ente', etichetta: 'Anagrafica Ente & Dati Sociali' },
+  { jsonKey: 'tirocini', firestoreCollection: 'tirocini', etichetta: 'Tirocini & Convenzioni' },
   { jsonKey: 'allegatiDocumenti', firestoreCollection: 'allegati_documenti', etichetta: 'File Allegati (Base64 / Storage)' },
 ];
 
@@ -172,13 +175,14 @@ export function costruisciPayloadBackupIntegrale(input: DatiBackupIntegraleInput
   const gdprRegistri = input.gdprRegistri || [];
   const preventiviRunts = input.preventiviRunts || [];
   const anagraficaEnte = input.anagraficaEnte || [];
+  const tirocini = input.tirocini || [];
   const allegatiFirebaseStorage = input.allegatiDocumenti.filter(
     (a) => a.storageProvider === 'firebase_storage' || Boolean(a.storagePath)
   ).length;
 
   return {
     dataEsportazione,
-    versione: '2.8',
+    versione: '2.9',
     ente: anagraficaEnte[0]?.denominazione || BRAND.nomeEnte,
     riepilogoConteggi: {
       soci: input.soci.length,
@@ -201,6 +205,7 @@ export function costruisciPayloadBackupIntegrale(input: DatiBackupIntegraleInput
       gdprRegistri: gdprRegistri.length,
       preventiviRunts: preventiviRunts.length,
       anagraficaEnte: anagraficaEnte.length,
+      tirocini: tirocini.length,
       allegatiDocumenti: input.allegatiDocumenti.length,
       allegatiFirebaseStorage,
       allegatiNonTrovati: allegatiNonTrovati.length,
@@ -225,6 +230,7 @@ export function costruisciPayloadBackupIntegrale(input: DatiBackupIntegraleInput
     gdprRegistri,
     preventiviRunts,
     anagraficaEnte,
+    tirocini,
     allegatiDocumenti: input.allegatiDocumenti,
     allegatiNonTrovati,
   };
@@ -344,14 +350,59 @@ export function validaBackupJson(raw: unknown): RisultatoValidazioneBackup {
     totaleRecord += puliti.length;
   }
 
-  if (versione === '2.6') {
+  const isV26 = versione === '2.6';
+  const isPreV28 = versione.startsWith('2.') && versione < '2.8';
+  const isPreV29 = versione.startsWith('2.') && versione < '2.9';
+
+  if (isV26) {
     warning.push(
-      'Backup v2.6 rilevato: le nuove sezioni GDPR & Privacy e Preventivi RUNTS non sono presenti nel file e resteranno invariate in modalità Unisci.'
+      'Backup v2.6 rilevato: le nuove sezioni GDPR & Privacy e Preventivi RUNTS non sono presenti nel file e resteranno invariate.'
+    );
+  }
+  if (isPreV28 && (conteggi.anagraficaEnte || 0) === 0) {
+    warning.push(
+      `Backup v${versione} rilevato: la sezione Anagrafica Ente & Firma Riutilizzabile non è presente nel file e resterà preservata anche in modalità Sovrascrivi.`
+    );
+  }
+  if (isPreV29 && (conteggi.tirocini || 0) === 0) {
+    warning.push(
+      `Backup v${versione} rilevato: la sezione Tirocini & Convenzioni non è presente nel file e resterà preservata anche in modalità Sovrascrivi.`
     );
   }
   if (allegatiEsterniCount > 0) {
     warning.push(
       `${allegatiEsterniCount} file allegati risiedono su Firebase Storage esterno: il backup ripristina i collegamenti e i metadati, non i file binari remoti.`
+    );
+  }
+  const rapportiIds = new Set(
+    ((collezioni.rapportiIstituzionali as Record<string, unknown>[]) || [])
+      .map((r) => (typeof r.id === 'string' ? r.id.trim() : ''))
+      .filter(Boolean)
+  );
+  const tirociniOrfani = ((collezioni.tirocini as Record<string, unknown>[]) || []).filter((t) => {
+    const rid = typeof t.rapportoId === 'string' ? t.rapportoId.trim() : '';
+    return rid && !rapportiIds.has(rid);
+  }).length;
+  if (tirociniOrfani > 0) {
+    warning.push(
+      `${tirociniOrfani} tirocinio/i riferiscono un ID rapportoId assente in rapportiIstituzionali nel backup (verificare i collegamenti dopo il ripristino).`
+    );
+  }
+  const tirociniIds = new Set(
+    ((collezioni.tirocini as Record<string, unknown>[]) || [])
+      .map((t) => (typeof t.id === 'string' ? t.id.trim() : ''))
+      .filter(Boolean)
+  );
+  const contaTirocinioOrfani = (lista: Record<string, unknown>[] | undefined) =>
+    (lista || []).filter((rec) => {
+      const tid = typeof rec.tirocinioId === 'string' ? rec.tirocinioId.trim() : '';
+      return tid && !tirociniIds.has(tid);
+    }).length;
+  const movTirocinioOrfani = contaTirocinioOrfani(collezioni.primanota as Record<string, unknown>[]);
+  const fatTirocinioOrfani = contaTirocinioOrfani(collezioni.fatture as Record<string, unknown>[]);
+  if (movTirocinioOrfani > 0 || fatTirocinioOrfani > 0) {
+    warning.push(
+      `Collegamenti tirocinioId orfani rilevati nel backup (${movTirocinioOrfani} movimenti Prima Nota, ${fatTirocinioOrfani} fatture). Verificare dopo il ripristino.`
     );
   }
 
@@ -424,13 +475,23 @@ export async function eseguiRipristinoBackup(
         totali: Math.max(1, operazioniTotaliStimate),
       });
 
-      // In modalità sovrascrivi per backup v2.6 non cancelliamo nuove collezioni assenti nel JSON
+      // In modalità sovrascrivi non cancelliamo collezioni introdotte in versioni successive al backup
       const saltoCollezioneNuovaV26 =
         backup.versione === '2.6' &&
         (mappa.jsonKey === 'gdprRegistri' || mappa.jsonKey === 'preventiviRunts') &&
         docsBackup.length === 0;
+      const saltoAnagraficaPreV28 =
+        backup.versione.startsWith('2.') &&
+        backup.versione < '2.8' &&
+        mappa.jsonKey === 'anagraficaEnte' &&
+        docsBackup.length === 0;
+      const saltoTirociniPreV29 =
+        backup.versione.startsWith('2.') &&
+        backup.versione < '2.9' &&
+        mappa.jsonKey === 'tirocini' &&
+        docsBackup.length === 0;
 
-      if (!saltoCollezioneNuovaV26) {
+      if (!saltoCollezioneNuovaV26 && !saltoAnagraficaPreV28 && !saltoTirociniPreV29) {
         const snap = await getDocs(colRef);
         const idsDaEliminare = snap.docs.map((d) => d.id);
         for (let i = 0; i < idsDaEliminare.length; i += MAX_OPS_PER_BATCH) {

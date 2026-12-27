@@ -22,11 +22,13 @@ import {
 } from '../utils/contabilita';
 import { ETICHETTE_CATEGORIA_RAPPORTO } from '../utils/rapporti';
 import {
+  type AnagraficaEnte,
   type EventoAssocia,
   type MovimentoPrimaNota,
   type RapportoIstituzionale,
   type RiservaAccantonamento,
   type TipologiaRiserva,
+  type Tirocinio,
   type Socio,
   type CanaleContabile,
   type TipoMovimento,
@@ -35,6 +37,7 @@ import {
   VOCI_RUNTS_ENTRATE,
   VOCI_RUNTS_USCITE,
 } from '../types';
+import { annoLocale, oggiLocaleIso } from '../utils/date';
 import { useDialog } from './DialogProvider';
 import {
   PlusCircle, ArrowUpRight, ArrowDownLeft, ArrowLeftRight, Landmark,
@@ -48,22 +51,30 @@ interface Props {
   movimenti: MovimentoPrimaNota[];
   accantonamenti?: RiservaAccantonamento[];
   rapporti?: RapportoIstituzionale[];
+  tirocini?: Tirocinio[];
   eventi?: EventoAssocia[];
   soci: Socio[];
   protocolliEsistenti: string[];
+  anagraficaEnte?: AnagraficaEnte | null;
 }
 
 export default function ModuloPrimaNota({
   movimenti,
   accantonamenti = [],
   rapporti = [],
+  tirocini = [],
   eventi = [],
   soci,
   protocolliEsistenti,
+  anagraficaEnte,
 }: Props) {
   const { conferma, notifica } = useDialog();
-  const oggi = new Date().toISOString().split('T')[0];
-  const annoCorrente = String(new Date().getFullYear());
+  const oggi = oggiLocaleIso();
+  const annoCorrente = annoLocale();
+  const eserciziChiusi = useMemo(
+    () => (Array.isArray(anagraficaEnte?.eserciziChiusi) ? anagraficaEnte.eserciziChiusi : []),
+    [anagraficaEnte?.eserciziChiusi]
+  );
 
   const [vistaAttiva, setVistaAttiva] = useState<'movimenti' | 'riserve'>('movimenti');
 
@@ -88,6 +99,7 @@ export default function ModuloPrimaNota({
   const [socioId, setSocioId] = useState<string>('');
   const [accantonamentoId, setAccantonamentoId] = useState<string>('');
   const [rapportoId, setRapportoId] = useState<string>('');
+  const [tirocinioId, setTirocinioId] = useState<string>('');
   const [tagProgetto, setTagProgetto] = useState<string>('');
   const [eventoId, setEventoId] = useState<string>('');
   const [numeroRicevuta, setNumeroRicevuta] = useState<string>('');
@@ -108,10 +120,19 @@ export default function ModuloPrimaNota({
   const [risDataCostituzione, setRisDataCostituzione] = useState(oggi);
   const [risDataScadenza, setRisDataScadenza] = useState('');
   const [risRiferimentoAtto, setRisRiferimentoAtto] = useState('');
+  const [risMovimentoOrigineId, setRisMovimentoOrigineId] = useState('');
   const [risNote, setRisNote] = useState('');
   const [salvaRiservaInCorso, setSalvaRiservaInCorso] = useState(false);
   const [ricercaRiserve, setRicercaRiserve] = useState('');
   const [filtroStatoRiserve, setFiltroStatoRiserve] = useState<'tutte' | 'attiva' | 'esaurita' | 'svincolata'>('tutte');
+
+  const movimentiEntrataA5 = useMemo(
+    () =>
+      movimenti
+        .filter((m) => m.tipo === 'entrata' && m.categoriaRunts === 'A.5')
+        .sort((a, b) => b.data.localeCompare(a.data)),
+    [movimenti]
+  );
 
   // Modale svincolo manuale parziale/totale
   const [riservaSvincoloAperta, setRiservaSvincoloAperta] = useState<{
@@ -192,10 +213,8 @@ export default function ModuloPrimaNota({
     setCategoriaRunts(VOCI_RUNTS_ENTRATE[0].codice);
     setSocioId('');
     setAccantonamentoId('');
-    setNumeroRicevuta('');
-    setSocioId('');
-    setAccantonamentoId('');
     setRapportoId('');
+    setTirocinioId('');
     setTagProgetto('');
     setEventoId('');
     setNumeroRicevuta('');
@@ -215,6 +234,7 @@ export default function ModuloPrimaNota({
     setRisDataCostituzione(oggi);
     setRisDataScadenza('');
     setRisRiferimentoAtto('');
+    setRisMovimentoOrigineId('');
     setRisNote('');
   };
 
@@ -244,6 +264,7 @@ export default function ModuloPrimaNota({
     setSocioId(m.socioId || '');
     setAccantonamentoId(m.accantonamentoId || '');
     setRapportoId(m.rapportoId || '');
+    setTirocinioId(m.tirocinioId || '');
     setTagProgetto(m.tagProgetto || '');
     setEventoId(m.eventoId || '');
     setNumeroRicevuta(m.numeroRicevuta || '');
@@ -333,6 +354,18 @@ export default function ModuloPrimaNota({
       return;
     }
 
+    const annoMov = data.slice(0, 4);
+    const annoOrigine = movimentoInModifica?.data?.slice(0, 4);
+    if (eserciziChiusi.includes(annoMov) || (annoOrigine && eserciziChiusi.includes(annoOrigine))) {
+      const ok = await conferma({
+        titolo: `Esercizio ${eserciziChiusi.includes(annoMov) ? annoMov : annoOrigine} chiuso`,
+        messaggio:
+          'Questo esercizio risulta contrassegnato come chiuso/approvato in Anagrafica Ente. Continuare comunque con la registrazione o modifica in Prima Nota?',
+        testoConferma: 'Procedi comunque',
+      });
+      if (!ok) return;
+    }
+
     setSalvataggioInCorso(true);
     try {
       const allegatiCaricati: AllegatoDocumento[] =
@@ -359,6 +392,7 @@ export default function ModuloPrimaNota({
         socioId: isGiroconto ? null : socioId || null,
         accantonamentoId: tipo === 'uscita' && accantonamentoId ? accantonamentoId : null,
         rapportoId: isGiroconto ? null : rapportoId || null,
+        tirocinioId: isGiroconto ? null : tirocinioId || null,
         tagProgetto: isGiroconto ? null : tagProgetto.trim() || null,
         eventoId: isGiroconto ? null : eventoId || null,
         numeroRicevuta: numeroRicevuta.trim() || null,
@@ -404,9 +438,18 @@ export default function ModuloPrimaNota({
   };
 
   const eliminaMovimento = async (m: MovimentoPrimaNota) => {
+    const annoMov = (m.data || '').slice(0, 4);
+    const chiuso = eserciziChiusi.includes(annoMov);
     const ok = await conferma({
-      titolo: m.tipo === 'giroconto' ? 'Elimina Giroconto Interno' : 'Elimina Movimento',
-      messaggio: `Eliminare la registrazione "${m.descrizione}" di ${formatEuro(m.importo)}?`,
+      titolo: chiuso
+        ? `Elimina Movimento (Esercizio ${annoMov} chiuso!)`
+        : m.tipo === 'giroconto'
+        ? 'Elimina Giroconto Interno'
+        : 'Elimina Movimento',
+      messaggio: chiuso
+        ? `ATTENZIONE: l'esercizio ${annoMov} risulta chiuso/approvato. Eliminare comunque "${m.descrizione}" di ${formatEuro(m.importo)}?`
+        : `Eliminare la registrazione "${m.descrizione}" di ${formatEuro(m.importo)}?`,
+      distruttiva: true,
     });
     if (!ok) return;
     try {
@@ -436,6 +479,7 @@ export default function ModuloPrimaNota({
     setRisDataCostituzione(r.dataCostituzione);
     setRisDataScadenza(r.dataScadenzaVincolo || '');
     setRisRiferimentoAtto(r.riferimentoAtto || '');
+    setRisMovimentoOrigineId(r.movimentoOrigineId || '');
     setRisNote(r.note || '');
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
@@ -465,8 +509,10 @@ export default function ModuloPrimaNota({
         dataCostituzione: risDataCostituzione,
         dataScadenzaVincolo: risDataScadenza || null,
         riferimentoAtto: risRiferimentoAtto.trim() || null,
+        movimentoOrigineId: risTipologia === '5_per_mille' && risMovimentoOrigineId ? risMovimentoOrigineId : null,
         stato: riservaInModifica?.stato === 'svincolata' ? 'svincolata' : 'attiva',
         note: risNote.trim() || null,
+        aggiornatoIl: new Date().toISOString(),
       };
 
       if (riservaInModifica) {
@@ -1086,6 +1132,14 @@ export default function ModuloPrimaNota({
                       <span className="opacity-90">· Doc: {guidaFiscaleCorrente.documentoSuggerito}</span>
                     </div>
                   )}
+                  {tipo === 'entrata' && categoriaRunts === 'A.4' && canale === 'cassa' && (
+                    <div className="mt-1.5 px-2.5 py-1.5 rounded-lg border border-amber-300 bg-amber-50 text-amber-900 text-[11px] font-medium flex items-start gap-1.5">
+                      <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5 text-amber-700" />
+                      <span>
+                        <strong>Attenzione Art. 83 CTS:</strong> le erogazioni liberali incassate in <strong>cassa contanti</strong> non sono tracciabili e <strong>non danno diritto a detrazione/deduzione fiscale</strong>. Usa il canale Banca/POS per emettere ricevuta Art. 83.
+                      </span>
+                    </div>
+                  )}
                 </div>
 
                 <div>
@@ -1144,6 +1198,35 @@ export default function ModuloPrimaNota({
                           <option key={r.id} value={r.id}>
                             {r.denominazioneControparte} — {r.oggetto} ({ETICHETTE_CATEGORIA_RAPPORTO[r.categoria]}
                             {r.cupCodice ? ` · CUP ${r.cupCodice}` : ''})
+                          </option>
+                        ))}
+                    </select>
+                  </div>
+                )}
+
+                {(tirocini.length > 0 || tirocinioId) && (
+                  <div className="md:col-span-3">
+                    <label className="block text-xs font-bold text-slate-600 mb-1">
+                      Collega Tirocinio — Indennità / Spesa dedicata (Opzionale)
+                    </label>
+                    <select
+                      value={tirocinioId}
+                      onChange={(e) => setTirocinioId(e.target.value)}
+                      className="w-full px-3 py-2 border border-slate-300 bg-white rounded-lg text-sm"
+                    >
+                      <option value="">-- Nessun tirocinio collegato --</option>
+                      {tirocinioId && !tirocini.some((t) => t.id === tirocinioId) && (
+                        <option value={tirocinioId}>
+                          [Tirocinio eliminato / ID orfano: {tirocinioId}]
+                        </option>
+                      )}
+                      {tirocini
+                        .filter((t) => t.stato !== 'concluso' && t.stato !== 'interrotto' || t.id === tirocinioId)
+                        .sort((a, b) => a.cognomeTirocinante.localeCompare(b.cognomeTirocinante))
+                        .map((t) => (
+                          <option key={t.id} value={t.id}>
+                            {t.cognomeTirocinante} {t.nomeTirocinante} ({t.tipo === 'curriculare' ? 'Curriculare' : 'Extracurriculare Puglia'} · {t.stato}
+                            {t.protocollo ? ` · ${t.protocollo}` : ''})
                           </option>
                         ))}
                     </select>
@@ -1710,6 +1793,26 @@ export default function ModuloPrimaNota({
                 />
               </div>
             </div>
+
+            {risTipologia === '5_per_mille' && movimentiEntrataA5.length > 0 && (
+              <div className="text-sm">
+                <label className="block text-xs font-bold text-slate-600 mb-1">
+                  Collega accredito 5x1000 origine in Prima Nota (voce A.5 — evita duplicazioni nel monitoraggio)
+                </label>
+                <select
+                  value={risMovimentoOrigineId}
+                  onChange={(e) => setRisMovimentoOrigineId(e.target.value)}
+                  className="w-full px-3 py-2 border border-amber-300 bg-amber-50/40 rounded-lg text-xs"
+                >
+                  <option value="">-- Nessun movimento A.5 collegato esplicitamente --</option>
+                  {movimentiEntrataA5.map((m) => (
+                    <option key={m.id} value={m.id}>
+                      {m.data} · {m.protocollo ? `${m.protocollo} · ` : ''}{m.descrizione} ({formatEuro(m.importo)})
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
 
             <div className="flex flex-col md:flex-row gap-3 items-end">
               <div className="w-full md:w-72">

@@ -1,7 +1,8 @@
 import React, { useState, useMemo } from 'react';
-import { collection, addDoc, updateDoc, deleteDoc, doc } from 'firebase/firestore';
+import { collection, addDoc, updateDoc, deleteDoc, doc, writeBatch } from 'firebase/firestore';
 import { db } from '../firebase';
 import { BRAND } from '../branding';
+import { oggiLocaleIso } from '../utils/date';
 import {
   generaNumeroProtocollo,
   formatEuro,
@@ -12,6 +13,7 @@ import {
   type AttoPresidente,
   type CategoriaAttoPresidente,
   type DirezioneProgettoFormativo,
+  type MovimentoPrimaNota,
   type OrganoEmittenteProtocollo
 } from '../types';
 import {
@@ -23,6 +25,7 @@ import { escapeHtml, stampaDocumentoHtml } from '../utils/stampa';
 interface Props {
   atti: AttoPresidente[];
   protocolliEsistenti: string[];
+  movimenti?: MovimentoPrimaNota[];
 }
 
 const CATEGORIE_ATTI: { id: CategoriaAttoPresidente; label: string }[] = [
@@ -40,9 +43,13 @@ const DIREZIONI_PROGETTO: { id: DirezioneProgettoFormativo; label: string }[] = 
   { id: 'vs_terzi', label: 'Vs terzi (erogato / proposto verso soggetti terzi)' },
 ];
 
-export default function ModuloAttiPresidente({ atti, protocolliEsistenti }: Props) {
+export default function ModuloAttiPresidente({
+  atti,
+  protocolliEsistenti,
+  movimenti = [],
+}: Props) {
   const { conferma, notifica } = useDialog();
-  const oggi = new Date().toISOString().split('T')[0];
+  const oggi = oggiLocaleIso();
 
   const [filtroCategoria, setFiltroCategoria] = useState<'tutte' | CategoriaAttoPresidente>('tutte');
   const [filtroAnno, setFiltroAnno] = useState<string>('tutti');
@@ -167,17 +174,17 @@ export default function ModuloAttiPresidente({ atti, protocolliEsistenti }: Prop
         await updateDoc(doc(db, 'atti_presidente', attoInModifica.id), payload);
         notifica('Atto aggiornato.', 'success');
       } else {
-        const attoRef = await addDoc(collection(db, 'atti_presidente'), payload);
-
-        // Se è un mandato di pagamento con importo > 0 e l'utente ha spuntato la registrazione in Prima Nota
-        // mantiene il collegamento al protocollo d'origine senza generare un secondo protocollo
         if (
           categoria === 'mandato_pagamento' &&
           registraInPrimaNota &&
           importoNum !== undefined &&
           importoNum > 0
         ) {
-          await addDoc(collection(db, 'primanota'), {
+          const batch = writeBatch(db);
+          const attoRef = doc(collection(db, 'atti_presidente'));
+          const movRef = doc(collection(db, 'primanota'));
+          batch.set(attoRef, payload);
+          batch.set(movRef, {
             protocollo: prot,
             organoEmittente,
             data: dataAtto,
@@ -191,6 +198,9 @@ export default function ModuloAttiPresidente({ atti, protocolliEsistenti }: Prop
             allegati: [],
             attoPresidenteId: attoRef.id,
           });
+          await batch.commit();
+        } else {
+          await addDoc(collection(db, 'atti_presidente'), payload);
         }
         notifica('Atto salvato.', 'success');
       }
@@ -211,9 +221,14 @@ export default function ModuloAttiPresidente({ atti, protocolliEsistenti }: Prop
   };
 
   const eliminaAtto = async (atto: AttoPresidente) => {
+    const movCollegati = movimenti.filter((m) => m.attoPresidenteId === atto.id).length;
+    const avvisoMov =
+      movCollegati > 0
+        ? ` Attenzione: esistono ${movCollegati} movimenti collegati in Prima Nota che resteranno registrati per preservare i saldi Cassa/Banca.`
+        : '';
     const ok = await conferma({
       titolo: 'Elimina atto',
-      messaggio: `Eliminare l'atto ${atto.protocollo} ("${atto.titolo}")?`,
+      messaggio: `Eliminare l'atto ${atto.protocollo} ("${atto.titolo}")?${avvisoMov}`,
       testoConferma: 'Elimina',
     });
     if (!ok) return;

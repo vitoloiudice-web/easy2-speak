@@ -1,0 +1,162 @@
+rules_version = '2';
+
+// Regole di sicurezza Firestore — E2S gestionale (Easy2Speak APS)
+// NOTE: File versionato nel repository per revisione e deploy manuale sulla console Firebase (progetto "easy2-speak").
+// Si consiglia di attivare i ruoli tramite custom claims o collezione `utenti_ruoli/{uid}` prima di condividere l'app con più operatori.
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function hasValidDocSize() {
+      return request.resource.size() <= 1048576;
+    }
+
+    function isValidIsoDate(val) {
+      return val is string && val.matches('^\\d{4}-\\d{2}-\\d{2}$');
+    }
+
+    function hasOptionalString(data, key, maxLen) {
+      return !(key in data) || data[key] == null || (data[key] is string && data[key].size() <= maxLen);
+    }
+
+    // Libro Soci & Registro Volontari (dati personali GDPR)
+    match /soci/{socioId} {
+      allow read: if isAuthenticated();
+      allow create, update: if isAuthenticated()
+        && hasValidDocSize()
+        && request.resource.data.numeroTessera is number
+        && request.resource.data.nome is string
+        && request.resource.data.cognome is string
+        && request.resource.data.stato in ['attivo', 'scaduto', 'sospeso', 'cessato']
+        && request.resource.data.qualifica in ['ordinario', 'fondatore', 'sostenitore']
+        && request.resource.data.isVolontario is bool
+        && hasOptionalString(request.resource.data, 'codiceFiscale', 32)
+        && hasOptionalString(request.resource.data, 'email', 160);
+      allow delete: if isAuthenticated();
+    }
+
+    // Prima Nota & Movimenti Contabili
+    match /primanota/{movId} {
+      allow read: if isAuthenticated();
+      allow create, update: if isAuthenticated()
+        && hasValidDocSize()
+        && isValidIsoDate(request.resource.data.data)
+        && request.resource.data.tipo in ['entrata', 'uscita', 'giroconto']
+        && request.resource.data.canale in ['cassa', 'banca']
+        && request.resource.data.importo is number
+        && request.resource.data.importo > 0
+        && request.resource.data.descrizione is string
+        && request.resource.data.categoriaRunts is string;
+      allow delete: if isAuthenticated();
+    }
+
+    // Riserve & Accantonamenti Vincolati
+    match /accantonamenti_riserve/{id} {
+      allow read: if isAuthenticated();
+      allow create, update: if isAuthenticated()
+        && hasValidDocSize()
+        && request.resource.data.titolo is string
+        && request.resource.data.importoAccantonato is number
+        && request.resource.data.importoAccantonato > 0
+        && request.resource.data.stato in ['attiva', 'esaurita', 'svincolata'];
+      allow delete: if isAuthenticated();
+    }
+
+    // Rimborsi Spese (Art. 17 CTS)
+    match /rimborsi_spese/{id} {
+      allow read: if isAuthenticated();
+      allow create, update: if isAuthenticated()
+        && hasValidDocSize()
+        && request.resource.data.socioId is string
+        && request.resource.data.protocollo is string
+        && request.resource.data.stato in ['bozza', 'presentata', 'approvata', 'liquidata', 'respinta']
+        && request.resource.data.totaleRimborso is number
+        && request.resource.data.totaleRimborso >= 0;
+      allow delete: if isAuthenticated();
+    }
+
+    // Fatture, Pro-Forma & Note di Credito
+    match /fatture/{id} {
+      allow read: if isAuthenticated();
+      allow create, update: if isAuthenticated()
+        && hasValidDocSize()
+        && request.resource.data.direzione in ['emessa_vs_terzi', 'ricevuta_da_terzi']
+        && request.resource.data.numeroFattura is string
+        && request.resource.data.soggettoTerzo is string
+        && request.resource.data.totaleDocumento is number
+        && request.resource.data.totaleDocumento >= 0
+        && request.resource.data.statoPagamento in ['da_pagare', 'parzialmente_saldata', 'pagata', 'incassata', 'annullata'];
+      allow delete: if isAuthenticated();
+    }
+
+    // Allegati documentali (Base64 <= 700 KB o puntatori Firebase Storage)
+    match /allegati_documenti/{id} {
+      allow read: if isAuthenticated();
+      allow create, update: if isAuthenticated()
+        && hasValidDocSize()
+        && request.resource.data.nomeFile is string
+        && request.resource.data.mimeType is string;
+      allow delete: if isAuthenticated();
+    }
+
+    // Profilo istituzionale ente & firma riutilizzabile
+    match /anagrafica_ente/{docId} {
+      allow read: if isAuthenticated();
+      allow create, update: if isAuthenticated()
+        && hasValidDocSize()
+        && request.resource.data.denominazione is string
+        && request.resource.data.iscrittaRunts is bool
+        && hasOptionalString(request.resource.data, 'firmaGraficaDataUrl', 320000);
+      allow delete: if isAuthenticated();
+    }
+
+    // Tirocini curriculari (D.M. 142/1998) ed extracurriculari (L.R. Puglia 26/2023)
+    match /tirocini/{id} {
+      allow read: if isAuthenticated();
+      allow create, update: if isAuthenticated()
+        && hasValidDocSize()
+        && request.resource.data.tipo in ['curriculare', 'extracurriculare']
+        && request.resource.data.stato in ['bozza', 'in_attivazione', 'attivo', 'sospeso', 'concluso', 'interrotto']
+        && request.resource.data.nomeTirocinante is string
+        && request.resource.data.cognomeTirocinante is string
+        && isValidIsoDate(request.resource.data.dataInizio)
+        && isValidIsoDate(request.resource.data.dataFine)
+        && request.resource.data.indennitaMensileEur is number
+        && request.resource.data.indennitaMensileEur >= 0;
+      allow delete: if isAuthenticated();
+    }
+
+    // Collezioni operative associate (governance, eventi, turni, protocollo, GDPR, preventivi, rapporti)
+    match /{collezione}/{docId} {
+      allow read: if isAuthenticated() && collezionataValida(collezione);
+      allow create, update: if isAuthenticated() && collezionataValida(collezione) && hasValidDocSize();
+      allow delete: if isAuthenticated() && collezionataValida(collezione);
+    }
+
+    function collezionataValida(nome) {
+      return nome in [
+        'eventi',
+        'turni',
+        'cariche',
+        'conv_assemblee',
+        'verb_assemblee',
+        'conv_consigli',
+        'verb_consigli',
+        'atti_presidente',
+        'albo_protocollo',
+        'documenti_statutari',
+        'rapporti_istituzionali',
+        'gdpr_registri',
+        'preventivi_runts'
+      ];
+    }
+
+    // Deny-by-default su qualsiasi altra collezione
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

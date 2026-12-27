@@ -1,16 +1,22 @@
 import React, { useState, useMemo, useEffect } from 'react';
-import { collection, addDoc, updateDoc, deleteDoc, doc } from 'firebase/firestore';
+import { collection, addDoc, updateDoc, deleteDoc, doc, writeBatch } from 'firebase/firestore';
 import { db } from '../firebase';
 import { BRAND } from '../branding';
+import { oggiLocaleIso } from '../utils/date';
+import { eliminaGiustificativoFirestore } from '../utils/allegatiStorage';
 import {
   ACRONIMI_PROTOCOLLO,
   generaNumeroProtocollo,
   matchRicercaProtocollo,
   parseProtocollo,
+  rilevaCollisioniProtocollo,
 } from '../utils/protocollo';
 import {
   type AcronimoProtocollo,
   type DirezioneProtocollo,
+  type DocumentoStatutario,
+  type MovimentoPrimaNota,
+  type RichiestaRimborsoSpese,
   type VerbaleConsiglio,
   type VoceAlboProtocollo,
 } from '../types';
@@ -24,6 +30,9 @@ interface Props {
   voci: VoceAlboProtocollo[];
   protocolliEsistenti: string[];
   verbConsigli?: VerbaleConsiglio[];
+  movimenti?: MovimentoPrimaNota[];
+  rimborsi?: RichiestaRimborsoSpese[];
+  documentiStatutari?: DocumentoStatutario[];
   protocolloFocus?: string | null;
   onConsumaFocus?: () => void;
 }
@@ -51,11 +60,14 @@ export default function ModuloAlboProtocollo({
   voci,
   protocolliEsistenti,
   verbConsigli = [],
+  movimenti = [],
+  rimborsi = [],
+  documentiStatutari = [],
   protocolloFocus = null,
   onConsumaFocus,
 }: Props) {
   const { conferma, notifica } = useDialog();
-  const oggi = new Date().toISOString().split('T')[0];
+  const oggi = oggiLocaleIso();
   const annoCorrente = oggi.slice(0, 4);
 
   const [filtroArea, setFiltroArea] = useState<'tutte' | VoceAlboProtocollo['area']>('tutte');
@@ -96,20 +108,15 @@ export default function ModuloAlboProtocollo({
     return Array.from(setAnni).sort((a, b) => b.localeCompare(a));
   }, [voci, annoCorrente]);
 
-  // Rileva eventuali numeri di protocollo duplicati per controllo deterministico
-  const protocolliDuplicati = useMemo(() => {
-    const conteggio: Record<string, number> = {};
-    for (const v of voci) {
-      if (!v.protocollo) continue;
-      const chiave = v.protocollo.trim().toUpperCase();
-      conteggio[chiave] = (conteggio[chiave] || 0) + 1;
-    }
-    return new Set(
-      Object.entries(conteggio)
-        .filter(([, count]) => count > 1)
-        .map(([codice]) => codice)
-    );
-  }, [voci]);
+  // Rileva eventuali numeri di protocollo duplicati (inclusi documenti statutari collegati)
+  const collisioniProtocollo = useMemo(
+    () => rilevaCollisioniProtocollo(voci, documentiStatutari),
+    [voci, documentiStatutari]
+  );
+  const protocolliDuplicati = useMemo(
+    () => new Set(collisioniProtocollo.map((c) => c.protocollo)),
+    [collisioniProtocollo]
+  );
 
   const vociFiltrate = useMemo(() => {
     return voci.filter((v) => {
@@ -172,6 +179,19 @@ export default function ModuloAlboProtocollo({
     e.preventDefault();
     const prot =
       protocollo.trim() || generaNumeroProtocollo(data, protocolliEsistenti, acronimoForm);
+
+    const protPrecedente = (voceInModifica?.protocollo || '').trim().toUpperCase();
+    if (
+      prot.toUpperCase() !== protPrecedente &&
+      protocolliEsistenti.some((p) => p.trim().toUpperCase() === prot.toUpperCase())
+    ) {
+      const okDup = await conferma({
+        titolo: 'Protocollo già esistente',
+        messaggio: `Il protocollo "${prot}" è già presente nell'Albo. Confermare la duplicazione?`,
+        testoConferma: 'Salva comunque',
+      });
+      if (!okDup) return;
+    }
 
     try {
       if (!voceInModifica) {
@@ -247,35 +267,65 @@ export default function ModuloAlboProtocollo({
             }
             break;
           }
-          case 'atti_presidente':
+          case 'atti_presidente': {
             if (!oggetto.trim() || !soggettoRiferimento.trim()) return;
-            await updateDoc(doc(db, 'atti_presidente', voceInModifica.sourceId), {
+            const batch = writeBatch(db);
+            batch.update(doc(db, 'atti_presidente', voceInModifica.sourceId), {
               protocollo: prot,
               dataAtto: data,
               titolo: oggetto.trim(),
               controparte: soggettoRiferimento.trim(),
             });
+            if (prot.toUpperCase() !== protPrecedente) {
+              for (const m of movimenti.filter((x) => x.attoPresidenteId === voceInModifica.sourceId)) {
+                batch.update(doc(db, 'primanota', m.id), {
+                  protocollo: prot,
+                  ...(m.numeroRicevuta === voceInModifica.protocollo ? { numeroRicevuta: prot } : {}),
+                });
+              }
+            }
+            await batch.commit();
             break;
+          }
           case 'cariche':
             await updateDoc(doc(db, 'cariche', voceInModifica.sourceId), {
               protocolloNomina: prot,
               dataInizio: data,
             });
             break;
-          case 'rimborsi_spese':
+          case 'rimborsi_spese': {
             if (!oggetto.trim()) return;
-            await updateDoc(doc(db, 'rimborsi_spese', voceInModifica.sourceId), {
+            const batch = writeBatch(db);
+            batch.update(doc(db, 'rimborsi_spese', voceInModifica.sourceId), {
               protocollo: prot,
               dataRichiesta: data,
               attivitaOEventoRiferimento: oggetto.trim(),
             });
+            if (prot.toUpperCase() !== protPrecedente) {
+              for (const m of movimenti.filter((x) => x.richiestaRimborsoId === voceInModifica.sourceId)) {
+                batch.update(doc(db, 'primanota', m.id), {
+                  protocollo: prot,
+                  ...(m.numeroRicevuta === voceInModifica.protocollo ? { numeroRicevuta: prot } : {}),
+                });
+              }
+            }
+            await batch.commit();
             break;
-          case 'fatture':
-            await updateDoc(doc(db, 'fatture', voceInModifica.sourceId), {
+          }
+          case 'fatture': {
+            const batch = writeBatch(db);
+            batch.update(doc(db, 'fatture', voceInModifica.sourceId), {
               protocollo: prot,
               dataEmissione: data,
             });
+            if (prot.toUpperCase() !== protPrecedente) {
+              for (const m of movimenti.filter((x) => x.fatturaId === voceInModifica.sourceId)) {
+                batch.update(doc(db, 'primanota', m.id), { protocollo: prot });
+              }
+            }
+            await batch.commit();
             break;
+          }
           case 'primanota':
             if (!oggetto.trim()) return;
             await updateDoc(doc(db, 'primanota', voceInModifica.sourceId), {
@@ -309,6 +359,14 @@ export default function ModuloAlboProtocollo({
               organoEmittente: acrParsed === 'TE' ? 'TE' : 'PR',
               dataInizio: data,
               oggetto: oggetto.trim(),
+            });
+            break;
+          }
+          case 'tirocini': {
+            const acrParsed = parseProtocollo(prot).acronimo || acronimoForm;
+            await updateDoc(doc(db, 'tirocini', voceInModifica.sourceId), {
+              protocollo: prot,
+              organoEmittente: acrParsed === 'TE' ? 'TE' : 'PR',
             });
             break;
           }
@@ -409,6 +467,28 @@ export default function ModuloAlboProtocollo({
       return;
     }
 
+    if (v.sourceCollection === 'tirocini') {
+      const ok = await conferma({
+        titolo: "Rimuovi protocollo dall'Albo",
+        messaggio: `Rimuovere il protocollo ${v.protocollo} dal tirocinio? (Il fascicolo tirocinio e la convenzione resteranno salvati senza numero di protocollo)`,
+        testoConferma: 'Rimuovi protocollo',
+      });
+      if (!ok) return;
+      try {
+        await updateDoc(doc(db, 'tirocini', v.sourceId), {
+          protocollo: null,
+        });
+        if (voceInModifica?.id === v.id) {
+          setVoceInModifica(null);
+          setModaleAperto(false);
+        }
+        notifica('Protocollo rimosso dal tirocinio.', 'success');
+      } catch (err: any) {
+        notifica(`Errore rimozione protocollo: ${err?.message || 'operazione non riuscita'}`, 'error');
+      }
+      return;
+    }
+
     if (v.sourceCollection === 'verb_consigli' && v.deliberaId) {
       const ok = await conferma({
         titolo: "Rimuovi protocollo delibera dall'Albo",
@@ -435,13 +515,42 @@ export default function ModuloAlboProtocollo({
       return;
     }
 
+    const movCollegati =
+      v.sourceCollection === 'fatture'
+        ? movimenti.filter((m) => m.fatturaId === v.sourceId)
+        : v.sourceCollection === 'rimborsi_spese'
+          ? movimenti.filter((m) => m.richiestaRimborsoId === v.sourceId)
+          : v.sourceCollection === 'atti_presidente'
+            ? movimenti.filter((m) => m.attoPresidenteId === v.sourceId)
+            : [];
+    const avvisoCollegati =
+      movCollegati.length > 0
+        ? ` Attenzione: esistono ${movCollegati.length} movimenti collegati in Prima Nota che resteranno registrati per preservare i saldi Cassa/Banca.`
+        : '';
+
     const ok = await conferma({
       titolo: 'Elimina atto sorgente',
-      messaggio: `Eliminare definitivamente l'atto sorgente ${v.protocollo} (${v.area}) anche dal relativo modulo?`,
+      messaggio: `Eliminare definitivamente l'atto sorgente ${v.protocollo} (${v.area}) anche dal relativo modulo?${avvisoCollegati}`,
       testoConferma: 'Elimina definitivamente',
     });
     if (!ok) return;
     try {
+      // Pulizia sicura allegati orfani su primanota / rimborsi non liquidati
+      if (v.sourceCollection === 'primanota') {
+        const mov = movimenti.find((m) => m.id === v.sourceId);
+        if (mov?.allegati?.length) {
+          await Promise.allSettled(
+            mov.allegati.map((a) => eliminaGiustificativoFirestore(a.allegatoDocId))
+          );
+        }
+      } else if (v.sourceCollection === 'rimborsi_spese') {
+        const rim = rimborsi.find((r) => r.id === v.sourceId);
+        if (rim?.allegati?.length && !rim.movimentoPrimaNotaId && movCollegati.length === 0) {
+          await Promise.allSettled(
+            rim.allegati.map((a) => eliminaGiustificativoFirestore(a.allegatoDocId))
+          );
+        }
+      }
       await deleteDoc(doc(db, v.sourceCollection, v.sourceId));
       if (voceInModifica?.id === v.id) {
         setVoceInModifica(null);
@@ -498,7 +607,9 @@ export default function ModuloAlboProtocollo({
 
   const isModificaAutonoma = !voceInModifica || voceInModifica.sourceCollection === 'albo_protocollo';
   const mostraCampoOggetto =
-    voceInModifica?.sourceCollection !== 'cariche' && voceInModifica?.sourceCollection !== 'fatture';
+    voceInModifica?.sourceCollection !== 'cariche' &&
+    voceInModifica?.sourceCollection !== 'fatture' &&
+    voceInModifica?.sourceCollection !== 'tirocini';
 
   return (
     <div className="space-y-5">
@@ -601,6 +712,7 @@ export default function ModuloAlboProtocollo({
               <option value="Cariche">Cariche</option>
               <option value="Costituzione & Statuto">Costituzione &amp; Statuto</option>
               <option value="Rapporti & Contratti">Rapporti &amp; Contratti</option>
+              <option value="Tirocini">Tirocini</option>
             </select>
           </div>
         </div>
@@ -718,9 +830,13 @@ export default function ModuloAlboProtocollo({
                               ? 'Rimuovi protocollo dalla carica'
                               : v.sourceCollection === 'documenti_statutari'
                                 ? 'Rimuovi protocollo dal documento statutario'
-                                : v.deliberaId
-                                  ? 'Rimuovi protocollo dalla delibera'
-                                  : 'Elimina registrazione'
+                                : v.sourceCollection === 'rapporti_istituzionali'
+                                  ? 'Rimuovi protocollo dal rapporto / contratto'
+                                  : v.sourceCollection === 'tirocini'
+                                    ? 'Rimuovi protocollo dal tirocinio'
+                                    : v.deliberaId
+                                      ? 'Rimuovi protocollo dalla delibera'
+                                      : 'Elimina registrazione'
                           }
                         >
                           <Trash2 className="w-4 h-4" />

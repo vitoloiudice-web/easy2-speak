@@ -1,7 +1,8 @@
 import React, { useState, useMemo } from 'react';
-import { collection, addDoc, updateDoc, deleteDoc, doc } from 'firebase/firestore';
+import { collection, addDoc, updateDoc, deleteDoc, doc, writeBatch } from 'firebase/firestore';
 import { db } from '../firebase';
 import { BRAND } from '../branding';
+import { oggiLocaleIso, round2 } from '../utils/date';
 import {
   generaNumeroProtocollo,
   formatEuro,
@@ -80,10 +81,6 @@ const LABELS_STATO: Record<StatoRichiestaRimborso, { label: string; cls: string 
   respinta: { label: 'Respinta', cls: 'bg-red-50 text-red-800 border-red-200' },
 };
 
-function round2(n: number): number {
-  return Number((Number.isFinite(n) ? n : 0).toFixed(2));
-}
-
 export default function ModuloRimborsiSpese({
   rimborsi,
   soci,
@@ -92,7 +89,7 @@ export default function ModuloRimborsiSpese({
   verbConsigli = [],
 }: Props) {
   const { conferma, notifica } = useDialog();
-  const oggi = new Date().toISOString().split('T')[0];
+  const oggi = oggiLocaleIso();
   const annoCorrente = oggi.slice(0, 4);
 
   const [filtroStato, setFiltroStato] = useState<'tutti' | StatoRichiestaRimborso>('tutti');
@@ -528,6 +525,19 @@ export default function ModuloRimborsiSpese({
       };
 
       if (richiestaInModifica) {
+        if (richiestaInModifica.stato === 'liquidata' || richiestaInModifica.movimentoPrimaNotaId) {
+          // Protegge allineamento con Prima Nota: consente solo aggiornamento note/IBAN senza alterare importi/protocollo/richiedente
+          await updateDoc(doc(db, 'rimborsi_spese', richiestaInModifica.id), {
+            note: note.trim(),
+            deliberaAutorizzazioneRif: deliberaAutorizzazioneRif.trim() || null,
+          });
+          notifica(
+            `Richiesta già liquidata (${richiestaInModifica.protocollo}): aggiornate solo note/delibera per preservare la coerenza con la Prima Nota.`,
+            'info'
+          );
+          setModaleAperta(false);
+          return;
+        }
         await updateDoc(doc(db, 'rimborsi_spese', richiestaInModifica.id), basePayload);
         if (allegatiDaRimuovere.length > 0 && !richiestaInModifica.movimentoPrimaNotaId) {
           await Promise.allSettled(
@@ -588,7 +598,9 @@ export default function ModuloRimborsiSpese({
         richiestaDaLiquidare.organoEmittente ||
         (parseProtocollo(richiestaDaLiquidare.protocollo).acronimo === 'PR' ? 'PR' : 'TE');
 
-      const movRef = await addDoc(collection(db, 'primanota'), {
+      const batch = writeBatch(db);
+      const movRef = doc(collection(db, 'primanota'));
+      batch.set(movRef, {
         protocollo: richiestaDaLiquidare.protocollo,
         organoEmittente: acrOrigine,
         data: dataLiquidazione,
@@ -603,12 +615,14 @@ export default function ModuloRimborsiSpese({
         richiestaRimborsoId: richiestaDaLiquidare.id,
       });
 
-      await updateDoc(doc(db, 'rimborsi_spese', richiestaDaLiquidare.id), {
+      batch.update(doc(db, 'rimborsi_spese', richiestaDaLiquidare.id), {
         stato: 'liquidata',
         dataApprovazione: richiestaDaLiquidare.dataApprovazione || dataLiquidazione,
         dataLiquidazione,
         movimentoPrimaNotaId: movRef.id,
       });
+
+      await batch.commit();
 
       setRichiestaDaLiquidare(null);
       notifica(

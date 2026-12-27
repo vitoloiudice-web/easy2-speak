@@ -1,5 +1,5 @@
 import React, { useState, useMemo } from 'react';
-import { collection, addDoc, updateDoc, deleteDoc, doc } from 'firebase/firestore';
+import { collection, addDoc, updateDoc, deleteDoc, doc, writeBatch } from 'firebase/firestore';
 import { db } from '../firebase';
 import { BRAND } from '../branding';
 import {
@@ -36,6 +36,7 @@ import {
   type RiservaAccantonamento,
   type ScaglioneCostoRapporto,
   type StatoRapportoIstituzionale,
+  type Tirocinio,
   type VerbaleConsiglio,
 } from '../types';
 import { useDialog } from './DialogProvider';
@@ -67,7 +68,9 @@ interface Props {
   fatture?: FatturaTesoriere[];
   accantonamenti?: RiservaAccantonamento[];
   verbConsigli?: VerbaleConsiglio[];
+  tirocini?: Tirocinio[];
   protocolliEsistenti: string[];
+  onApriTirocini?: () => void;
 }
 
 const ICONA_CATEGORIA: Record<CategoriaRapportoIstituzionale, React.ReactNode> = {
@@ -95,7 +98,9 @@ export default function ModuloRapportiIstituzionali({
   fatture = [],
   accantonamenti = [],
   verbConsigli = [],
+  tirocini = [],
   protocolliEsistenti,
+  onApriTirocini,
 }: Props) {
   const { conferma, notifica } = useDialog();
   const oggi = new Date().toISOString().split('T')[0];
@@ -174,8 +179,8 @@ export default function ModuloRapportiIstituzionali({
   }, [verbConsigli]);
 
   const statiRapporti = useMemo(
-    () => calcolaStatoRapporti(rapporti, movimenti, fatture, { dataOggi: oggi }),
-    [rapporti, movimenti, fatture, oggi]
+    () => calcolaStatoRapporti(rapporti, movimenti, fatture, { dataOggi: oggi, tirocini }),
+    [rapporti, movimenti, fatture, oggi, tirocini]
   );
 
   const trasparenzaL124 = useMemo(
@@ -532,10 +537,18 @@ export default function ModuloRapportiIstituzionali({
 
   const eliminaRapporto = async (st: (typeof statiRapporti)[number]) => {
     const r = st.rapporto;
-    const avvisoCollegamenti =
-      st.movimentiCollegati.length > 0 || st.fattureCollegate.length > 0
-        ? ` Attenzione: esistono ${st.movimentiCollegati.length} movimenti Prima Nota e ${st.fattureCollegate.length} fatture collegati (resteranno archiviati senza alterare i saldi).`
-        : '';
+    const partiAvviso: string[] = [];
+    if (st.movimentiCollegati.length > 0 || st.fattureCollegate.length > 0) {
+      partiAvviso.push(
+        `${st.movimentiCollegati.length} movimenti Prima Nota e ${st.fattureCollegate.length} fatture collegati (resteranno archiviati senza alterare i saldi)`
+      );
+    }
+    if (st.tirociniCollegati.length > 0) {
+      partiAvviso.push(
+        `${st.tirociniCollegati.length} tirocinio/i collegato/i (il collegamento verrà rimosso automaticamente senza eliminare i tirocini)`
+      );
+    }
+    const avvisoCollegamenti = partiAvviso.length > 0 ? ` Attenzione: esistono ${partiAvviso.join(' e ')}.` : '';
 
     const ok = await conferma({
       titolo: 'Elimina Rapporto / Contratto',
@@ -549,12 +562,26 @@ export default function ModuloRapportiIstituzionali({
           r.allegati.map((a) => eliminaGiustificativoFirestore(a.allegatoDocId))
         );
       }
-      await deleteDoc(doc(db, 'rapporti_istituzionali', r.id));
+      if (st.tirociniCollegati.length > 0) {
+        const batch = writeBatch(db);
+        for (const t of st.tirociniCollegati) {
+          batch.update(doc(db, 'tirocini', t.id), { rapportoId: null });
+        }
+        batch.delete(doc(db, 'rapporti_istituzionali', r.id));
+        await batch.commit();
+      } else {
+        await deleteDoc(doc(db, 'rapporti_istituzionali', r.id));
+      }
       if (rapportoInModifica?.id === r.id) {
         setRapportoInModifica(null);
         setModaleAperta(false);
       }
-      notifica('Rapporto eliminato.', 'success');
+      notifica(
+        st.tirociniCollegati.length > 0
+          ? `Rapporto eliminato e scollegato da ${st.tirociniCollegati.length} tirocinio/i.`
+          : 'Rapporto eliminato.',
+        'success'
+      );
     } catch (err: any) {
       notifica(err?.message || "Errore durante l'eliminazione del rapporto.", 'error');
     }
@@ -617,6 +644,26 @@ export default function ModuloRapportiIstituzionali({
         <thead><tr><th style="width:12%;">Data</th><th style="width:17%;">Protocollo</th><th style="width:16%;">Tipo / RUNTS</th><th style="width:40%;">Descrizione Movimento</th><th style="width:15%;" class="pdf-text-right">Importo</th></tr></thead>
         <tbody>${righeMovHtml || '<tr><td colspan="5" class="pdf-empty">Nessun movimento di Prima Nota collegato.</td></tr>'}</tbody>
       </table>
+
+      ${
+        st.tirociniCollegati.length > 0
+          ? `<div class="sec-title">Tirocini Collegati (${st.tirociniCollegati.length})</div>
+             <table>
+               <thead><tr><th style="width:26%;">Tirocinante</th><th style="width:18%;">Tipologia</th><th style="width:18%;">Protocollo</th><th style="width:22%;">Periodo</th><th style="width:16%;">Stato</th></tr></thead>
+               <tbody>${st.tirociniCollegati
+                 .map(
+                   (t) => `<tr>
+                     <td>${escapeHtml(`${t.cognomeTirocinante} ${t.nomeTirocinante}`.trim())}</td>
+                     <td>${escapeHtml(t.tipo === 'curriculare' ? 'Curriculare' : 'Extracurriculare Puglia')}</td>
+                     <td class="pdf-nowrap">${escapeHtml(t.protocollo || '-')}</td>
+                     <td class="pdf-nowrap">${escapeHtml(`${t.dataInizio} → ${t.dataFine}`)}</td>
+                     <td>${escapeHtml(t.stato.toUpperCase())}</td>
+                   </tr>`
+                 )
+                 .join('')}</tbody>
+             </table>`
+          : ''
+      }
     `;
 
     stampaDocumentoHtml('Scheda Rapporto / Contratto & Rendicontazione', corpoHtml, {
@@ -946,6 +993,42 @@ export default function ModuloRapportiIstituzionali({
                       )}
                     </div>
                   </div>
+
+                  {st.tirociniCollegati.length > 0 && (
+                    <div className="p-2.5 rounded-lg bg-[#EAF0F8]/70 border border-[#C8D6EA] space-y-1.5">
+                      <div className="font-bold text-[#1E3A6D] flex items-center justify-between gap-2">
+                        <span>Tirocini Collegati ({st.tirociniCollegati.length})</span>
+                        {onApriTirocini && (
+                          <button
+                            type="button"
+                            onClick={onApriTirocini}
+                            className="text-[11px] font-semibold text-[#1E3A6D] underline cursor-pointer"
+                          >
+                            Apri Tirocini →
+                          </button>
+                        )}
+                      </div>
+                      <ul className="space-y-1 text-[11px] text-slate-700">
+                        {st.tirociniCollegati.map((t) => (
+                          <li key={t.id} className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                            <span className="font-semibold text-slate-900">
+                              {t.cognomeTirocinante} {t.nomeTirocinante}
+                            </span>
+                            <span>· {t.tipo === 'curriculare' ? 'Curriculare' : 'Extracurriculare'}</span>
+                            <span className="font-mono text-slate-500">
+                              ({t.dataInizio} → {t.dataFine})
+                            </span>
+                            <span className="uppercase font-semibold text-[10px] text-[#1E3A6D]">
+                              [{t.stato}]
+                            </span>
+                            {t.protocollo && (
+                              <span className="font-mono text-[10px] text-slate-500">{t.protocollo}</span>
+                            )}
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
 
                   {((r.scaglioniVariabili && r.scaglioniVariabili.length > 0) || r.comunicazioniObbligatorie) && (
                     <div className="p-2.5 rounded-lg bg-blue-50/50 border border-blue-200 space-y-1">

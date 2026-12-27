@@ -8,9 +8,11 @@ import {
   calcolaBilancioRunts,
   calcolaRiepilogo5x1000,
   calcolaSaldiLiquidita,
+  calcolaSoglieLegge104,
   calcolaStatoFattura,
   calcolaTestAttivitaDiverseArt6,
 } from './utils/contabilita';
+import { diffGiorniIso, oggiLocaleIso } from './utils/date';
 import {
   SOGLIA_TRASPARENZA_L124,
   calcolaStatoRapporti,
@@ -21,6 +23,7 @@ import {
   costruisciPayloadBackupIntegrale,
   estraiAllegatoDocIdsAttesi,
 } from './utils/backup';
+import { calcolaStatoGlobaleTirocini } from './utils/tirocini';
 import {
   GraficoCiambella,
   GraficoBarreConfronto,
@@ -47,6 +50,7 @@ import {
   type VoceRegistroGdpr,
   type PreventivoRunts,
   type AnagraficaEnte,
+  type Tirocinio,
 } from './types';
 import ModuloSoci from './components/ModuloSoci';
 import ModuloPrimaNota from './components/ModuloPrimaNota';
@@ -63,6 +67,7 @@ import ModuloTesoreriaFatture from './components/ModuloTesoreriaFatture';
 import ModuloRapportiIstituzionali from './components/ModuloRapportiIstituzionali';
 import ModuloAlboProtocollo from './components/ModuloAlboProtocollo';
 import ModuloGdpr from './components/ModuloGdpr';
+import ModuloTirocini from './components/ModuloTirocini';
 import ModaleRipristinaBackup from './components/ModaleRipristinaBackup';
 import ModaleAnagraficaEnte, { ANAGRAFICA_ENTE_DOC_ID } from './components/ModaleAnagraficaEnte';
 import {
@@ -76,7 +81,7 @@ import {
   Users, Wallet, HeartHandshake, FileSpreadsheet, CalendarRange,
   Award, Landmark, FileText, Briefcase, Receipt, BookMarked,
   LogOut, Wifi, WifiOff, ShieldCheck, LayoutDashboard, DatabaseBackup,
-  ReceiptText, Scale, Building2, UploadCloud, Pencil
+  ReceiptText, Scale, Building2, UploadCloud, Pencil, GraduationCap
 } from 'lucide-react';
 
 type ModuloAttivo =
@@ -94,6 +99,7 @@ type ModuloAttivo =
   | 'presidenza'
   | 'albo'
   | 'volontari'
+  | 'tirocini'
   | 'gdpr'
   | 'runts';
 
@@ -146,6 +152,8 @@ export default function App() {
   const [gdprRegistri, setGdprRegistri] = useState<VoceRegistroGdpr[]>([]);
   const [preventiviRunts, setPreventiviRunts] = useState<PreventivoRunts[]>([]);
   const [anagraficaEnte, setAnagraficaEnte] = useState<AnagraficaEnte | null>(null);
+  const [tirocini, setTirocini] = useState<Tirocinio[]>([]);
+  const [snapshotErrori, setSnapshotErrori] = useState<Record<string, string>>({});
   const [modaleAnagraficaAperto, setModaleAnagraficaAperto] = useState(false);
   const [modaleRipristinaAperto, setModaleRipristinaAperto] = useState(false);
   const [protocolloFocusAlbo, setProtocolloFocusAlbo] = useState<string | null>(null);
@@ -205,80 +213,138 @@ export default function App() {
       setGdprRegistri([]);
       setPreventiviRunts([]);
       setAnagraficaEnte(null);
+      setTirocini([]);
       setAnagraficaEnteStampa(null);
+      setSnapshotErrori({});
       return;
     }
 
+    const onSnapErr = (nomeCollezione: string) => (err: Error) => {
+      setSnapshotErrori((prev) => ({
+        ...prev,
+        [nomeCollezione]: err?.message || 'Permesso negato o errore di sincronizzazione',
+      }));
+    };
+
     const unsubs = [
-      onSnapshot(collection(db, 'soci'), (snap) =>
-        setSoci(snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<Socio, 'id'>) })))
+      onSnapshot(
+        collection(db, 'soci'),
+        (snap) => setSoci(snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<Socio, 'id'>) }))),
+        onSnapErr('soci')
       ),
-      onSnapshot(collection(db, 'primanota'), (snap) =>
-        setMovimenti(snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<MovimentoPrimaNota, 'id'>) })))
+      onSnapshot(
+        collection(db, 'primanota'),
+        (snap) => setMovimenti(snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<MovimentoPrimaNota, 'id'>) }))),
+        onSnapErr('primanota')
       ),
-      onSnapshot(collection(db, 'accantonamenti_riserve'), (snap) =>
-        setAccantonamenti(snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<RiservaAccantonamento, 'id'>) })))
+      onSnapshot(
+        collection(db, 'accantonamenti_riserve'),
+        (snap) => setAccantonamenti(snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<RiservaAccantonamento, 'id'>) }))),
+        onSnapErr('accantonamenti_riserve')
       ),
-      onSnapshot(collection(db, 'rimborsi_spese'), (snap) =>
-        setRimborsi(snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<RichiestaRimborsoSpese, 'id'>) })))
+      onSnapshot(
+        collection(db, 'rimborsi_spese'),
+        (snap) => setRimborsi(snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<RichiestaRimborsoSpese, 'id'>) }))),
+        onSnapErr('rimborsi_spese')
       ),
-      onSnapshot(collection(db, 'eventi'), (snap) =>
-        setEventi(snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<EventoAssocia, 'id'>) })))
+      onSnapshot(
+        collection(db, 'eventi'),
+        (snap) => setEventi(snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<EventoAssocia, 'id'>) }))),
+        onSnapErr('eventi')
       ),
-      onSnapshot(collection(db, 'turni'), (snap) =>
-        setTurni(snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<TurnoEvento, 'id'>) })))
+      onSnapshot(
+        collection(db, 'turni'),
+        (snap) => setTurni(snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<TurnoEvento, 'id'>) }))),
+        onSnapErr('turni')
       ),
-      onSnapshot(collection(db, 'cariche'), (snap) =>
-        setCariche(snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<CaricaAssociativa, 'id'>) })))
+      onSnapshot(
+        collection(db, 'cariche'),
+        (snap) => setCariche(snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<CaricaAssociativa, 'id'>) }))),
+        onSnapErr('cariche')
       ),
-      onSnapshot(collection(db, 'conv_assemblee'), (snap) =>
-        setConvAssemblee(snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<ConvocazioneAssemblea, 'id'>) })))
+      onSnapshot(
+        collection(db, 'conv_assemblee'),
+        (snap) => setConvAssemblee(snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<ConvocazioneAssemblea, 'id'>) }))),
+        onSnapErr('conv_assemblee')
       ),
-      onSnapshot(collection(db, 'verb_assemblee'), (snap) =>
-        setVerbAssemblee(snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<VerbaleAssemblea, 'id'>) })))
+      onSnapshot(
+        collection(db, 'verb_assemblee'),
+        (snap) => setVerbAssemblee(snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<VerbaleAssemblea, 'id'>) }))),
+        onSnapErr('verb_assemblee')
       ),
-      onSnapshot(collection(db, 'conv_consigli'), (snap) =>
-        setConvConsigli(snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<ConvocazioneConsiglio, 'id'>) })))
+      onSnapshot(
+        collection(db, 'conv_consigli'),
+        (snap) => setConvConsigli(snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<ConvocazioneConsiglio, 'id'>) }))),
+        onSnapErr('conv_consigli')
       ),
-      onSnapshot(collection(db, 'verb_consigli'), (snap) =>
-        setVerbConsigli(snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<VerbaleConsiglio, 'id'>) })))
+      onSnapshot(
+        collection(db, 'verb_consigli'),
+        (snap) => setVerbConsigli(snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<VerbaleConsiglio, 'id'>) }))),
+        onSnapErr('verb_consigli')
       ),
-      onSnapshot(collection(db, 'atti_presidente'), (snap) =>
-        setAttiPresidente(snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<AttoPresidente, 'id'>) })))
+      onSnapshot(
+        collection(db, 'atti_presidente'),
+        (snap) => setAttiPresidente(snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<AttoPresidente, 'id'>) }))),
+        onSnapErr('atti_presidente')
       ),
-      onSnapshot(collection(db, 'fatture'), (snap) =>
-        setFatture(snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<FatturaTesoriere, 'id'>) })))
+      onSnapshot(
+        collection(db, 'fatture'),
+        (snap) => setFatture(snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<FatturaTesoriere, 'id'>) }))),
+        onSnapErr('fatture')
       ),
-      onSnapshot(collection(db, 'albo_protocollo'), (snap) =>
-        setAlboAutonomo(snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<VoceAlboAutonoma, 'id'>) })))
+      onSnapshot(
+        collection(db, 'albo_protocollo'),
+        (snap) => setAlboAutonomo(snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<VoceAlboAutonoma, 'id'>) }))),
+        onSnapErr('albo_protocollo')
       ),
-      onSnapshot(collection(db, 'documenti_statutari'), (snap) =>
-        setDocumentiStatutari(
-          snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<DocumentoStatutario, 'id'>) }))
-        )
+      onSnapshot(
+        collection(db, 'documenti_statutari'),
+        (snap) =>
+          setDocumentiStatutari(
+            snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<DocumentoStatutario, 'id'>) }))
+          ),
+        onSnapErr('documenti_statutari')
       ),
-      onSnapshot(collection(db, 'rapporti_istituzionali'), (snap) =>
-        setRapporti(
-          snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<RapportoIstituzionale, 'id'>) }))
-        )
+      onSnapshot(
+        collection(db, 'rapporti_istituzionali'),
+        (snap) =>
+          setRapporti(
+            snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<RapportoIstituzionale, 'id'>) }))
+          ),
+        onSnapErr('rapporti_istituzionali')
       ),
-      onSnapshot(collection(db, 'gdpr_registri'), (snap) =>
-        setGdprRegistri(
-          snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<VoceRegistroGdpr, 'id'>) }))
-        )
+      onSnapshot(
+        collection(db, 'gdpr_registri'),
+        (snap) =>
+          setGdprRegistri(
+            snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<VoceRegistroGdpr, 'id'>) }))
+          ),
+        onSnapErr('gdpr_registri')
       ),
-      onSnapshot(collection(db, 'preventivi_runts'), (snap) =>
-        setPreventiviRunts(
-          snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<PreventivoRunts, 'id'>) }))
-        )
+      onSnapshot(
+        collection(db, 'preventivi_runts'),
+        (snap) =>
+          setPreventiviRunts(
+            snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<PreventivoRunts, 'id'>) }))
+          ),
+        onSnapErr('preventivi_runts')
       ),
-      onSnapshot(doc(db, 'anagrafica_ente', ANAGRAFICA_ENTE_DOC_ID), (snap) => {
-        const data = snap.exists()
-          ? ({ id: snap.id, ...(snap.data() as Omit<AnagraficaEnte, 'id'>) } as AnagraficaEnte)
-          : null;
-        setAnagraficaEnte(data);
-        setAnagraficaEnteStampa(data);
-      }),
+      onSnapshot(
+        doc(db, 'anagrafica_ente', ANAGRAFICA_ENTE_DOC_ID),
+        (snap) => {
+          const data = snap.exists()
+            ? ({ id: snap.id, ...(snap.data() as Omit<AnagraficaEnte, 'id'>) } as AnagraficaEnte)
+            : null;
+          setAnagraficaEnte(data);
+          setAnagraficaEnteStampa(data);
+        },
+        onSnapErr('anagrafica_ente')
+      ),
+      onSnapshot(
+        collection(db, 'tirocini'),
+        (snap) => setTirocini(snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<Tirocinio, 'id'>) }))),
+        onSnapErr('tirocini')
+      ),
     ];
 
     return () => unsubs.forEach((u) => u());
@@ -301,6 +367,7 @@ export default function App() {
         accantonamenti,
         documentiStatutari,
         rapporti,
+        tirocini,
       }),
     [
       convAssemblee,
@@ -317,6 +384,7 @@ export default function App() {
       accantonamenti,
       documentiStatutari,
       rapporti,
+      tirocini,
     ]
   );
 
@@ -329,8 +397,9 @@ export default function App() {
       ...accantonamenti.map((a) => a.protocollo || ''),
       ...documentiStatutari.map((d) => d.protocollo || ''),
       ...rapporti.map((r) => r.protocollo || ''),
+      ...tirocini.map((t) => t.protocollo || ''),
     ].filter(Boolean),
-    [vociAlbo, rimborsi, fatture, movimenti, accantonamenti, documentiStatutari, rapporti]
+    [vociAlbo, rimborsi, fatture, movimenti, accantonamenti, documentiStatutari, rapporti, tirocini]
   );
 
   const handleLogin = async (e: React.FormEvent) => {
@@ -369,6 +438,7 @@ export default function App() {
       alboAutonomo.length +
       gdprRegistri.length +
       preventiviRunts.length +
+      tirocini.length +
       (anagraficaEnte ? 1 : 0);
     return { totaleRecord, allegatiAttesiCount };
   }, [
@@ -390,6 +460,7 @@ export default function App() {
     alboAutonomo.length,
     gdprRegistri.length,
     preventiviRunts.length,
+    tirocini.length,
     anagraficaEnte,
   ]);
 
@@ -403,7 +474,7 @@ export default function App() {
     setEsitoBackup(null);
 
     try {
-      const oggi = new Date().toISOString().split('T')[0];
+      const oggi = oggiLocaleIso();
       const nomeFile = `backup_gestionale_aps_${oggi}.json`;
       const allegatiIdsAttesi = estraiAllegatoDocIdsAttesi({
         primanota: movimenti,
@@ -434,6 +505,7 @@ export default function App() {
         gdprRegistri,
         preventiviRunts,
         anagraficaEnte: anagraficaEnte ? [anagraficaEnte] : [],
+        tirocini,
         allegatiDocumenti: allegati,
         allegatiNonTrovati: idMancanti,
       });
@@ -455,8 +527,8 @@ export default function App() {
         nomeFile,
         testo:
           idMancanti.length > 0
-            ? `Backup v2.8 pronto con ${riepilogoBackupLive.totaleRecord} record e ${allegati.length} file allegati (${idMancanti.length} offline non raggiungibili).`
-            : `Backup integrale v2.8 pronto (${riepilogoBackupLive.totaleRecord} record · ${allegati.length} file allegati inclusi).`,
+            ? `Backup v2.9 pronto con ${riepilogoBackupLive.totaleRecord} record e ${allegati.length} file allegati (${idMancanti.length} offline non raggiungibili).`
+            : `Backup integrale v2.9 pronto (${riepilogoBackupLive.totaleRecord} record · ${allegati.length} file allegati inclusi).`,
       });
     } catch (err: any) {
       setEsitoBackup({
@@ -475,7 +547,7 @@ export default function App() {
   const saldoTotale = saldiDashboard.totale;
 
   const dashboardAnalytics = useMemo(() => {
-    const oggiIso = new Date().toISOString().split('T')[0];
+    const oggiIso = oggiLocaleIso();
     const annoCorrente = oggiIso.slice(0, 4);
 
     const bilancioAnno = calcolaBilancioRunts(movimenti, accantonamenti, annoCorrente);
@@ -511,13 +583,31 @@ export default function App() {
       }
     }
 
-    const statiRapporti = calcolaStatoRapporti(rapporti, movimenti, fatture, { dataOggi: oggiIso });
+    const statiRapporti = calcolaStatoRapporti(rapporti, movimenti, fatture, {
+      dataOggi: oggiIso,
+      tirocini,
+    });
     const rapportiInAllerta = statiRapporti.filter(
       (s) => s.scaduto || s.preavvisoDisdettaAttivo || s.rendicontoInScadenza
     ).length;
     const trasparenzaPA = calcolaTrasparenzaLegge124(rapporti, movimenti, annoCorrente);
     const testArt6 = calcolaTestAttivitaDiverseArt6(bilancioAnno, annoCorrente);
     const riepilogo5x1000 = calcolaRiepilogo5x1000(movimenti, accantonamenti, oggiIso);
+    const soglieLegge104 = calcolaSoglieLegge104(bilancioAnno, anagraficaEnte, annoCorrente);
+    const statoTirocini = calcolaStatoGlobaleTirocini(tirocini, soci, anagraficaEnte, oggiIso);
+    const gdprInScadenza = gdprRegistri.filter((g) => {
+      if (g.tipologia !== 'richiesta_interessato' || g.stato !== 'aperto') return false;
+      const ggPassati = g.dataRiferimento ? diffGiorniIso(g.dataRiferimento, oggiIso) : 0;
+      const ggAllaScad = g.scadenzaRisposta ? diffGiorniIso(oggiIso, g.scadenzaRisposta) : 30 - ggPassati;
+      return ggPassati >= 20 || ggAllaScad <= 10;
+    }).length;
+    const gdprScadute = gdprRegistri.filter((g) => {
+      if (g.tipologia !== 'richiesta_interessato' || g.stato !== 'aperto') return false;
+      const ggAllaScad = g.scadenzaRisposta
+        ? diffGiorniIso(oggiIso, g.scadenzaRisposta)
+        : 30 - (g.dataRiferimento ? diffGiorniIso(g.dataRiferimento, oggiIso) : 0);
+      return ggAllaScad < 0;
+    }).length;
 
     return {
       annoCorrente,
@@ -537,9 +627,13 @@ export default function App() {
       rapportiInAllerta,
       trasparenzaPA,
       testArt6,
+      soglieLegge104,
+      statoTirocini,
+      gdprInScadenza,
+      gdprScadute,
       avvisi5x1000: riepilogo5x1000.avvisiScadenza,
     };
-  }, [soci, movimenti, accantonamenti, rimborsi, fatture, rapporti]);
+  }, [soci, movimenti, accantonamenti, rimborsi, fatture, rapporti, gdprRegistri, anagraficaEnte, tirocini]);
 
   const apriProtocolloInAlbo = useCallback((prot: string) => {
     setProtocolloFocusAlbo(prot);
@@ -626,6 +720,7 @@ export default function App() {
         { id: 'soci', label: 'Libro Soci', icon: <Users className="w-4 h-4 shrink-0" /> },
         { id: 'cariche', label: 'Cariche', icon: <Award className="w-4 h-4 shrink-0" /> },
         { id: 'volontari', label: 'Volontari & QR', icon: <HeartHandshake className="w-4 h-4 shrink-0" /> },
+        { id: 'tirocini', label: 'Tirocini', icon: <GraduationCap className="w-4 h-4 shrink-0" /> },
         { id: 'eventi', label: 'Eventi & Turni', icon: <CalendarRange className="w-4 h-4 shrink-0" /> },
       ],
     },
@@ -767,6 +862,23 @@ export default function App() {
         </header>
 
         <main className="p-4 md:p-6 max-w-6xl w-full mx-auto space-y-5">
+          {Object.keys(snapshotErrori).length > 0 && (
+            <div className="bg-red-50 border border-red-300 rounded-xl p-3.5 flex flex-wrap items-start justify-between gap-2 text-xs text-red-900">
+              <div className="space-y-0.5">
+                <div className="font-bold">Errore sincronizzazione Firestore</div>
+                <div>
+                  Impossibile leggere alcune collezioni ({Object.keys(snapshotErrori).join(', ')}). Verifica le regole di sicurezza o la connessione.
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSnapshotErrori({})}
+                className="px-2.5 py-1 rounded-lg bg-white border border-red-200 font-semibold text-red-800 hover:bg-red-100 cursor-pointer"
+              >
+                Chiudi
+              </button>
+            </div>
+          )}
           {modulo === 'dashboard' && (
             <>
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
@@ -852,7 +964,13 @@ export default function App() {
                 dashboardAnalytics.volontariSenzaPolizza > 0 ||
                 dashboardAnalytics.trasparenzaPA.obbligoPubblicazione ||
                 (dashboardAnalytics.testArt6.hasAttivitaDiverse && !dashboardAnalytics.testArt6.conforme) ||
-                dashboardAnalytics.avvisi5x1000 > 0) && (
+                dashboardAnalytics.soglieLegge104.note.length > 0 ||
+                dashboardAnalytics.gdprInScadenza > 0 ||
+                dashboardAnalytics.avvisi5x1000 > 0 ||
+                dashboardAnalytics.statoTirocini.zeroVolontariConTirocini ||
+                dashboardAnalytics.statoTirocini.unilavMancanti > 0 ||
+                dashboardAnalytics.statoTirocini.alertaQuotaSuperata ||
+                dashboardAnalytics.statoTirocini.inScadenza30gg > 0) && (
                 <div className="bg-[#FEF8E7] border border-[#EBD596] rounded-xl p-4 flex flex-wrap items-center justify-between gap-3 text-xs text-slate-800">
                   <div className="space-y-1">
                     <div className="font-bold text-[#8A5D00]">
@@ -885,15 +1003,59 @@ export default function App() {
                           Art. 6 CTS: attività diverse fuori soglia DM 107/2021 ({dashboardAnalytics.testArt6.quotaEntratePct}% entrate / {dashboardAnalytics.testArt6.quotaCostiPct}% costi)
                         </span>
                       )}
+                      {dashboardAnalytics.soglieLegge104.note.length > 0 && (
+                        <span className="text-[#A62639] font-semibold">
+                          L. 104/2024: {dashboardAnalytics.soglieLegge104.etichettaBilancio}
+                        </span>
+                      )}
+                      {dashboardAnalytics.gdprInScadenza > 0 && (
+                        <span className="text-[#A62639] font-semibold">
+                          GDPR Art. 12.3: {dashboardAnalytics.gdprInScadenza} richieste interessati in scadenza
+                          {dashboardAnalytics.gdprScadute > 0 ? ` (${dashboardAnalytics.gdprScadute} scadute!)` : ''}
+                        </span>
+                      )}
                       {dashboardAnalytics.avvisi5x1000 > 0 && (
                         <span className="text-[#8A5D00] font-semibold">
                           5x1000: {dashboardAnalytics.avvisi5x1000} rendicontazioni in scadenza/scadute
                         </span>
                       )}
+                      {dashboardAnalytics.statoTirocini.zeroVolontariConTirocini && (
+                        <span className="text-[#A62639] font-semibold">
+                          Tirocini: 0 volontari attivi (verifica prevalenza Art. 35 CTS)
+                        </span>
+                      )}
+                      {dashboardAnalytics.statoTirocini.unilavMancanti > 0 && (
+                        <span className="text-[#A62639] font-semibold">
+                          Tirocini Puglia: {dashboardAnalytics.statoTirocini.unilavMancanti} UNILAV da inviare
+                        </span>
+                      )}
+                      {dashboardAnalytics.statoTirocini.alertaQuotaSuperata && (
+                        <span className="text-[#A62639] font-semibold">
+                          Tirocini Puglia: quota massima L.R. 26/2023 superata
+                        </span>
+                      )}
+                      {dashboardAnalytics.statoTirocini.inScadenza30gg > 0 && (
+                        <span className="text-[#8A5D00] font-semibold">
+                          Tirocini in scadenza entro 30 gg: {dashboardAnalytics.statoTirocini.inScadenza30gg}
+                        </span>
+                      )}
                     </div>
                   </div>
                   <div className="flex flex-wrap gap-2">
+                    {(dashboardAnalytics.statoTirocini.zeroVolontariConTirocini ||
+                      dashboardAnalytics.statoTirocini.unilavMancanti > 0 ||
+                      dashboardAnalytics.statoTirocini.alertaQuotaSuperata ||
+                      dashboardAnalytics.statoTirocini.inScadenza30gg > 0) && (
+                      <button
+                        type="button"
+                        onClick={() => setModulo('tirocini')}
+                        className="px-3 py-1.5 rounded-lg bg-white border border-[#EBD596] hover:bg-[#FEF3D1] font-semibold text-[#8A5D00] cursor-pointer"
+                      >
+                        Verifica Tirocini →
+                      </button>
+                    )}
                     {((dashboardAnalytics.testArt6.hasAttivitaDiverse && !dashboardAnalytics.testArt6.conforme) ||
+                      dashboardAnalytics.soglieLegge104.note.length > 0 ||
                       dashboardAnalytics.avvisi5x1000 > 0) && (
                       <button
                         type="button"
@@ -901,6 +1063,15 @@ export default function App() {
                         className="px-3 py-1.5 rounded-lg bg-white border border-[#EBD596] hover:bg-[#FEF3D1] font-semibold text-[#8A5D00] cursor-pointer"
                       >
                         Verifica RUNTS →
+                      </button>
+                    )}
+                    {dashboardAnalytics.gdprInScadenza > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => setModulo('gdpr')}
+                        className="px-3 py-1.5 rounded-lg bg-white border border-[#EBD596] hover:bg-[#FEF3D1] font-semibold text-[#8A5D00] cursor-pointer"
+                      >
+                        Verifica GDPR →
                       </button>
                     )}
                     {dashboardAnalytics.fattureScadute > 0 && (
@@ -1166,11 +1337,11 @@ export default function App() {
                   <div className="flex flex-wrap items-center gap-2">
                     <h3 className="font-bold text-sm text-slate-900">Sicurezza e Portabilità Dati</h3>
                     <span className="text-[11px] font-mono tabular-nums font-semibold text-[#1E3A6D] bg-[#EAF0F8] px-2 py-0.5 rounded-md">
-                      20 collezioni · {riepilogoBackupLive.totaleRecord} record · {riepilogoBackupLive.allegatiAttesiCount} allegati
+                      21 collezioni · {riepilogoBackupLive.totaleRecord} record · {riepilogoBackupLive.allegatiAttesiCount} allegati
                     </span>
                   </div>
                   <p className="text-xs text-[#526075] mt-0.5">
-                    Scarica o ripristina copia integrale JSON v2.8 (compatibile con v2.6/v2.7). Include tutte le sezioni associative, Anagrafica Ente, GDPR, Preventivi RUNTS e file allegati Base64 / metadati Storage.
+                    Scarica o ripristina copia integrale JSON v2.9 (compatibile con v2.6/v2.7/v2.8). Include tutte le sezioni associative, Tirocini &amp; Convenzioni, Anagrafica Ente, GDPR, Preventivi RUNTS e file allegati Base64 / metadati Storage.
                   </p>
                   {esitoBackup && (
                     <div
@@ -1215,16 +1386,28 @@ export default function App() {
           )}
 
           {modulo === 'soci' && (
-            <ModuloSoci soci={soci} protocolliEsistenti={protocolliEsistenti} />
+            <ModuloSoci
+              soci={soci}
+              protocolliEsistenti={protocolliEsistenti}
+              anagraficaEnte={anagraficaEnte}
+              movimenti={movimenti}
+              cariche={cariche}
+              rimborsi={rimborsi}
+              turni={turni}
+              verbAssemblee={verbAssemblee}
+              verbConsigli={verbConsigli}
+            />
           )}
           {modulo === 'primanota' && (
             <ModuloPrimaNota
               movimenti={movimenti}
               accantonamenti={accantonamenti}
               rapporti={rapporti}
+              tirocini={tirocini}
               eventi={eventi}
               soci={soci}
               protocolliEsistenti={protocolliEsistenti}
+              anagraficaEnte={anagraficaEnte}
             />
           )}
           {modulo === 'rimborsi' && (
@@ -1241,6 +1424,7 @@ export default function App() {
               fatture={fatture}
               movimenti={movimenti}
               rapporti={rapporti}
+              tirocini={tirocini}
               protocolliEsistenti={protocolliEsistenti}
             />
           )}
@@ -1251,7 +1435,9 @@ export default function App() {
               fatture={fatture}
               accantonamenti={accantonamenti}
               verbConsigli={verbConsigli}
+              tirocini={tirocini}
               protocolliEsistenti={protocolliEsistenti}
+              onApriTirocini={() => setModulo('tirocini')}
             />
           )}
           {modulo === 'eventi' && <ModuloEventiTurni eventi={eventi} turni={turni} soci={soci} />}
@@ -1284,18 +1470,42 @@ export default function App() {
             />
           )}
           {modulo === 'presidenza' && (
-            <ModuloAttiPresidente atti={attiPresidente} protocolliEsistenti={protocolliEsistenti} />
+            <ModuloAttiPresidente
+              atti={attiPresidente}
+              protocolliEsistenti={protocolliEsistenti}
+              movimenti={movimenti}
+            />
           )}
           {modulo === 'albo' && (
             <ModuloAlboProtocollo
               voci={vociAlbo}
               protocolliEsistenti={protocolliEsistenti}
               verbConsigli={verbConsigli}
+              movimenti={movimenti}
+              rimborsi={rimborsi}
+              documentiStatutari={documentiStatutari}
               protocolloFocus={protocolloFocusAlbo}
               onConsumaFocus={consumaFocusAlbo}
             />
           )}
-          {modulo === 'volontari' && <ModuloVolontariTessere soci={soci} />}
+          {modulo === 'volontari' && (
+            <ModuloVolontariTessere soci={soci} anagraficaEnte={anagraficaEnte} />
+          )}
+          {modulo === 'tirocini' && (
+            <ModuloTirocini
+              tirocini={tirocini}
+              soci={soci}
+              cariche={cariche}
+              rapporti={rapporti}
+              movimenti={movimenti}
+              fatture={fatture}
+              protocolliEsistenti={protocolliEsistenti}
+              anagraficaEnte={anagraficaEnte}
+              onApriPrimaNota={() => setModulo('primanota')}
+              onApriAnagrafica={() => setModaleAnagraficaAperto(true)}
+              onApriRapporti={() => setModulo('rapporti')}
+            />
+          )}
           {modulo === 'gdpr' && <ModuloGdpr voci={gdprRegistri} soci={soci} />}
           {modulo === 'runts' && (
             <ModuloRunts
@@ -1340,6 +1550,7 @@ export default function App() {
           gdprRegistri: gdprRegistri.length,
           preventiviRunts: preventiviRunts.length,
           anagraficaEnte: anagraficaEnte ? 1 : 0,
+          tirocini: tirocini.length,
           allegatiDocumenti: riepilogoBackupLive.allegatiAttesiCount,
         }}
         onCompletato={(messaggio) =>

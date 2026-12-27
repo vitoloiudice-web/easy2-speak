@@ -3,15 +3,12 @@ import {
   type Socio,
   type VoceSpesaRimborso,
 } from '../types';
+import { oggiLocaleIso, round2 } from './date';
 
 export const LIMITE_AUTOCERT_GIORNO = 10;
 export const LIMITE_AUTOCERT_MESE = 150;
 export const LIMITE_AUTOCERT_ANNO_TEORICO = 1800; // 12 * 150 €
 export const TARIFFA_KM_PRUDENZIALE_DEFAULT = 0.35; // €/km riferimento prudenziale ACI utilitaria
-
-function round2(n: number): number {
-  return Number((Number.isFinite(n) ? n : 0).toFixed(2));
-}
 
 export interface AggregatoSoglia {
   chiave: string;
@@ -69,7 +66,7 @@ export function calcolaPlafondRimborsiSocio(params: {
     dataRichiesta,
   } = params;
 
-  const dataBase = dataRichiesta || new Date().toISOString().split('T')[0];
+  const dataBase = dataRichiesta || oggiLocaleIso();
   const annoRiferimento = dataBase.slice(0, 4);
 
   // Determina il mese prevalente dalla prima voce autocertificata o da dataRichiesta

@@ -3,7 +3,9 @@ import {
   type FatturaTesoriere,
   type MovimentoPrimaNota,
   type RapportoIstituzionale,
+  type Tirocinio,
 } from '../types';
+import { diffGiorniIso, oggiLocaleIso, round2 } from './date';
 
 export const SOGLIA_TRASPARENZA_L124 = 10000;
 
@@ -24,6 +26,7 @@ export const SOTTO_TIPI_PER_CATEGORIA: Record<CategoriaRapportoIstituzionale, st
   ],
   assicurazione: [
     'Polizza Volontari Obbligatoria (Art. 18 CTS)',
+    'Polizza RCT Tirocinanti',
     'Polizza RC Eventi / Manifestazioni',
     'Polizza RC Sede / Tutela Legale',
     'Polizza RCA / Kasko Automezzo Associativo',
@@ -31,6 +34,7 @@ export const SOTTO_TIPI_PER_CATEGORIA: Record<CategoriaRapportoIstituzionale, st
   ente_pubblico: [
     'Co-programmazione / Co-progettazione (Art. 55 CTS)',
     'Convenzione Rimborso Costi Effettivi (Art. 56 CTS)',
+    'Convenzione Quadro Tirocini (D.M. 142/1998 / L.R. Puglia 26/2023)',
     'Bando / Contributo Pubblico (Art. 12 L. 241/90)',
     'Patrocinio / Lettera di Intenti Istituzionale',
     'Accordo di Rete con Scuola / ASL / Ente Locale',
@@ -38,6 +42,7 @@ export const SOTTO_TIPI_PER_CATEGORIA: Record<CategoriaRapportoIstituzionale, st
   altra_associazione: [
     'Affiliazione Rete & Acquisto Tessere Associative',
     'Accordo / Protocollo di Intesa Inter-Associativo',
+    'Convenzione Quadro Tirocini (D.M. 142/1998 / L.R. Puglia 26/2023)',
     'Realizzazione Progetto Comune (Capofila / Partner)',
     'Scambio Servizi / Co-organizzazione Evento',
   ],
@@ -82,21 +87,11 @@ export const VOCE_RUNTS_CONSIGLIATA_RAPPORTO: Record<
   },
 };
 
-function round2(n: number): number {
-  return Number((Number.isFinite(n) ? n : 0).toFixed(2));
-}
-
-function diffGiorniIso(dataA: string, dataB: string): number {
-  const a = Date.parse(`${dataA}T00:00:00Z`);
-  const b = Date.parse(`${dataB}T00:00:00Z`);
-  if (!Number.isFinite(a) || !Number.isFinite(b)) return 0;
-  return Math.floor((b - a) / 86_400_000);
-}
-
 export interface StatoRapportoCalcolato {
   rapporto: RapportoIstituzionale;
   movimentiCollegati: MovimentoPrimaNota[];
   fattureCollegate: FatturaTesoriere[];
+  tirociniCollegati: Tirocinio[];
   totaleEntrate: number;
   totaleUscite: number;
   saldoNettoMovimenti: number;
@@ -133,9 +128,10 @@ export function calcolaStatoRapporti(
   rapporti: RapportoIstituzionale[],
   movimenti: MovimentoPrimaNota[],
   fatture: FatturaTesoriere[] = [],
-  options?: { dataOggi?: string }
+  options?: { dataOggi?: string; tirocini?: Tirocinio[] }
 ): StatoRapportoCalcolato[] {
-  const oggi = options?.dataOggi || new Date().toISOString().split('T')[0];
+  const oggi = options?.dataOggi || oggiLocaleIso();
+  const tirociniInput = options?.tirocini || [];
 
   return rapporti.map((rapporto) => {
     const movCollegati = movimenti
@@ -145,6 +141,10 @@ export function calcolaStatoRapporti(
     const fatCollegate = fatture
       .filter((f) => f.rapportoId === rapporto.id && f.statoPagamento !== 'annullata')
       .sort((a, b) => b.dataEmissione.localeCompare(a.dataEmissione));
+
+    const tirociniCollegati = tirociniInput
+      .filter((t) => Boolean(t.rapportoId) && t.rapportoId === rapporto.id)
+      .sort((a, b) => (b.dataInizio || '').localeCompare(a.dataInizio || ''));
 
     const totaleEntrate = round2(
       movCollegati.filter((m) => m.tipo === 'entrata').reduce((s, m) => s + (m.importo || 0), 0)
@@ -188,6 +188,7 @@ export function calcolaStatoRapporti(
       rapporto,
       movimentiCollegati: movCollegati,
       fattureCollegate: fatCollegate,
+      tirociniCollegati,
       totaleEntrate,
       totaleUscite,
       saldoNettoMovimenti: round2(totaleEntrate - totaleUscite),
@@ -236,6 +237,8 @@ export function calcolaTrasparenzaLegge124(
 
   for (const m of movimenti) {
     if (m.tipo !== 'entrata' || !m.data?.startsWith(anno)) continue;
+    // I corrispettivi da contratti/appalti sinallagmatici (A.9) non rientrano tra i contributi L. 124/2017
+    if (m.categoriaRunts === 'A.9') continue;
     if (m.rapportoId && mappaEntiPubblici.has(m.rapportoId)) {
       perRapporto[m.rapportoId] = round2((perRapporto[m.rapportoId] || 0) + (m.importo || 0));
     } else if (!m.rapportoId && m.categoriaRunts === 'A.8') {
