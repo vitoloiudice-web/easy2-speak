@@ -820,7 +820,19 @@ export default function ModuloSoci({
             </div>
 
             <form onSubmit={salvaSocio} className="space-y-4 text-sm">
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+              <HeaderCardInfo
+                infoTitolo="Compilazione scheda socio e volontario"
+                infoTesto="Numero tessera e Codice Fiscale sono verificati per evitare duplicati. Se il socio è volontario attivo, attiva la spunta relativa e compila la scadenza assicurativa (Art. 18 CTS) per l'inclusione nel Registro Volontari. Registra i consensi GDPR (privacy, immagini, comunicazioni) per la conformità alle convocazioni e all'uso foto."
+              >
+                <div className="text-[11px] font-bold uppercase tracking-wide text-[#1E3A6D]">
+                  Guida compilazione anagrafica, polizza e consensi GDPR
+                </div>
+              </HeaderCardInfo>
+              <div className="pt-2 border-t border-slate-200 space-y-3">
+                <div className="text-xs font-bold uppercase tracking-wider text-slate-800">
+                  01. Identità essenziale &amp; quota *
+                </div>
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
                 <div>
                   <label className="block text-xs font-bold text-slate-600 mb-1">N. Tessera *</label>
                   <input
@@ -875,10 +887,15 @@ export default function ModuloSoci({
                   />
                 </div>
               </div>
+              </div>
 
               {!modalitaRapida && (
                 <>
-                  <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                  <div className="pt-4 border-t border-slate-200 space-y-3">
+                    <div className="text-xs font-bold uppercase tracking-wider text-slate-800">
+                      02. Dati fiscali, recapiti &amp; qualifica
+                    </div>
+                    <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
                     <div>
                       <label className="block text-xs font-bold text-slate-600 mb-1">Codice Fiscale</label>
                       <input
@@ -953,8 +970,13 @@ export default function ModuloSoci({
                       />
                     </div>
                   </div>
+                  </div>
 
-                  <div className="p-3 bg-purple-50 border border-purple-200 rounded-lg space-y-2">
+                  <div className="pt-4 border-t border-slate-200 space-y-2.5">
+                    <div className="text-xs font-bold uppercase tracking-wider text-slate-800">
+                      03. Registro Volontari (Art. 17–18 CTS)
+                    </div>
+                    <div className="p-3 bg-purple-50 border border-purple-200 rounded-lg space-y-2">
                     <label className="flex items-center gap-2 font-semibold text-purple-900 cursor-pointer">
                       <input
                         type="checkbox"
@@ -1022,10 +1044,14 @@ export default function ModuloSoci({
                       </div>
                     )}
                   </div>
+                  </div>
 
                   {/* Consensi GDPR opzionali (Sprint 22) */}
-                  <div className="p-3 bg-[#F3F5F9] border border-[#DDE3ED] rounded-lg space-y-2 text-xs">
-                    <div className="font-bold text-slate-800">Consensi Privacy &amp; GDPR (opzionali)</div>
+                  <div className="pt-4 border-t border-slate-200 space-y-2.5">
+                    <div className="text-xs font-bold uppercase tracking-wider text-slate-800">
+                      04. Consensi Privacy &amp; GDPR (opzionali)
+                    </div>
+                    <div className="p-3 bg-[#F3F5F9] border border-[#DDE3ED] rounded-lg space-y-2 text-xs">
                     <div className="grid grid-cols-1 md:grid-cols-3 gap-2 items-center">
                       <div>
                         <label className="block text-[11px] font-semibold text-slate-600 mb-1">
@@ -1056,6 +1082,7 @@ export default function ModuloSoci({
                         />
                         Consenso comunicazioni
                       </label>
+                    </div>
                     </div>
                   </div>
                 </>
@@ -1106,7 +1133,19 @@ export default function ModuloSoci({
             </div>
 
             <form onSubmit={confermaRinnovoQuota} className="space-y-3 text-sm">
-              <div className="grid grid-cols-2 gap-3">
+              <HeaderCardInfo
+                infoTitolo="Rinnovo quota e registrazione contabile"
+                infoTesto="Aggiorna scadenza quota e stato 'attivo' sul Libro Soci. Se lasci attiva la registrazione in Prima Nota, crea atomicamente (writeBatch) un'entrata A.1 protocollata TE (Banca o Cassa) e consente la stampa immediata della ricevuta associativa."
+              >
+                <div className="text-[11px] font-bold uppercase tracking-wide text-[#1E3A6D]">
+                  Guida rinnovo quota e movimento A.1
+                </div>
+              </HeaderCardInfo>
+              <div className="pt-2 border-t border-slate-200 space-y-3">
+                <div className="text-xs font-bold uppercase tracking-wider text-slate-800">
+                  01. Nuova scadenza &amp; incasso *
+                </div>
+                <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="block text-xs font-bold text-slate-600 mb-1">Nuova Scadenza *</label>
                   <input
@@ -1154,8 +1193,13 @@ export default function ModuloSoci({
                   </select>
                 </div>
               </div>
+              </div>
 
-              <div className="space-y-2 p-3 rounded-lg bg-[#EDF7F2] border border-[#C6E5D6] text-xs">
+              <div className="pt-3 border-t border-slate-200 space-y-2">
+                <div className="text-xs font-bold uppercase tracking-wider text-slate-800">
+                  02. Registrazione automatica &amp; ricevuta
+                </div>
+                <div className="space-y-2 p-3 rounded-lg bg-[#EDF7F2] border border-[#C6E5D6] text-xs">
                 <label className="flex items-center gap-2 font-semibold text-[#1B7A54] cursor-pointer">
                   <input
                     type="checkbox"
@@ -1174,6 +1218,7 @@ export default function ModuloSoci({
                   />
                   Apri ricevuta quota stampabile subito dopo il salvataggio
                 </label>
+                </div>
               </div>
 
               <div className="flex justify-end gap-2 pt-2 border-t border-slate-200">

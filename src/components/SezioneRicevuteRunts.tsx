@@ -43,7 +43,7 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
-import { CardComprimibileInfo } from './ui/CardComprimibileInfo';
+import { CardComprimibileInfo, HeaderCardInfo } from './ui/CardComprimibileInfo';
 
 interface Props {
   annoBilancio: string;
@@ -1018,56 +1018,40 @@ export default function SezioneRicevuteRunts({
           {mostraFormNatura && (
             <form
               onSubmit={salvaErogazioneNatura}
-              className="p-4 rounded-xl border border-slate-200 bg-slate-50 space-y-3 text-xs"
+              className="p-4 rounded-xl border border-slate-200 bg-slate-50 space-y-4 text-xs"
             >
-              <div className="font-bold text-slate-800">
+              <div className="font-bold text-slate-800 border-b border-slate-200 pb-2">
                 {naturaInModifica ? 'Modifica Erogazione in Natura' : 'Registra Erogazione in Natura'}
               </div>
-              <div className="grid grid-cols-1 md:grid-cols-4 gap-2.5">
-                <div>
-                  <label className="block font-semibold text-slate-700 mb-1">Data *</label>
-                  <input
-                    type="date"
-                    required
-                    value={natData}
-                    onChange={(e) => setNatData(e.target.value)}
-                    className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg bg-white"
-                  />
-                </div>
-                <div>
-                  <label className="block font-semibold text-slate-700 mb-1">Protocollo (opz.)</label>
-                  <input
-                    type="text"
-                    value={natProtocollo}
-                    onChange={(e) => setNatProtocollo(e.target.value)}
-                    placeholder="es. 001/2026-TE"
-                    className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg bg-white font-mono"
-                  />
-                </div>
-                <div>
-                  <label className="block font-semibold text-slate-700 mb-1">Donatore / Ragione Sociale *</label>
-                  <input
-                    type="text"
-                    required
-                    value={natDonatoreNome}
-                    onChange={(e) => setNatDonatoreNome(e.target.value)}
-                    className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg bg-white"
-                  />
-                </div>
-                <div>
-                  <label className="block font-semibold text-slate-700 mb-1">C.F. / P.IVA Donatore *</label>
-                  <input
-                    type="text"
-                    required
-                    value={natDonatoreCf}
-                    onChange={(e) => setNatDonatoreCf(e.target.value)}
-                    className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg bg-white font-mono uppercase"
-                  />
-                </div>
-              </div>
 
-              <div className="grid grid-cols-1 md:grid-cols-4 gap-2.5">
-                <div className="md:col-span-2">
+              {/* 01. Donatore */}
+              <div className="space-y-2.5">
+                <div className="text-[11px] font-bold uppercase tracking-wide text-[#1E3A6D]">
+                  01. Donatore *
+                </div>
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+                  <div>
+                    <label className="block font-semibold text-slate-700 mb-1">Donatore / Ragione Sociale *</label>
+                    <input
+                      type="text"
+                      required
+                      value={natDonatoreNome}
+                      onChange={(e) => setNatDonatoreNome(e.target.value)}
+                      className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg bg-white"
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-semibold text-slate-700 mb-1">C.F. / P.IVA Donatore *</label>
+                    <input
+                      type="text"
+                      required
+                      value={natDonatoreCf}
+                      onChange={(e) => setNatDonatoreCf(e.target.value)}
+                      className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg bg-white font-mono uppercase"
+                    />
+                  </div>
+                </div>
+                <div>
                   <label className="block font-semibold text-slate-700 mb-1">Indirizzo Donatore</label>
                   <input
                     type="text"
@@ -1076,34 +1060,40 @@ export default function SezioneRicevuteRunts({
                     className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg bg-white"
                   />
                 </div>
-                <div>
-                  <label className="block font-semibold text-slate-700 mb-1">Categoria Bene *</label>
-                  <select
-                    value={natCategoria}
-                    onChange={(e) => setNatCategoria(e.target.value as CategoriaBeneNatura)}
-                    className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg bg-white"
-                  >
-                    {(Object.keys(ETICHETTE_CATEGORIA_NATURA) as CategoriaBeneNatura[]).map((k) => (
-                      <option key={k} value={k}>
-                        {ETICHETTE_CATEGORIA_NATURA[k]}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-                <div>
-                  <label className="block font-semibold text-slate-700 mb-1">Quantità (opz.)</label>
-                  <input
-                    type="text"
-                    value={natQuantita}
-                    onChange={(e) => setNatQuantita(e.target.value)}
-                    placeholder="es. 3 PC portatili"
-                    className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg bg-white"
-                  />
-                </div>
               </div>
 
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5">
-                <div className="md:col-span-2">
+              {/* 02. Bene o servizio */}
+              <div className="border-t border-slate-200 pt-3.5 space-y-2.5">
+                <div className="text-[11px] font-bold uppercase tracking-wide text-[#1E3A6D]">
+                  02. Bene o servizio *
+                </div>
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5">
+                  <div>
+                    <label className="block font-semibold text-slate-700 mb-1">Categoria Bene *</label>
+                    <select
+                      value={natCategoria}
+                      onChange={(e) => setNatCategoria(e.target.value as CategoriaBeneNatura)}
+                      className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg bg-white"
+                    >
+                      {(Object.keys(ETICHETTE_CATEGORIA_NATURA) as CategoriaBeneNatura[]).map((k) => (
+                        <option key={k} value={k}>
+                          {ETICHETTE_CATEGORIA_NATURA[k]}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div className="md:col-span-2">
+                    <label className="block font-semibold text-slate-700 mb-1">Quantità (opz.)</label>
+                    <input
+                      type="text"
+                      value={natQuantita}
+                      onChange={(e) => setNatQuantita(e.target.value)}
+                      placeholder="es. 3 PC portatili"
+                      className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg bg-white"
+                    />
+                  </div>
+                </div>
+                <div>
                   <label className="block font-semibold text-slate-700 mb-1">Descrizione Bene / Servizio *</label>
                   <input
                     type="text"
@@ -1114,31 +1104,41 @@ export default function SezioneRicevuteRunts({
                     className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg bg-white"
                   />
                 </div>
-                <div>
-                  <label className="block font-semibold text-slate-700 mb-1">Valore Normale (€) *</label>
-                  <input
-                    type="number"
-                    step="0.01"
-                    min="0.01"
-                    required
-                    value={natValore}
-                    onChange={(e) => setNatValore(e.target.value)}
-                    className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg bg-white font-mono text-right"
-                  />
-                </div>
               </div>
 
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
-                <div>
-                  <label className="block font-semibold text-slate-700 mb-1">Criterio di Valutazione *</label>
-                  <input
-                    type="text"
-                    required
-                    value={natCriterio}
-                    onChange={(e) => setNatCriterio(e.target.value)}
-                    className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg bg-white"
-                  />
+              {/* 03. Valore & perizia D.M. 28/11/2019 */}
+              <div className="border-t border-slate-200 pt-3.5 space-y-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-[11px] font-bold uppercase tracking-wide text-[#1E3A6D]">
+                    03. Valore &amp; perizia D.M. 28/11/2019 *
+                  </span>
+                  <span className="text-[11px] text-slate-500">Perizia obbligatoria oltre {formatEuro(SOGLIA_PERIZIA_NATURA_EUR)} o immobili</span>
                 </div>
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5">
+                  <div>
+                    <label className="block font-semibold text-slate-700 mb-1">Valore Normale (€) *</label>
+                    <input
+                      type="number"
+                      step="0.01"
+                      min="0.01"
+                      required
+                      value={natValore}
+                      onChange={(e) => setNatValore(e.target.value)}
+                      className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg bg-white font-mono text-right"
+                    />
+                  </div>
+                  <div className="md:col-span-2">
+                    <label className="block font-semibold text-slate-700 mb-1">Criterio di Valutazione *</label>
+                    <input
+                      type="text"
+                      required
+                      value={natCriterio}
+                      onChange={(e) => setNatCriterio(e.target.value)}
+                      className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg bg-white"
+                    />
+                  </div>
+                </div>
+
                 <div>
                   <label className="block font-semibold text-slate-700 mb-1">
                     Estremi Perizia Giurata {periziaRichiestaForm ? '(OBBLIGATORIA)' : '(opzionale)'}
@@ -1153,19 +1153,17 @@ export default function SezioneRicevuteRunts({
                     }`}
                   />
                 </div>
-              </div>
 
-              {periziaRichiestaForm && (
-                <div className="p-2.5 rounded-lg border border-[#F2C6CD] bg-[#FDF0F2] text-[#A62639] flex items-start gap-2">
-                  <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
-                  <span>
-                    Perizia giurata di stima richiesta (valore normale superiore a {formatEuro(SOGLIA_PERIZIA_NATURA_EUR)} o bene immobile, art. 4 D.M. 28/11/2019).
-                  </span>
-                </div>
-              )}
+                {periziaRichiestaForm && (
+                  <div className="p-2.5 rounded-lg border border-[#F2C6CD] bg-[#FDF0F2] text-[#A62639] flex items-start gap-2">
+                    <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+                    <span>
+                      Perizia giurata di stima richiesta (valore normale superiore a {formatEuro(SOGLIA_PERIZIA_NATURA_EUR)} o bene immobile, art. 4 D.M. 28/11/2019).
+                    </span>
+                  </div>
+                )}
 
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                <label className="inline-flex items-center gap-2 font-semibold text-slate-700 cursor-pointer">
+                <label className="inline-flex items-center gap-2 font-semibold text-slate-700 cursor-pointer pt-1">
                   <input
                     type="checkbox"
                     checked={natDichiarazioneOk}
@@ -1173,35 +1171,65 @@ export default function SezioneRicevuteRunts({
                   />
                   Dichiarazione scritta del donatore acquisita (D.M. 28/11/2019)
                 </label>
-                <div className="flex gap-2">
-                  <button
-                    type="button"
-                    onClick={resetFormNatura}
-                    className="px-3 py-1.5 border border-slate-300 rounded-lg bg-white hover:bg-slate-100 cursor-pointer"
-                  >
-                    Annulla
-                  </button>
-                  <button
-                    type="submit"
-                    disabled={salvaNaturaInCorso}
-                    className="px-4 py-1.5 bg-[#1B7A54] hover:bg-[#166646] disabled:opacity-50 text-white rounded-lg font-semibold cursor-pointer"
-                  >
-                    {salvaNaturaInCorso
-                      ? 'Salvataggio...'
-                      : naturaInModifica
-                      ? 'Salva Modifiche'
-                      : 'Registra Erogazione'}
-                  </button>
+              </div>
+
+              {/* 04. Data, protocollo & note */}
+              <div className="border-t border-slate-200 pt-3.5 space-y-2.5">
+                <div className="text-[11px] font-bold uppercase tracking-wide text-[#1E3A6D]">
+                  04. Data, protocollo &amp; note
+                </div>
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5">
+                  <div>
+                    <label className="block font-semibold text-slate-700 mb-1">Data *</label>
+                    <input
+                      type="date"
+                      required
+                      value={natData}
+                      onChange={(e) => setNatData(e.target.value)}
+                      className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg bg-white"
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-semibold text-slate-700 mb-1">Protocollo (opz.)</label>
+                    <input
+                      type="text"
+                      value={natProtocollo}
+                      onChange={(e) => setNatProtocollo(e.target.value)}
+                      placeholder="es. 001/2026-TE"
+                      className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg bg-white font-mono"
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-semibold text-slate-700 mb-1">Note (opzionale)</label>
+                    <input
+                      type="text"
+                      value={natNote}
+                      onChange={(e) => setNatNote(e.target.value)}
+                      className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg bg-white"
+                    />
+                  </div>
                 </div>
               </div>
-              <div>
-                <label className="block font-semibold text-slate-700 mb-1">Note (opzionale)</label>
-                <input
-                  type="text"
-                  value={natNote}
-                  onChange={(e) => setNatNote(e.target.value)}
-                  className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg bg-white"
-                />
+
+              <div className="flex justify-end gap-2 pt-3 border-t border-slate-200">
+                <button
+                  type="button"
+                  onClick={resetFormNatura}
+                  className="px-3 py-1.5 border border-slate-300 rounded-lg bg-white hover:bg-slate-100 cursor-pointer"
+                >
+                  Annulla
+                </button>
+                <button
+                  type="submit"
+                  disabled={salvaNaturaInCorso}
+                  className="px-4 py-1.5 bg-[#1B7A54] hover:bg-[#166646] disabled:opacity-50 text-white rounded-lg font-semibold cursor-pointer"
+                >
+                  {salvaNaturaInCorso
+                    ? 'Salvataggio...'
+                    : naturaInModifica
+                    ? 'Salva Modifiche'
+                    : 'Registra Erogazione'}
+                </button>
               </div>
             </form>
           )}
@@ -1331,6 +1359,14 @@ export default function SezioneRicevuteRunts({
                 <X className="w-4 h-4" />
               </button>
             </div>
+            <HeaderCardInfo
+              infoTitolo="Perché non si elimina mai una ricevuta emessa"
+              infoTesto="Per audit trail e conformità fiscale (Art. 83 CTS), le ricevute in ricevute_fiscali sono immutabili e non eliminabili. L'annullamento imposta stato 'annullata' preservando data, importo e numero progressivo; se collegata a un'erogazione in natura, libera in batch il riferimento così potrai riemetterla con nuovo numero."
+            >
+              <div className="text-[11px] font-bold uppercase tracking-wide text-[#A62639]">
+                Guida annullamento audit-safe
+              </div>
+            </HeaderCardInfo>
             <p className="text-xs text-[#526075]">
               La ricevuta resterà nel registro immutabile con stato <strong>annullata</strong> per preservare la numerazione cronologica. Dopo l&apos;annullamento potrai emettere una nuova ricevuta aggiornata con un nuovo numero progressivo.
             </p>

@@ -437,6 +437,15 @@ export default function ModuloRunts({
         </div>
       </div>
 
+      {/* LIVELLO A — RENDICONTO & SITUAZIONE CASSA */}
+      <div className="space-y-3 pt-1">
+        <div className="flex flex-wrap items-center justify-between gap-2 print:hidden">
+          <span className="text-[11px] font-bold uppercase tracking-wide text-[#1E3A6D]">
+            A. Rendiconto &amp; Situazione Cassa
+          </span>
+          <span className="text-[11px] text-slate-500">Modello D, riconciliazione, riserve e partite aperte 31/12</span>
+        </div>
+
       {/* PROSPETTO RENDICONTO PER CASSA MODELLO D RUNTS */}
       <CardComprimibileInfo
         titolo={`Rendiconto per Cassa (Modello D — D.M. 05/03/2020) · ${annoBilancio}`}
@@ -588,6 +597,15 @@ export default function ModuloRunts({
             </div>
           </div>
         </div>
+
+        {/* A.2 SITUAZIONE CASSA, VINCOLI & PARTITE APERTE */}
+        <div className="border-t border-slate-200 pt-4 space-y-3 print:border-0 print:pt-2">
+          <div className="flex flex-wrap items-center justify-between gap-2 print:hidden">
+            <span className="text-[11px] font-bold uppercase tracking-wide text-[#1E3A6D]">
+              A.2 Situazione cassa, vincoli &amp; crediti/debiti al 31/12
+            </span>
+            <span className="text-[11px] text-slate-500">Dettagli di riconciliazione allegati al Modello D</span>
+          </div>
 
         {/* RICONCILIAZIONE CASSA / BANCA & GIROCONTI INTERNI (CALCE MODELLO D) */}
         <CardComprimibileInfo
@@ -808,6 +826,16 @@ export default function ModuloRunts({
               </div>
             )}
         </CardComprimibileInfo>
+        </div>
+
+        {/* LIVELLO B — COMPLIANCE FISCALE & SOGLIE NORMATIVE */}
+        <div className="border-t border-slate-200 pt-4 space-y-3 print:border-0 print:pt-2">
+          <div className="flex flex-wrap items-center justify-between gap-2 print:hidden">
+            <span className="text-[11px] font-bold uppercase tracking-wide text-[#1E3A6D]">
+              B. Compliance Fiscale &amp; Soglie Normative
+            </span>
+            <span className="text-[11px] text-slate-500">IBAN L. 124/2017, Art. 6 CTS, Riforma 2026 e L. 104/2024</span>
+          </div>
 
         {/* RIEPILOGO CONTI CORRENTI (IBAN) & TRASPARENZA CONTRIBUTI PUBBLICI L. 124/2017 */}
         <CardComprimibileInfo
@@ -1090,6 +1118,7 @@ export default function ModuloRunts({
               )}
           </CardComprimibileInfo>
         </div>
+        </div>
 
         {/* BLOCCO FIRMA OBBLIGATORIO (SOLO STAMPA FALLBACK BROWSER MODELLO D) */}
         <div className="hidden print:block pt-4 border-t border-slate-200 print-avoid-break space-y-2 text-[10px]">
@@ -1131,27 +1160,16 @@ export default function ModuloRunts({
           )}
         </div>
       </CardComprimibileInfo>
+      </div>
 
-      {/* SPRINT 24 — CHECKLIST PDF/A RUNTS */}
-      <CardComprimibileInfo
-        titolo="Checklist Deposito RUNTS & Formato PDF/A (D.M. 05/03/2020)"
-        icona={<FileCheck2 className="w-4 h-4 text-[#1E3A6D]" />}
-        infoTitolo="Deposito annuale RUNTS"
-        infoTesto="Promemoria dei controlli prima di caricare il rendiconto sul portale RUNTS entro il 30 giugno dell'anno successivo (inclusa conversione PDF/A-1b/2b)."
-        controlloEsterno={controlloCard('checklist')}
-        bodyClassName="px-4 pb-4 pt-2 border-t border-slate-100 text-xs text-[#526075] space-y-2"
-      >
-        <p className="p-2.5 rounded-lg bg-[#FEF8E7] border border-[#EBD596] text-[#8A5D00]">
-          <strong>Nota tecnica importante:</strong> la stampa del browser produce un PDF standard, non automaticamente certificato ISO 19005 (PDF/A). Prima di caricare sul portale RUNTS converti il file salvato in <strong>PDF/A-1b o PDF/A-2b</strong> (es. tramite LibreOffice, PDF24 o Adobe Acrobat) e verifica che sia leggibile e senza password.
-        </p>
-        <ul className="list-disc pl-5 space-y-1">
-          <li>Verifica corrispondenza saldi Cassa e Banca al 31/12/{annoBilancio} con estratto conto bancario.</li>
-          <li>Controlla esito verifica secondarietà Art. 6 CTS (se presenti voci B).</li>
-          <li>Allega eventuale relazione di raccolta fondi occasionale (voce C.2) e rendiconto 5x1000.</li>
-          <li>Acquisisci verbale di approvazione Assemblea Ordinaria entro il termine statutario.</li>
-          <li>Carica il Rendiconto in formato <strong>PDF/A</strong> sul portale RUNTS entro il <strong>30 giugno {Number(annoBilancio) + 1}</strong>.</li>
-        </ul>
-      </CardComprimibileInfo>
+      {/* LIVELLO C — MONITORAGGI, PROGETTI & PREVISIONE */}
+      <div className="border-t border-slate-200 pt-5 space-y-4 print:border-0 print:pt-2">
+        <div className="flex flex-wrap items-center justify-between gap-2 print:hidden">
+          <span className="text-[11px] font-bold uppercase tracking-wide text-[#1E3A6D]">
+            C. Monitoraggi, Progetti &amp; Previsione
+          </span>
+          <span className="text-[11px] text-slate-500">5x1000, rendicontazione tag progetto e bilancio preventivo</span>
+        </div>
 
       {/* SPRINT 24 — MONITORAGGIO 5x1000 */}
       <CardComprimibileInfo
@@ -1364,6 +1382,16 @@ export default function ModuloRunts({
             </div>
         </div>
       </CardComprimibileInfo>
+      </div>
+
+      {/* LIVELLO D — RICEVUTE, IN NATURA & DEPOSITO RUNTS */}
+      <div className="border-t border-slate-200 pt-5 space-y-4 print:border-0 print:pt-2">
+        <div className="flex flex-wrap items-center justify-between gap-2 print:hidden">
+          <span className="text-[11px] font-bold uppercase tracking-wide text-[#1E3A6D]">
+            D. Ricevute, In Natura &amp; Deposito RUNTS
+          </span>
+          <span className="text-[11px] text-slate-500">Emissione ricevute Art. 83/17, donazioni in natura e checklist finale PDF/A</span>
+        </div>
 
       {/* GENERATORE RICEVUTE ART. 83 / ART. 17 + REGISTRO IMMUTABILE + IN NATURA */}
       <SezioneRicevuteRunts
@@ -1377,6 +1405,28 @@ export default function ModuloRunts({
         cfAssociazione={cfAssociazione}
         controlloEsterno={controlloCard('ricevute')}
       />
+
+      {/* SPRINT 24 — CHECKLIST PDF/A RUNTS (in chiusura dopo Ricevute & In Natura) */}
+      <CardComprimibileInfo
+        titolo="Checklist Deposito RUNTS & Formato PDF/A (D.M. 05/03/2020)"
+        icona={<FileCheck2 className="w-4 h-4 text-[#1E3A6D]" />}
+        infoTitolo="Deposito annuale RUNTS"
+        infoTesto="Promemoria dei controlli prima di caricare il rendiconto sul portale RUNTS entro il 30 giugno dell'anno successivo (inclusa conversione PDF/A-1b/2b)."
+        controlloEsterno={controlloCard('checklist')}
+        bodyClassName="px-4 pb-4 pt-2 border-t border-slate-100 text-xs text-[#526075] space-y-2"
+      >
+        <p className="p-2.5 rounded-lg bg-[#FEF8E7] border border-[#EBD596] text-[#8A5D00]">
+          <strong>Nota tecnica importante:</strong> la stampa del browser produce un PDF standard, non automaticamente certificato ISO 19005 (PDF/A). Prima di caricare sul portale RUNTS converti il file salvato in <strong>PDF/A-1b o PDF/A-2b</strong> (es. tramite LibreOffice, PDF24 o Adobe Acrobat) e verifica che sia leggibile e senza password.
+        </p>
+        <ul className="list-disc pl-5 space-y-1">
+          <li>Verifica corrispondenza saldi Cassa e Banca al 31/12/{annoBilancio} con estratto conto bancario.</li>
+          <li>Controlla esito verifica secondarietà Art. 6 CTS (se presenti voci B).</li>
+          <li>Allega eventuale relazione di raccolta fondi occasionale (voce C.2) e rendiconto 5x1000.</li>
+          <li>Acquisisci verbale di approvazione Assemblea Ordinaria entro il termine statutario.</li>
+          <li>Carica il Rendiconto in formato <strong>PDF/A</strong> sul portale RUNTS entro il <strong>30 giugno {Number(annoBilancio) + 1}</strong>.</li>
+        </ul>
+      </CardComprimibileInfo>
+      </div>
     </div>
   );
 }

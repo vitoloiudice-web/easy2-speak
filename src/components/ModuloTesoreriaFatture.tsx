@@ -47,6 +47,9 @@ import {
   AlertTriangle,
   ArrowRightLeft,
   CalendarClock,
+  ChevronDown,
+  ChevronUp,
+  Link2,
 } from 'lucide-react';
 import { BarraDistribuzione, PALETTE_RIPOSANTE } from './ui/GraficiAssociativi';
 import { GuidaModulo } from './ui/GuidaModulo';
@@ -147,6 +150,7 @@ export default function ModuloTesoreriaFatture({
   const [statoPagamento, setStatoPagamento] = useState<FatturaTesoriere['statoPagamento']>('da_pagare');
   const [rapportoId, setRapportoId] = useState('');
   const [tirocinioId, setTirocinioId] = useState('');
+  const [mostraCollegamentiFattura, setMostraCollegamentiFattura] = useState(false);
   const [righe, setRighe] = useState<RigaFattura[]>([
     { descrizione: '', quantita: 1, prezzoUnitario: 0, aliquotaIvaPct: 0 },
   ]);
@@ -296,6 +300,7 @@ export default function ModuloTesoreriaFatture({
     setStatoPagamento('da_pagare');
     setRapportoId('');
     setTirocinioId('');
+    setMostraCollegamentiFattura(false);
     setRighe([{ descrizione: '', quantita: 1, prezzoUnitario: 0, aliquotaIvaPct: 0 }]);
     setNote('');
     setModaleAperta(true);
@@ -337,6 +342,7 @@ export default function ModuloTesoreriaFatture({
     setStatoPagamento(f.statoPagamento);
     setRapportoId(f.rapportoId || '');
     setTirocinioId(f.tirocinioId || '');
+    setMostraCollegamentiFattura(true);
     setRighe(
       f.righe?.length
         ? f.righe.map((r) => ({ ...r }))
@@ -1352,8 +1358,24 @@ export default function ModuloTesoreriaFatture({
               </button>
             </div>
 
-            <form onSubmit={salvaFattura} className="space-y-3 text-sm">
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <form onSubmit={salvaFattura} className="space-y-5 text-sm">
+              <HeaderCardInfo
+                infoTitolo="Fattura TD01, Pro-Forma e Nota di Credito TD04"
+                infoTesto="La Pro-Forma non è documento fiscale e non entra in SdI finché non viene convertita in fattura definitiva (entro 12 giorni dall'incasso, Art. 21 DPR 633/72). La Nota di Credito (TD04) storna fatture emesse/ricevute. Puoi collegare facoltativamente un Rapporto/Contratto PA o un Tirocinio; il collegamento verrà propagato automaticamente ai movimenti Prima Nota."
+              >
+                <div className="text-[11px] font-bold uppercase tracking-wide text-[#1E3A6D]">
+                  Guida tipi documento, SdI e collegamenti
+                </div>
+              </HeaderCardInfo>
+
+              {/* 01. Tipo documento & eventuale storno */}
+              <div className="space-y-3 pt-1">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[11px] font-bold uppercase tracking-wide text-[#1E3A6D]">
+                    01. Tipo documento &amp; eventuale storno *
+                  </span>
+                  <span className="text-[11px] text-slate-500">Determina campi SdI e rilevanza RUNTS</span>
+                </div>
                 <div>
                   <label className="block text-xs font-bold text-slate-600 mb-1">Tipo Documento *</label>
                   <select
@@ -1366,230 +1388,348 @@ export default function ModuloTesoreriaFatture({
                     <option value="nota_credito">Nota di Credito (TD04)</option>
                   </select>
                 </div>
-                <div>
-                  <label className="block text-xs font-bold text-slate-600 mb-1">Emanato da *</label>
-                  <select
-                    value={organoEmittente}
-                    onChange={(e) => handleCambioOrganoNuovo(e.target.value as OrganoEmittenteProtocollo)}
-                    className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white text-xs font-semibold"
-                  >
-                    <option value="TE">TE — Tesoreria</option>
-                    <option value="PR">PR — Presidente</option>
-                  </select>
-                </div>
-                <div>
-                  <label className="block text-xs font-bold text-slate-600 mb-1">Protocollo Albo *</label>
-                  <input
-                    type="text"
-                    required
-                    value={protocollo}
-                    onChange={(e) => setProtocollo(e.target.value)}
-                    className="w-full px-3 py-2 border border-slate-300 rounded-lg font-mono text-xs"
-                  />
-                </div>
-              </div>
 
-              {tipoDocumento === 'proforma' && (
-                <div className="p-2.5 rounded-lg bg-amber-50 border border-amber-200 text-xs text-amber-950">
-                  Documento non fiscale (Art. 6 DPR 633/72): non esportabile verso SdI e non entra in Modello D RUNTS. All&apos;incasso usare <strong>&quot;Converti in Fattura Definitiva&quot;</strong> entro 12 giorni (Art. 21 DPR 633/72).
-                </div>
-              )}
+                {tipoDocumento === 'proforma' && (
+                  <div className="p-2.5 rounded-lg bg-amber-50 border border-amber-200 text-xs text-amber-950">
+                    Documento non fiscale (Art. 6 DPR 633/72): non esportabile verso SdI e non entra in Modello D RUNTS. All&apos;incasso usare <strong>&quot;Converti in Fattura Definitiva&quot;</strong> entro 12 giorni (Art. 21 DPR 633/72).
+                  </div>
+                )}
 
-              {tipoDocumento === 'nota_credito' && candidatiStorno.length > 0 && (
-                <div>
-                  <label className="block text-xs font-bold text-slate-600 mb-1">
-                    Fattura stornata (opzionale — riduce residuo aperto in scadenzario)
-                  </label>
-                  <select
-                    value={riferimentoFatturaStornataId}
-                    onChange={(e) => setRiferimentoFatturaStornataId(e.target.value)}
-                    className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white text-xs"
-                  >
-                    <option value="">-- Nessuna fattura collegata --</option>
-                    {candidatiStorno.map((c) => (
-                      <option key={c.id} value={c.id}>
-                        {c.numeroFattura} · {c.dataEmissione} · {c.soggettoTerzo} ({formatEuro(c.totaleDocumento)})
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              )}
-
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                <div>
-                  <label className="block text-xs font-bold text-slate-600 mb-1">Numero Documento *</label>
-                  <input
-                    type="text"
-                    required
-                    value={numeroFattura}
-                    onChange={(e) => {
-                      setNumeroFattura(e.target.value);
-                      setNumeroToccatoManualmente(true);
-                    }}
-                    className="w-full px-3 py-2 border border-slate-300 rounded-lg font-mono text-xs"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-bold text-slate-600 mb-1">Data Emissione *</label>
-                  <input
-                    type="date"
-                    required
-                    value={dataEmissione}
-                    onChange={(e) => setDataEmissione(e.target.value)}
-                    className="w-full px-3 py-2 border border-slate-300 rounded-lg"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-bold text-slate-600 mb-1">Scadenza</label>
-                  <input
-                    type="date"
-                    value={dataScadenza}
-                    onChange={(e) => setDataScadenza(e.target.value)}
-                    className="w-full px-3 py-2 border border-slate-300 rounded-lg"
-                  />
-                </div>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs font-bold text-slate-600 mb-1">
-                    Soggetto Terzo (Cliente / Fornitore) *
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    value={soggettoTerzo}
-                    onChange={(e) => setSoggettoTerzo(e.target.value)}
-                    className="w-full px-3 py-2 border border-slate-300 rounded-lg"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-bold text-slate-600 mb-1">C.F. / P.IVA Terzo</label>
-                  <input
-                    type="text"
-                    value={cfPivaTerzo}
-                    onChange={(e) => setCfPivaTerzo(e.target.value)}
-                    className="w-full px-3 py-2 border border-slate-300 rounded-lg font-mono text-xs"
-                  />
-                </div>
-              </div>
-
-              {direzione === 'emessa_vs_terzi' && tipoDocumento !== 'proforma' && (
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                {tipoDocumento === 'nota_credito' && candidatiStorno.length > 0 && (
                   <div>
                     <label className="block text-xs font-bold text-slate-600 mb-1">
-                      Codice Destinatario SDI
+                      Fattura stornata (opzionale — riduce residuo aperto in scadenzario)
                     </label>
+                    <select
+                      value={riferimentoFatturaStornataId}
+                      onChange={(e) => setRiferimentoFatturaStornataId(e.target.value)}
+                      className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white text-xs"
+                    >
+                      <option value="">-- Nessuna fattura collegata --</option>
+                      {candidatiStorno.map((c) => (
+                        <option key={c.id} value={c.id}>
+                          {c.numeroFattura} · {c.dataEmissione} · {c.soggettoTerzo} ({formatEuro(c.totaleDocumento)})
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                )}
+              </div>
+
+              {/* 02. Estremi, controparte & recapiti SdI */}
+              <div className="border-t border-slate-200 pt-4 space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[11px] font-bold uppercase tracking-wide text-[#1E3A6D]">
+                    02. Estremi, controparte &amp; recapiti SdI *
+                  </span>
+                  <span className="text-[11px] text-slate-500">Numerazione, date e anagrafica terzo</span>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <div>
+                    <label className="block text-xs font-bold text-slate-600 mb-1">Numero Documento *</label>
                     <input
                       type="text"
-                      maxLength={7}
-                      value={codiceDestinatarioSdi}
-                      onChange={(e) => setCodiceDestinatarioSdi(e.target.value)}
+                      required
+                      value={numeroFattura}
+                      onChange={(e) => {
+                        setNumeroFattura(e.target.value);
+                        setNumeroToccatoManualmente(true);
+                      }}
                       className="w-full px-3 py-2 border border-slate-300 rounded-lg font-mono text-xs"
                     />
                   </div>
                   <div>
-                    <label className="block text-xs font-bold text-slate-600 mb-1">PEC Destinatario</label>
+                    <label className="block text-xs font-bold text-slate-600 mb-1">Data Emissione *</label>
                     <input
-                      type="email"
-                      value={pecTerzo}
-                      onChange={(e) => setPecTerzo(e.target.value)}
-                      className="w-full px-3 py-2 border border-slate-300 rounded-lg text-xs"
+                      type="date"
+                      required
+                      value={dataEmissione}
+                      onChange={(e) => setDataEmissione(e.target.value)}
+                      className="w-full px-3 py-2 border border-slate-300 rounded-lg"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-bold text-slate-600 mb-1">Scadenza</label>
+                    <input
+                      type="date"
+                      value={dataScadenza}
+                      onChange={(e) => setDataScadenza(e.target.value)}
+                      className="w-full px-3 py-2 border border-slate-300 rounded-lg"
                     />
                   </div>
                 </div>
-              )}
 
-              <div className="space-y-2 pt-1">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-xs font-bold text-slate-600 mb-1">
+                      Soggetto Terzo (Cliente / Fornitore) *
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      value={soggettoTerzo}
+                      onChange={(e) => setSoggettoTerzo(e.target.value)}
+                      className="w-full px-3 py-2 border border-slate-300 rounded-lg"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-bold text-slate-600 mb-1">C.F. / P.IVA Terzo</label>
+                    <input
+                      type="text"
+                      value={cfPivaTerzo}
+                      onChange={(e) => setCfPivaTerzo(e.target.value)}
+                      className="w-full px-3 py-2 border border-slate-300 rounded-lg font-mono text-xs"
+                    />
+                  </div>
+                </div>
+
+                {direzione === 'emessa_vs_terzi' && tipoDocumento !== 'proforma' && (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-xs font-bold text-slate-600 mb-1">
+                        Codice Destinatario SDI
+                      </label>
+                      <input
+                        type="text"
+                        maxLength={7}
+                        value={codiceDestinatarioSdi}
+                        onChange={(e) => setCodiceDestinatarioSdi(e.target.value)}
+                        className="w-full px-3 py-2 border border-slate-300 rounded-lg font-mono text-xs"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-bold text-slate-600 mb-1">PEC Destinatario</label>
+                      <input
+                        type="email"
+                        value={pecTerzo}
+                        onChange={(e) => setPecTerzo(e.target.value)}
+                        className="w-full px-3 py-2 border border-slate-300 rounded-lg text-xs"
+                      />
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              {/* 03. Righe documento & totali */}
+              <div className="border-t border-slate-200 pt-4 space-y-3">
                 <div className="flex items-center justify-between">
-                  <span className="text-xs font-bold uppercase text-slate-600">Righe Documento</span>
+                  <span className="text-[11px] font-bold uppercase tracking-wide text-[#1E3A6D]">
+                    03. Righe documento &amp; totali *
+                  </span>
                   <button
                     type="button"
                     onClick={aggiungiRiga}
-                    className="text-xs font-semibold text-blue-800 hover:underline"
+                    className="text-xs font-semibold text-blue-800 hover:underline cursor-pointer"
                   >
                     + Aggiungi riga
                   </button>
                 </div>
 
-                {righe.map((r, idx) => (
-                  <div key={idx} className="grid grid-cols-12 gap-2 items-center">
+                <div className="space-y-2">
+                  {righe.map((r, idx) => (
+                    <div key={idx} className="grid grid-cols-12 gap-2 items-center">
+                      <input
+                        type="text"
+                        required
+                        placeholder="Descrizione voce *"
+                        value={r.descrizione}
+                        onChange={(e) => aggiornaRiga(idx, 'descrizione', e.target.value)}
+                        className="col-span-5 px-2.5 py-1.5 border border-slate-300 rounded-lg text-xs"
+                      />
+                      <input
+                        type="number"
+                        step="0.01"
+                        min="0.01"
+                        value={r.quantita}
+                        onChange={(e) => aggiornaRiga(idx, 'quantita', e.target.value)}
+                        className="col-span-2 px-2 py-1.5 border border-slate-300 rounded-lg text-xs font-mono"
+                        title="Quantità"
+                      />
+                      <input
+                        type="number"
+                        step="0.01"
+                        min="0"
+                        value={r.prezzoUnitario}
+                        onChange={(e) => aggiornaRiga(idx, 'prezzoUnitario', e.target.value)}
+                        className="col-span-2 px-2 py-1.5 border border-slate-300 rounded-lg text-xs font-mono"
+                        title="Prezzo unitario"
+                      />
+                      <input
+                        type="number"
+                        step="1"
+                        min="0"
+                        max="100"
+                        value={r.aliquotaIvaPct}
+                        onChange={(e) => aggiornaRiga(idx, 'aliquotaIvaPct', e.target.value)}
+                        className="col-span-2 px-2 py-1.5 border border-slate-300 rounded-lg text-xs font-mono"
+                        title="Aliquota IVA %"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => rimuoviRiga(idx)}
+                        className="col-span-1 text-red-600 hover:bg-red-50 p-1 rounded flex justify-center"
+                        title="Rimuovi riga"
+                      >
+                        <X className="w-4 h-4" />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+
+                <div className="p-3 rounded-lg bg-slate-50 border border-slate-200 flex flex-wrap justify-between text-xs font-mono tabular-nums">
+                  <span>
+                    Imponibile: <strong>{formatEuro(anteprimaTotali.imponibile)}</strong>
+                  </span>
+                  <span>
+                    IVA: <strong>{formatEuro(anteprimaTotali.ivaTotale)}</strong>
+                  </span>
+                  <span>
+                    Totale: <strong>{formatEuro(anteprimaTotali.totaleDocumento)}</strong>
+                  </span>
+                </div>
+              </div>
+
+              {/* 04. Collegamenti opzionali (comprimibile — pattern #85) */}
+              {(rapporti.length > 0 || tirocini.length > 0 || rapportoId || tirocinioId) && (() => {
+                const nCollegati = [rapportoId, tirocinioId].filter(Boolean).length;
+                return (
+                  <div className="border-t border-slate-200 pt-4">
+                    <div className="rounded-xl border border-slate-200 bg-slate-50/70 overflow-hidden">
+                      <button
+                        type="button"
+                        onClick={() => setMostraCollegamentiFattura((prev) => !prev)}
+                        aria-expanded={mostraCollegamentiFattura}
+                        className="w-full px-3.5 py-2.5 flex items-center justify-between gap-2 text-left hover:bg-slate-100/80 transition cursor-pointer"
+                      >
+                        <div className="flex items-center gap-2 min-w-0">
+                          <Link2 className="w-3.5 h-3.5 text-[#1E3A6D] shrink-0" />
+                          <span className="text-[11px] font-bold uppercase tracking-wide text-[#1E3A6D] truncate">
+                            04. Collegamenti opzionali (Rapporto / Tirocinio)
+                          </span>
+                          <span
+                            className={`text-[10px] font-semibold px-2 py-0.5 rounded border whitespace-nowrap ${
+                              nCollegati > 0
+                                ? 'bg-[#EAF0F8] text-[#1E3A6D] border-[#C8D6EA]'
+                                : 'bg-white text-slate-500 border-slate-200'
+                            }`}
+                          >
+                            {nCollegati > 0 ? `${nCollegati} collegati` : 'Opzionale'}
+                          </span>
+                        </div>
+                        {mostraCollegamentiFattura ? (
+                          <ChevronUp className="w-4 h-4 text-slate-500 shrink-0" />
+                        ) : (
+                          <ChevronDown className="w-4 h-4 text-slate-500 shrink-0" />
+                        )}
+                      </button>
+
+                      {mostraCollegamentiFattura && (
+                        <div className="p-3.5 bg-white border-t border-slate-200 space-y-3">
+                          {(rapporti.length > 0 || rapportoId) && (
+                            <div>
+                              <label className="block text-xs font-bold text-slate-600 mb-1">
+                                Collega Rapporto Istituzionale / Polizza / Progetto PA / Fornitore (Opzionale)
+                              </label>
+                              <select
+                                value={rapportoId}
+                                onChange={(e) => setRapportoId(e.target.value)}
+                                className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white text-xs"
+                              >
+                                <option value="">-- Nessun rapporto/contratto collegato --</option>
+                                {rapporti
+                                  .filter((r) => r.stato !== 'chiuso' || r.id === rapportoId)
+                                  .sort((a, b) => a.denominazioneControparte.localeCompare(b.denominazioneControparte))
+                                  .map((r) => (
+                                    <option key={r.id} value={r.id}>
+                                      {r.denominazioneControparte} — {r.oggetto} ({ETICHETTE_CATEGORIA_RAPPORTO[r.categoria]}
+                                      {r.cupCodice ? ` · CUP ${r.cupCodice}` : ''})
+                                    </option>
+                                  ))}
+                              </select>
+                            </div>
+                          )}
+
+                          {(tirocini.length > 0 || tirocinioId) && (
+                            <div>
+                              <label className="block text-xs font-bold text-slate-600 mb-1">
+                                Collega Tirocinio — Polizza / Servizio / Nota dedicata (Opzionale)
+                              </label>
+                              <select
+                                value={tirocinioId}
+                                onChange={(e) => setTirocinioId(e.target.value)}
+                                className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white text-xs"
+                              >
+                                <option value="">-- Nessun tirocinio collegato --</option>
+                                {tirocinioId && !tirocini.some((t) => t.id === tirocinioId) && (
+                                  <option value={tirocinioId}>
+                                    [Tirocinio eliminato / ID orfano: {tirocinioId}]
+                                  </option>
+                                )}
+                                {tirocini
+                                  .filter((t) => (t.stato !== 'concluso' && t.stato !== 'interrotto') || t.id === tirocinioId)
+                                  .sort((a, b) => a.cognomeTirocinante.localeCompare(b.cognomeTirocinante))
+                                  .map((t) => (
+                                    <option key={t.id} value={t.id}>
+                                      {t.cognomeTirocinante} {t.nomeTirocinante} ({t.tipo === 'curriculare' ? 'Curriculare' : 'Extracurriculare Puglia'} · {t.stato}
+                                      {t.protocollo ? ` · ${t.protocollo}` : ''})
+                                    </option>
+                                  ))}
+                              </select>
+                            </div>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                );
+              })()}
+
+              {/* 05. Stato, protocollo & note */}
+              <div className="border-t border-slate-200 pt-4 space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[11px] font-bold uppercase tracking-wide text-[#1E3A6D]">
+                    05. Stato, protocollo &amp; note
+                  </span>
+                  <span className="text-[11px] text-slate-500">Classificazione operativa e Albo</span>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <div>
+                    <label className="block text-xs font-bold text-slate-600 mb-1">Stato Documento</label>
+                    <select
+                      value={statoPagamento}
+                      onChange={(e) =>
+                        setStatoPagamento(e.target.value as FatturaTesoriere['statoPagamento'])
+                      }
+                      className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white text-xs"
+                    >
+                      <option value="da_pagare">Da pagare / incassare</option>
+                      <option value="parzialmente_saldata">Parzialmente saldata (Acconti)</option>
+                      <option value="incassata">Incassata</option>
+                      <option value="pagata">Pagata</option>
+                      <option value="annullata">Annullata / Stornata</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-xs font-bold text-slate-600 mb-1">Emanato da *</label>
+                    <select
+                      value={organoEmittente}
+                      onChange={(e) => handleCambioOrganoNuovo(e.target.value as OrganoEmittenteProtocollo)}
+                      className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white text-xs font-semibold"
+                    >
+                      <option value="TE">TE — Tesoreria</option>
+                      <option value="PR">PR — Presidente</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-xs font-bold text-slate-600 mb-1">Protocollo Albo *</label>
                     <input
                       type="text"
                       required
-                      placeholder="Descrizione voce *"
-                      value={r.descrizione}
-                      onChange={(e) => aggiornaRiga(idx, 'descrizione', e.target.value)}
-                      className="col-span-5 px-2.5 py-1.5 border border-slate-300 rounded-lg text-xs"
+                      value={protocollo}
+                      onChange={(e) => setProtocollo(e.target.value)}
+                      className="w-full px-3 py-2 border border-slate-300 rounded-lg font-mono text-xs"
                     />
-                    <input
-                      type="number"
-                      step="0.01"
-                      min="0.01"
-                      value={r.quantita}
-                      onChange={(e) => aggiornaRiga(idx, 'quantita', e.target.value)}
-                      className="col-span-2 px-2 py-1.5 border border-slate-300 rounded-lg text-xs font-mono"
-                      title="Quantità"
-                    />
-                    <input
-                      type="number"
-                      step="0.01"
-                      min="0"
-                      value={r.prezzoUnitario}
-                      onChange={(e) => aggiornaRiga(idx, 'prezzoUnitario', e.target.value)}
-                      className="col-span-2 px-2 py-1.5 border border-slate-300 rounded-lg text-xs font-mono"
-                      title="Prezzo unitario"
-                    />
-                    <input
-                      type="number"
-                      step="1"
-                      min="0"
-                      max="100"
-                      value={r.aliquotaIvaPct}
-                      onChange={(e) => aggiornaRiga(idx, 'aliquotaIvaPct', e.target.value)}
-                      className="col-span-2 px-2 py-1.5 border border-slate-300 rounded-lg text-xs font-mono"
-                      title="Aliquota IVA %"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => rimuoviRiga(idx)}
-                      className="col-span-1 text-red-600 hover:bg-red-50 p-1 rounded flex justify-center"
-                      title="Rimuovi riga"
-                    >
-                      <X className="w-4 h-4" />
-                    </button>
                   </div>
-                ))}
-              </div>
-
-              <div className="p-3 rounded-lg bg-slate-50 border border-slate-200 flex flex-wrap justify-between text-xs font-mono tabular-nums">
-                <span>
-                  Imponibile: <strong>{formatEuro(anteprimaTotali.imponibile)}</strong>
-                </span>
-                <span>
-                  IVA: <strong>{formatEuro(anteprimaTotali.ivaTotale)}</strong>
-                </span>
-                <span>
-                  Totale: <strong>{formatEuro(anteprimaTotali.totaleDocumento)}</strong>
-                </span>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs font-bold text-slate-600 mb-1">Stato Documento</label>
-                  <select
-                    value={statoPagamento}
-                    onChange={(e) =>
-                      setStatoPagamento(e.target.value as FatturaTesoriere['statoPagamento'])
-                    }
-                    className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white text-xs"
-                  >
-                    <option value="da_pagare">Da pagare / incassare</option>
-                    <option value="parzialmente_saldata">Parzialmente saldata (Acconti)</option>
-                    <option value="incassata">Incassata</option>
-                    <option value="pagata">Pagata</option>
-                    <option value="annullata">Annullata / Stornata</option>
-                  </select>
                 </div>
                 <div>
                   <label className="block text-xs font-bold text-slate-600 mb-1">Note</label>
@@ -1602,60 +1742,7 @@ export default function ModuloTesoreriaFatture({
                 </div>
               </div>
 
-              {rapporti.length > 0 && (
-                <div>
-                  <label className="block text-xs font-bold text-slate-600 mb-1">
-                    Collega Rapporto Istituzionale / Polizza / Progetto PA / Fornitore (Opzionale)
-                  </label>
-                  <select
-                    value={rapportoId}
-                    onChange={(e) => setRapportoId(e.target.value)}
-                    className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white text-xs"
-                  >
-                    <option value="">-- Nessun rapporto/contratto collegato --</option>
-                    {rapporti
-                      .filter((r) => r.stato !== 'chiuso' || r.id === rapportoId)
-                      .sort((a, b) => a.denominazioneControparte.localeCompare(b.denominazioneControparte))
-                      .map((r) => (
-                        <option key={r.id} value={r.id}>
-                          {r.denominazioneControparte} — {r.oggetto} ({ETICHETTE_CATEGORIA_RAPPORTO[r.categoria]}
-                          {r.cupCodice ? ` · CUP ${r.cupCodice}` : ''})
-                        </option>
-                      ))}
-                  </select>
-                </div>
-              )}
-
-              {(tirocini.length > 0 || tirocinioId) && (
-                <div>
-                  <label className="block text-xs font-bold text-slate-600 mb-1">
-                    Collega Tirocinio — Polizza / Servizio / Nota dedicata (Opzionale)
-                  </label>
-                  <select
-                    value={tirocinioId}
-                    onChange={(e) => setTirocinioId(e.target.value)}
-                    className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white text-xs"
-                  >
-                    <option value="">-- Nessun tirocinio collegato --</option>
-                    {tirocinioId && !tirocini.some((t) => t.id === tirocinioId) && (
-                      <option value={tirocinioId}>
-                        [Tirocinio eliminato / ID orfano: {tirocinioId}]
-                      </option>
-                    )}
-                    {tirocini
-                      .filter((t) => (t.stato !== 'concluso' && t.stato !== 'interrotto') || t.id === tirocinioId)
-                      .sort((a, b) => a.cognomeTirocinante.localeCompare(b.cognomeTirocinante))
-                      .map((t) => (
-                        <option key={t.id} value={t.id}>
-                          {t.cognomeTirocinante} {t.nomeTirocinante} ({t.tipo === 'curriculare' ? 'Curriculare' : 'Extracurriculare Puglia'} · {t.stato}
-                          {t.protocollo ? ` · ${t.protocollo}` : ''})
-                        </option>
-                      ))}
-                  </select>
-                </div>
-              )}
-
-              <div className="flex justify-end gap-2 pt-2">
+              <div className="flex justify-end gap-2 pt-3 border-t border-slate-200">
                 <button
                   type="button"
                   disabled={salvataggioInCorso}
@@ -1701,6 +1788,15 @@ export default function ModuloTesoreriaFatture({
               </button>
             </div>
 
+            <HeaderCardInfo
+              infoTitolo="Acconti, saldo e interessi di mora"
+              infoTesto="Registra atomicamente (writeBatch) il movimento in Prima Nota e aggiorna lo stato fattura: 'parzialmente_saldata' se l'importo è inferiore al residuo, oppure 'incassata'/'pagata' al saldo completo. Gli eventuali interessi di mora (Art. 15 DPR 633/72) generano una riga separata su D.1 (emessa) o E.5 (ricevuta)."
+            >
+              <div className="text-[11px] font-bold uppercase tracking-wide text-[#1E3A6D]">
+                Guida registrazione multi-tranche e mora
+              </div>
+            </HeaderCardInfo>
+
             <div className="p-3 rounded-lg bg-slate-50 border border-slate-200 text-xs space-y-1">
               <div className="font-bold text-slate-900">
                 {fatturaMovimento.fattura.numeroFattura} — {fatturaMovimento.fattura.soggettoTerzo}
@@ -1730,97 +1826,109 @@ export default function ModuloTesoreriaFatture({
                 </div>
               )}
 
-            <form onSubmit={confermaMovimentoPrimaNota} className="space-y-3 text-sm">
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs font-bold text-slate-600 mb-1">
-                    Data Effettiva Incasso / Pagamento *
-                  </label>
-                  <input
-                    type="date"
-                    required
-                    value={dataMovimento}
-                    onChange={(e) => setDataMovimento(e.target.value)}
-                    className="w-full px-3 py-2 border border-slate-300 rounded-lg"
-                  />
+            <form onSubmit={confermaMovimentoPrimaNota} className="space-y-4 text-sm">
+              {/* 01. Importo, data, canale & mora */}
+              <div className="space-y-3 pt-1">
+                <div className="text-[11px] font-bold uppercase tracking-wide text-[#1E3A6D]">
+                  01. Importo, data, canale &amp; mora *
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-xs font-bold text-slate-600 mb-1">
+                      Data Effettiva Incasso / Pagamento *
+                    </label>
+                    <input
+                      type="date"
+                      required
+                      value={dataMovimento}
+                      onChange={(e) => setDataMovimento(e.target.value)}
+                      className="w-full px-3 py-2 border border-slate-300 rounded-lg"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-bold text-slate-600 mb-1">
+                      Canale Finanziario *
+                    </label>
+                    <select
+                      value={canaleMovimento}
+                      onChange={(e) => setCanaleMovimento(e.target.value as 'banca' | 'cassa')}
+                      className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white"
+                    >
+                      <option value="banca">Banca / Bonifico / POS</option>
+                      <option value="cassa">Cassa Contanti</option>
+                    </select>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-xs font-bold text-slate-600 mb-1">
+                      Importo Regolato (€) — max/acconto *
+                    </label>
+                    <input
+                      type="number"
+                      step="0.01"
+                      min="0.01"
+                      required
+                      value={importoMovimento}
+                      onChange={(e) => setImportoMovimento(e.target.value)}
+                      className="w-full px-3 py-2 border border-slate-300 rounded-lg font-mono"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-bold text-slate-600 mb-1">
+                      Interessi Mora Art. 15 DPR 633/72 (€)
+                    </label>
+                    <input
+                      type="number"
+                      step="0.01"
+                      min="0"
+                      placeholder="0.00 (opzionale)"
+                      value={interessiMoraEur}
+                      onChange={(e) => setInteressiMoraEur(e.target.value)}
+                      className="w-full px-3 py-2 border border-slate-300 rounded-lg font-mono"
+                    />
+                  </div>
+                </div>
+              </div>
+
+              {/* 02. Classificazione RUNTS & note */}
+              <div className="border-t border-slate-200 pt-3.5 space-y-3">
+                <div className="text-[11px] font-bold uppercase tracking-wide text-[#1E3A6D]">
+                  02. Classificazione RUNTS &amp; note
                 </div>
                 <div>
                   <label className="block text-xs font-bold text-slate-600 mb-1">
-                    Canale Finanziario *
+                    Voce Rendiconto Modello D RUNTS *
                   </label>
                   <select
-                    value={canaleMovimento}
-                    onChange={(e) => setCanaleMovimento(e.target.value as 'banca' | 'cassa')}
-                    className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white"
+                    value={categoriaRuntsMovimento}
+                    onChange={(e) => setCategoriaRuntsMovimento(e.target.value)}
+                    className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white text-xs"
                   >
-                    <option value="banca">Banca / Bonifico / POS</option>
-                    <option value="cassa">Cassa Contanti</option>
+                    {vociMovimentoDisponibili.map((v) => (
+                      <option key={v.codice} value={v.codice}>
+                        {v.label}
+                      </option>
+                    ))}
                   </select>
                 </div>
-              </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="block text-xs font-bold text-slate-600 mb-1">
-                    Importo Regolato (€) — max/acconto *
+                    Note bancarie / CRO / Riferimento (opzionale)
                   </label>
                   <input
-                    type="number"
-                    step="0.01"
-                    min="0.01"
-                    required
-                    value={importoMovimento}
-                    onChange={(e) => setImportoMovimento(e.target.value)}
-                    className="w-full px-3 py-2 border border-slate-300 rounded-lg font-mono"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-bold text-slate-600 mb-1">
-                    Interessi Mora Art. 15 DPR 633/72 (€)
-                  </label>
-                  <input
-                    type="number"
-                    step="0.01"
-                    min="0"
-                    placeholder="0.00 (opzionale)"
-                    value={interessiMoraEur}
-                    onChange={(e) => setInteressiMoraEur(e.target.value)}
-                    className="w-full px-3 py-2 border border-slate-300 rounded-lg font-mono"
+                    type="text"
+                    value={descrizioneExtraMov}
+                    onChange={(e) => setDescrizioneExtraMov(e.target.value)}
+                    placeholder="es. Bonifico CRO 12345 / Saldo rata 1"
+                    className="w-full px-3 py-2 border border-slate-300 rounded-lg text-xs"
                   />
                 </div>
               </div>
 
-              <div>
-                <label className="block text-xs font-bold text-slate-600 mb-1">
-                  Voce Rendiconto Modello D RUNTS *
-                </label>
-                <select
-                  value={categoriaRuntsMovimento}
-                  onChange={(e) => setCategoriaRuntsMovimento(e.target.value)}
-                  className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white text-xs"
-                >
-                  {vociMovimentoDisponibili.map((v) => (
-                    <option key={v.codice} value={v.codice}>
-                      {v.label}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              <div>
-                <label className="block text-xs font-bold text-slate-600 mb-1">
-                  Note bancarie / CRO / Riferimento (opzionale)
-                </label>
-                <input
-                  type="text"
-                  value={descrizioneExtraMov}
-                  onChange={(e) => setDescrizioneExtraMov(e.target.value)}
-                  placeholder="es. Bonifico CRO 12345 / Saldo rata 1"
-                  className="w-full px-3 py-2 border border-slate-300 rounded-lg text-xs"
-                />
-              </div>
-
-              <div className="flex justify-end gap-2 pt-2 border-t border-slate-200">
+              <div className="flex justify-end gap-2 pt-3 border-t border-slate-200">
                 <button
                   type="button"
                   disabled={salvataggioInCorso}

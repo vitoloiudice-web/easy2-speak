@@ -1143,248 +1143,262 @@ export default function ModuloRimborsiSpese({
               </button>
             </div>
 
-            <form onSubmit={salvaRichiesta} className="space-y-4 text-sm">
-              <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
-                <div>
-                  <label className="block text-xs font-bold text-slate-600 mb-1">Emanato da *</label>
-                  <select
-                    value={organoEmittente}
-                    onChange={(e) => handleCambioOrganoNuovo(e.target.value as OrganoEmittenteProtocollo)}
-                    className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white text-xs font-semibold"
-                  >
-                    <option value="TE">TE — Tesoreria</option>
-                    <option value="PR">PR — Presidente</option>
-                  </select>
+            <form onSubmit={salvaRichiesta} className="space-y-5 text-sm">
+              <HeaderCardInfo
+                infoTitolo="Regole Art. 17 CTS, plafond e rimborso chilometrico"
+                infoTesto="Per i volontari attivi sono ammesse solo spese effettivamente sostenute e documentate (o autocertificate entro 10 €/giorno e 150 €/mese cumulativi). Le autocertificazioni sono bloccate ai non volontari. Per il rimborso km con mezzo proprio inserisci km, tariffa ACI, tratta e targa; carica sempre almeno un giustificativo (<= 700 KB Base64 o fino 10 MB su Storage). Su richieste già liquidate puoi aggiornare solo note e riferimento delibera."
+              >
+                <div className="text-[11px] font-bold uppercase tracking-wide text-[#1E3A6D]">
+                  Guida compilazione Art. 17 CTS, limiti e allegati
                 </div>
-                <div>
-                  <label className="block text-xs font-bold text-slate-600 mb-1">Protocollo *</label>
-                  <input
-                    type="text"
-                    required
-                    value={protocollo}
-                    onChange={(e) => setProtocollo(e.target.value)}
-                    className="w-full px-3 py-2 border border-slate-300 rounded-lg font-mono text-xs"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-bold text-slate-600 mb-1">Richiedente (Socio / Volontario) *</label>
-                  <select
-                    required
-                    value={socioId}
-                    onChange={(e) => handleSelezionaSocio(e.target.value)}
-                    className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white"
-                  >
-                    <option value="">-- Seleziona socio --</option>
-                    {[...soci]
-                      .sort((a, b) => a.cognome.localeCompare(b.cognome))
-                      .map((s) => (
-                        <option key={s.id} value={s.id}>
-                          {s.cognome} {s.nome} (#{s.numeroTessera}) · {s.isVolontario ? 'Volontario' : 'Solo Socio'}
-                        </option>
-                      ))}
-                  </select>
-                </div>
-                <div>
-                  <label className="block text-xs font-bold text-slate-600 mb-1">Qualifica nel contesto</label>
-                  <select
-                    value={qualificaRichiedente}
-                    onChange={(e) => handleCambioQualifica(e.target.value as any)}
-                    className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white"
-                  >
-                    <option value="volontario">Volontario (Art. 17 CTS)</option>
-                    <option value="socio">Socio Ordinario / Fondatore (solo documentate)</option>
-                    <option value="componente_organo_sociale">Componente Organo Sociale (solo documentate)</option>
-                  </select>
-                </div>
-              </div>
+              </HeaderCardInfo>
 
-              {/* BOX LIVE PLAFOND CUMULATIVO & COMPLIANCE VOLONTARIO */}
-              {socioSelezionato && (
-                <div className="p-3.5 rounded-xl border border-slate-200 bg-slate-50/80 space-y-2.5 text-xs">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="font-bold text-slate-900 flex items-center gap-1.5">
-                      {socioSelezionato.isVolontario ? (
-                        <ShieldCheck className="w-4 h-4 text-emerald-700" />
-                      ) : (
-                        <ShieldAlert className="w-4 h-4 text-amber-700" />
-                      )}
-                      Plafond Cumulativo &amp; Idoneità: {socioSelezionato.cognome} {socioSelezionato.nome}
-                    </div>
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <span
-                        className={`px-2 py-0.5 rounded font-semibold border ${
-                          socioSelezionato.isVolontario
-                            ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
-                            : 'bg-amber-50 text-amber-900 border-amber-200'
-                        }`}
-                      >
-                        {socioSelezionato.isVolontario
-                          ? 'Iscritto Registro Volontari (Art. 17)'
-                          : 'Socio NON iscritto al Registro Volontari'}
-                      </span>
-                      {socioSelezionato.isVolontario && (
+              {/* 01. Richiedente, qualifica & idoneità */}
+              <div className="space-y-3 pt-1">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[11px] font-bold uppercase tracking-wide text-[#1E3A6D]">
+                    01. Richiedente, qualifica &amp; idoneità *
+                  </span>
+                  <span className="text-[11px] text-slate-500">Determina plafond e autocertificazione</span>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-xs font-bold text-slate-600 mb-1">Richiedente (Socio / Volontario) *</label>
+                    <select
+                      required
+                      value={socioId}
+                      onChange={(e) => handleSelezionaSocio(e.target.value)}
+                      className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white"
+                    >
+                      <option value="">-- Seleziona socio --</option>
+                      {[...soci]
+                        .sort((a, b) => a.cognome.localeCompare(b.cognome))
+                        .map((s) => (
+                          <option key={s.id} value={s.id}>
+                            {s.cognome} {s.nome} (#{s.numeroTessera}) · {s.isVolontario ? 'Volontario' : 'Solo Socio'}
+                          </option>
+                        ))}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-xs font-bold text-slate-600 mb-1">Qualifica nel contesto</label>
+                    <select
+                      value={qualificaRichiedente}
+                      onChange={(e) => handleCambioQualifica(e.target.value as any)}
+                      className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white"
+                    >
+                      <option value="volontario">Volontario (Art. 17 CTS)</option>
+                      <option value="socio">Socio Ordinario / Fondatore (solo documentate)</option>
+                      <option value="componente_organo_sociale">Componente Organo Sociale (solo documentate)</option>
+                    </select>
+                  </div>
+                </div>
+
+                {/* BOX LIVE PLAFOND CUMULATIVO & COMPLIANCE VOLONTARIO */}
+                {socioSelezionato && (
+                  <div className="p-3.5 rounded-xl border border-slate-200 bg-slate-50/80 space-y-2.5 text-xs">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="font-bold text-slate-900 flex items-center gap-1.5">
+                        {socioSelezionato.isVolontario ? (
+                          <ShieldCheck className="w-4 h-4 text-emerald-700" />
+                        ) : (
+                          <ShieldAlert className="w-4 h-4 text-amber-700" />
+                        )}
+                        Plafond Cumulativo &amp; Idoneità: {socioSelezionato.cognome} {socioSelezionato.nome}
+                      </div>
+                      <div className="flex flex-wrap items-center gap-1.5">
                         <span
                           className={`px-2 py-0.5 rounded font-semibold border ${
-                            plafondSocio.polizzaArt18.stato === 'valida'
+                            socioSelezionato.isVolontario
                               ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
-                              : 'bg-red-50 text-red-800 border-red-200'
+                              : 'bg-amber-50 text-amber-900 border-amber-200'
                           }`}
                         >
-                          {plafondSocio.polizzaArt18.stato === 'valida'
-                            ? `Polizza Art. 18 OK (fino al ${plafondSocio.polizzaArt18.scadenza})`
-                            : plafondSocio.polizzaArt18.stato === 'scaduta'
-                              ? `Polizza Art. 18 SCADUTA (${plafondSocio.polizzaArt18.scadenza})`
-                              : 'Polizza Art. 18 NON registrata'}
+                          {socioSelezionato.isVolontario
+                            ? 'Iscritto Registro Volontari (Art. 17)'
+                            : 'Socio NON iscritto al Registro Volontari'}
                         </span>
-                      )}
-                    </div>
-                  </div>
-
-                  {qualificaRichiedente === 'volontario' && !socioSelezionato.isVolontario && (
-                    <div className="p-2 rounded bg-amber-50 border border-amber-300 text-amber-900">
-                      <strong>Attenzione Registro Volontari:</strong> in anagrafica questo socio non è contrassegnato come Volontario (Art. 17 c. 1 CTS). Per usare l&apos;autocertificazione (10 €/gg – 150 €/mese) abilita prima la qualifica Volontario e la polizza Art. 18 nel modulo <em>Libro Soci</em>.
-                    </div>
-                  )}
-
-                  {socioSelezionato.isVolontario && plafondSocio.polizzaArt18.stato !== 'valida' && (
-                    <div className="p-2 rounded bg-red-50 border border-red-300 text-red-800">
-                      <strong>Alert Copertura Assicurativa (Art. 18 CTS):</strong> la polizza volontari risulta{' '}
-                      {plafondSocio.polizzaArt18.stato === 'scaduta' ? 'scaduta rispetto alla data spesa' : 'assente'}. Aggiorna la scadenza assicurazione in <em>Libro Soci</em> prima della missione.
-                    </div>
-                  )}
-
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-                    <div className="bg-white p-2.5 rounded-lg border border-slate-200">
-                      <div className="text-[11px] text-slate-500 font-semibold">
-                        Autocertificato Mese {plafondSocio.meseRiferimento}
-                      </div>
-                      <div className="font-mono font-bold text-slate-900 mt-0.5 tabular-nums">
-                        {formatEuro(plafondSocio.autoMeseTotale)} / {formatEuro(LIMITE_AUTOCERT_MESE)}
-                      </div>
-                      <div className="w-full h-1.5 bg-slate-100 rounded-full overflow-hidden mt-1">
-                        <div
-                          className={`h-full ${
-                            plafondSocio.autoMeseTotale > LIMITE_AUTOCERT_MESE ? 'bg-red-600' : 'bg-blue-700'
-                          }`}
-                          style={{
-                            width: `${Math.min(100, (plafondSocio.autoMeseTotale / LIMITE_AUTOCERT_MESE) * 100)}%`,
-                          }}
-                        />
-                      </div>
-                      <div className="text-[10px] text-slate-500 mt-1 tabular-nums">
-                        Storico: {formatEuro(plafondSocio.autoMeseStorico)} · Residuo mese:{' '}
-                        <strong>{formatEuro(plafondSocio.residuoAutoMese)}</strong>
+                        {socioSelezionato.isVolontario && (
+                          <span
+                            className={`px-2 py-0.5 rounded font-semibold border ${
+                              plafondSocio.polizzaArt18.stato === 'valida'
+                                ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                                : 'bg-red-50 text-red-800 border-red-200'
+                            }`}
+                          >
+                            {plafondSocio.polizzaArt18.stato === 'valida'
+                              ? `Polizza Art. 18 OK (fino al ${plafondSocio.polizzaArt18.scadenza})`
+                              : plafondSocio.polizzaArt18.stato === 'scaduta'
+                                ? `Polizza Art. 18 SCADUTA (${plafondSocio.polizzaArt18.scadenza})`
+                                : 'Polizza Art. 18 NON registrata'}
+                          </span>
+                        )}
                       </div>
                     </div>
 
-                    <div className="bg-white p-2.5 rounded-lg border border-slate-200">
-                      <div className="text-[11px] text-slate-500 font-semibold">
-                        Soglia Giornaliera Autocert.
+                    {qualificaRichiedente === 'volontario' && !socioSelezionato.isVolontario && (
+                      <div className="p-2 rounded bg-amber-50 border border-amber-300 text-amber-900">
+                        <strong>Attenzione Registro Volontari:</strong> in anagrafica questo socio non è contrassegnato come Volontario (Art. 17 c. 1 CTS). Per usare l&apos;autocertificazione (10 €/gg – 150 €/mese) abilita prima la qualifica Volontario e la polizza Art. 18 nel modulo <em>Libro Soci</em>.
                       </div>
-                      <div className="font-mono font-bold text-slate-900 mt-0.5 tabular-nums">
-                        Max {formatEuro(LIMITE_AUTOCERT_GIORNO)} / giorno
-                      </div>
-                      <div className="text-[10px] text-slate-500 mt-1">
-                        {plafondSocio.superaLimiteGiornalieroCumulativo
-                          ? `Superata in data ${plafondSocio.giorniViolazione.map((g) => g.chiave).join(', ')}`
-                          : 'Controllo cumulativo su tutte le richieste dello stesso giorno'}
-                      </div>
-                    </div>
-
-                    <div className="bg-white p-2.5 rounded-lg border border-slate-200">
-                      <div className="text-[11px] text-slate-500 font-semibold">
-                        Cumulo Anno {plafondSocio.annoRiferimento} (Richieste: {plafondSocio.numeroRichiesteStoricheValide})
-                      </div>
-                      <div className="font-mono font-bold text-slate-900 mt-0.5 tabular-nums">
-                        {formatEuro(plafondSocio.totaleAnnoGenerale)}
-                      </div>
-                      <div className="text-[10px] text-slate-500 mt-1 tabular-nums">
-                        Doc. {formatEuro(plafondSocio.docAnnoTotale)} (no tetto legge) · Autocert. {formatEuro(plafondSocio.autoAnnoTotale)}
-                      </div>
-                    </div>
-                  </div>
-                </div>
-              )}
-
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                <div>
-                  <label className="block text-xs font-bold text-slate-600 mb-1">Data Richiesta *</label>
-                  <input
-                    type="date"
-                    required
-                    value={dataRichiesta}
-                    onChange={(e) => setDataRichiesta(e.target.value)}
-                    className="w-full px-3 py-2 border border-slate-300 rounded-lg"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-bold text-slate-600 mb-1">Collega Evento (Opzionale)</label>
-                  <select
-                    value={eventoId}
-                    onChange={(e) => handleSelezionaEvento(e.target.value)}
-                    className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white"
-                  >
-                    <option value="">-- Nessun evento collegato --</option>
-                    {eventi.map((ev) => (
-                      <option key={ev.id} value={ev.id}>
-                        {ev.data} · {ev.titolo}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-                <div>
-                  <label className="block text-xs font-bold text-slate-600 mb-1">
-                    Rif. Delibera CD Autorizzativa{' '}
-                    {plafondSocio.bozzaAutocertificato > 0 && (
-                      <span className="text-red-600">* (Obblig. Art. 17 c.4)</span>
                     )}
-                  </label>
-                  <input
-                    type="text"
-                    placeholder="es. P.2026_CD_0004 — Delibera n. 4"
-                    value={deliberaAutorizzazioneRif}
-                    onChange={(e) => setDeliberaAutorizzazioneRif(e.target.value)}
-                    className="w-full px-3 py-2 border border-slate-300 rounded-lg"
-                  />
-                  {delibereDisponibili.length > 0 && (
+
+                    {socioSelezionato.isVolontario && plafondSocio.polizzaArt18.stato !== 'valida' && (
+                      <div className="p-2 rounded bg-red-50 border border-red-300 text-red-800">
+                        <strong>Alert Copertura Assicurativa (Art. 18 CTS):</strong> la polizza volontari risulta{' '}
+                        {plafondSocio.polizzaArt18.stato === 'scaduta' ? 'scaduta rispetto alla data spesa' : 'assente'}. Aggiorna la scadenza assicurazione in <em>Libro Soci</em> prima della missione.
+                      </div>
+                    )}
+
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                      <div className="bg-white p-2.5 rounded-lg border border-slate-200">
+                        <div className="text-[11px] text-slate-500 font-semibold">
+                          Autocertificato Mese {plafondSocio.meseRiferimento}
+                        </div>
+                        <div className="font-mono font-bold text-slate-900 mt-0.5 tabular-nums">
+                          {formatEuro(plafondSocio.autoMeseTotale)} / {formatEuro(LIMITE_AUTOCERT_MESE)}
+                        </div>
+                        <div className="w-full h-1.5 bg-slate-100 rounded-full overflow-hidden mt-1">
+                          <div
+                            className={`h-full ${
+                              plafondSocio.autoMeseTotale > LIMITE_AUTOCERT_MESE ? 'bg-red-600' : 'bg-blue-700'
+                            }`}
+                            style={{
+                              width: `${Math.min(100, (plafondSocio.autoMeseTotale / LIMITE_AUTOCERT_MESE) * 100)}%`,
+                            }}
+                          />
+                        </div>
+                        <div className="text-[10px] text-slate-500 mt-1 tabular-nums">
+                          Storico: {formatEuro(plafondSocio.autoMeseStorico)} · Residuo mese:{' '}
+                          <strong>{formatEuro(plafondSocio.residuoAutoMese)}</strong>
+                        </div>
+                      </div>
+
+                      <div className="bg-white p-2.5 rounded-lg border border-slate-200">
+                        <div className="text-[11px] text-slate-500 font-semibold">
+                          Soglia Giornaliera Autocert.
+                        </div>
+                        <div className="font-mono font-bold text-slate-900 mt-0.5 tabular-nums">
+                          Max {formatEuro(LIMITE_AUTOCERT_GIORNO)} / giorno
+                        </div>
+                        <div className="text-[10px] text-slate-500 mt-1">
+                          {plafondSocio.superaLimiteGiornalieroCumulativo
+                            ? `Superata in data ${plafondSocio.giorniViolazione.map((g) => g.chiave).join(', ')}`
+                            : 'Controllo cumulativo su tutte le richieste dello stesso giorno'}
+                        </div>
+                      </div>
+
+                      <div className="bg-white p-2.5 rounded-lg border border-slate-200">
+                        <div className="text-[11px] text-slate-500 font-semibold">
+                          Cumulo Anno {plafondSocio.annoRiferimento} (Richieste: {plafondSocio.numeroRichiesteStoricheValide})
+                        </div>
+                        <div className="font-mono font-bold text-slate-900 mt-0.5 tabular-nums">
+                          {formatEuro(plafondSocio.totaleAnnoGenerale)}
+                        </div>
+                        <div className="text-[10px] text-slate-500 mt-1 tabular-nums">
+                          Doc. {formatEuro(plafondSocio.docAnnoTotale)} (no tetto legge) · Autocert. {formatEuro(plafondSocio.autoAnnoTotale)}
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              {/* 02. Missione, data & autorizzazioni */}
+              <div className="border-t border-slate-200 pt-4 space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[11px] font-bold uppercase tracking-wide text-[#1E3A6D]">
+                    02. Missione, data &amp; autorizzazioni
+                  </span>
+                  <span className="text-[11px] text-slate-500">Delibera CD obbligatoria se autocertificata</span>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <div>
+                    <label className="block text-xs font-bold text-slate-600 mb-1">Data Richiesta *</label>
+                    <input
+                      type="date"
+                      required
+                      value={dataRichiesta}
+                      onChange={(e) => setDataRichiesta(e.target.value)}
+                      className="w-full px-3 py-2 border border-slate-300 rounded-lg"
+                    />
+                  </div>
+                  <div className="sm:col-span-2">
+                    <label className="block text-xs font-bold text-slate-600 mb-1">
+                      Attività Istituzionale / Missione di Riferimento *
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      placeholder="es. Laboratorio linguistico 0-6 presso Sede Adelfia del 12/12/2026"
+                      value={attivitaOEventoRiferimento}
+                      onChange={(e) => setAttivitaOEventoRiferimento(e.target.value)}
+                      className="w-full px-3 py-2 border border-slate-300 rounded-lg"
+                    />
+                  </div>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-xs font-bold text-slate-600 mb-1">Collega Evento (Opzionale)</label>
                     <select
-                      value=""
-                      onChange={(e) => {
-                        if (e.target.value) setDeliberaAutorizzazioneRif(e.target.value);
-                      }}
-                      className="mt-1 w-full px-2 py-1 border border-slate-200 rounded bg-slate-50 text-[11px] text-slate-700"
+                      value={eventoId}
+                      onChange={(e) => handleSelezionaEvento(e.target.value)}
+                      className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white"
                     >
-                      <option value="">+ Seleziona delibera dal Consiglio Direttivo...</option>
-                      {delibereDisponibili.map((d) => (
-                        <option key={d.chiave} value={d.label}>
-                          {d.label}
+                      <option value="">-- Nessun evento collegato --</option>
+                      {eventi.map((ev) => (
+                        <option key={ev.id} value={ev.id}>
+                          {ev.data} · {ev.titolo}
                         </option>
                       ))}
                     </select>
-                  )}
+                  </div>
+                  <div>
+                    <label className="block text-xs font-bold text-slate-600 mb-1">
+                      Rif. Delibera CD Autorizzativa{' '}
+                      {plafondSocio.bozzaAutocertificato > 0 && (
+                        <span className="text-red-600">* (Obblig. Art. 17 c.4)</span>
+                      )}
+                    </label>
+                    <input
+                      type="text"
+                      placeholder="es. P.2026_CD_0004 — Delibera n. 4"
+                      value={deliberaAutorizzazioneRif}
+                      onChange={(e) => setDeliberaAutorizzazioneRif(e.target.value)}
+                      className="w-full px-3 py-2 border border-slate-300 rounded-lg"
+                    />
+                    {delibereDisponibili.length > 0 && (
+                      <select
+                        value=""
+                        onChange={(e) => {
+                          if (e.target.value) setDeliberaAutorizzazioneRif(e.target.value);
+                        }}
+                        className="mt-1 w-full px-2 py-1 border border-slate-200 rounded bg-slate-50 text-[11px] text-slate-700"
+                      >
+                        <option value="">+ Seleziona delibera dal Consiglio Direttivo...</option>
+                        {delibereDisponibili.map((d) => (
+                          <option key={d.chiave} value={d.label}>
+                            {d.label}
+                          </option>
+                        ))}
+                      </select>
+                    )}
+                  </div>
                 </div>
               </div>
 
-              <div>
-                <label className="block text-xs font-bold text-slate-600 mb-1">
-                  Attività Istituzionale / Missione di Riferimento *
-                </label>
-                <input
-                  type="text"
-                  required
-                  placeholder="es. Laboratorio linguistico 0-6 presso Sede Adelfia del 12/12/2026"
-                  value={attivitaOEventoRiferimento}
-                  onChange={(e) => setAttivitaOEventoRiferimento(e.target.value)}
-                  className="w-full px-3 py-2 border border-slate-300 rounded-lg"
-                />
-              </div>
-
-              {/* VOCI DI SPESA */}
-              <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 space-y-3">
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-bold uppercase text-slate-700">
-                    Distinta Analitica Spese Sostenute
+              {/* 03. Distinta analitica spese & km ACI */}
+              <div className="border-t border-slate-200 pt-4 space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[11px] font-bold uppercase tracking-wide text-[#1E3A6D]">
+                    03. Distinta analitica spese &amp; km ACI *
                   </span>
+                  <span className="text-[11px] text-slate-500">Controllo soglie Art. 17 c.4 in tempo reale</span>
+                </div>
+                <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 space-y-3">
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-bold uppercase text-slate-700">
+                      Distinta Analitica Spese Sostenute
+                    </span>
                   <button
                     type="button"
                     onClick={aggiungiRigaSpesa}
@@ -1591,10 +1605,18 @@ export default function ModuloRimborsiSpese({
                     Totale Rimborso: {formatEuro(plafondSocio.bozzaTotale)}
                   </div>
                 </div>
+                </div>
               </div>
 
-              {/* UPLOAD ALLEGATI GIUSTIFICATIVI */}
-              <div className="p-3.5 rounded-xl bg-blue-50/60 border border-blue-200 space-y-2.5">
+              {/* 04. Allegati giustificativi */}
+              <div className="border-t border-slate-200 pt-4 space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[11px] font-bold uppercase tracking-wide text-[#1E3A6D]">
+                    04. Allegati giustificativi {plafondSocio.bozzaDocumentato > 0 ? '*' : '(opzionali)'}
+                  </span>
+                  <span className="text-[11px] text-slate-500">Obbligatori se presenti spese documentate</span>
+                </div>
+                <div className="p-3.5 rounded-xl bg-blue-50/60 border border-blue-200 space-y-2.5">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div>
                     <div className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
@@ -1680,52 +1702,86 @@ export default function ModuloRimborsiSpese({
                 )}
               </div>
 
-              {/* MODALITÀ PAGAMENTO */}
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                <div>
-                  <label className="block text-xs font-bold text-slate-600 mb-1">Modalità Erogazione</label>
-                  <select
-                    value={modalitaErogazionePreferita}
-                    onChange={(e) => setModalitaErogazionePreferita(e.target.value as any)}
-                    className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white"
-                  >
-                    <option value="bonifico">Bonifico Bancario (Tracciabile)</option>
-                    <option value="cassa">Quietanza per Cassa</option>
-                  </select>
-                </div>
-                {modalitaErogazionePreferita === 'bonifico' && (
-                  <>
-                    <div>
-                      <label className="block text-xs font-bold text-slate-600 mb-1">IBAN Accredito</label>
-                      <input
-                        type="text"
-                        placeholder="IT00X0000000000000000000000"
-                        value={ibanAccredito}
-                        onChange={(e) => setIbanAccredito(e.target.value)}
-                        className="w-full px-3 py-2 border border-slate-300 rounded-lg font-mono text-xs uppercase"
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-xs font-bold text-slate-600 mb-1">Intestatario Conto</label>
-                      <input
-                        type="text"
-                        value={intestatarioConto}
-                        onChange={(e) => setIntestatarioConto(e.target.value)}
-                        className="w-full px-3 py-2 border border-slate-300 rounded-lg"
-                      />
-                    </div>
-                  </>
-                )}
               </div>
 
-              <div>
-                <label className="block text-xs font-bold text-slate-600 mb-1">Note</label>
-                <textarea
-                  rows={2}
-                  value={note}
-                  onChange={(e) => setNote(e.target.value)}
-                  className="w-full px-3 py-2 border border-slate-300 rounded-lg"
-                />
+              {/* 05. Modalità erogazione, protocollo & note */}
+              <div className="border-t border-slate-200 pt-4 space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[11px] font-bold uppercase tracking-wide text-[#1E3A6D]">
+                    05. Modalità erogazione, protocollo &amp; note
+                  </span>
+                  <span className="text-[11px] text-slate-500">Coordinate pagamento e archivio Albo</span>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <div>
+                    <label className="block text-xs font-bold text-slate-600 mb-1">Modalità Erogazione</label>
+                    <select
+                      value={modalitaErogazionePreferita}
+                      onChange={(e) => setModalitaErogazionePreferita(e.target.value as any)}
+                      className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white"
+                    >
+                      <option value="bonifico">Bonifico Bancario (Tracciabile)</option>
+                      <option value="cassa">Quietanza per Cassa</option>
+                    </select>
+                  </div>
+                  {modalitaErogazionePreferita === 'bonifico' && (
+                    <>
+                      <div>
+                        <label className="block text-xs font-bold text-slate-600 mb-1">IBAN Accredito</label>
+                        <input
+                          type="text"
+                          placeholder="IT00X0000000000000000000000"
+                          value={ibanAccredito}
+                          onChange={(e) => setIbanAccredito(e.target.value)}
+                          className="w-full px-3 py-2 border border-slate-300 rounded-lg font-mono text-xs uppercase"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-xs font-bold text-slate-600 mb-1">Intestatario Conto</label>
+                        <input
+                          type="text"
+                          value={intestatarioConto}
+                          onChange={(e) => setIntestatarioConto(e.target.value)}
+                          className="w-full px-3 py-2 border border-slate-300 rounded-lg"
+                        />
+                      </div>
+                    </>
+                  )}
+                </div>
+
+                <div className="border-t border-dashed border-slate-200 pt-3 grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-xs font-bold text-slate-600 mb-1">Emanato da *</label>
+                    <select
+                      value={organoEmittente}
+                      onChange={(e) => handleCambioOrganoNuovo(e.target.value as OrganoEmittenteProtocollo)}
+                      className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white text-xs font-semibold"
+                    >
+                      <option value="TE">TE — Tesoreria</option>
+                      <option value="PR">PR — Presidente</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-xs font-bold text-slate-600 mb-1">Protocollo *</label>
+                    <input
+                      type="text"
+                      required
+                      value={protocollo}
+                      onChange={(e) => setProtocollo(e.target.value)}
+                      className="w-full px-3 py-2 border border-slate-300 rounded-lg font-mono text-xs"
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-bold text-slate-600 mb-1">Note</label>
+                  <textarea
+                    rows={2}
+                    value={note}
+                    onChange={(e) => setNote(e.target.value)}
+                    className="w-full px-3 py-2 border border-slate-300 rounded-lg"
+                  />
+                </div>
               </div>
 
               <div className="flex justify-end gap-2 pt-2 border-t border-slate-200">
@@ -1772,48 +1828,68 @@ export default function ModuloRimborsiSpese({
             </div>
 
             <form onSubmit={confermaLiquidazioneInPrimaNota} className="space-y-3 text-sm">
+              <HeaderCardInfo
+                infoTitolo="Effetti della liquidazione in Prima Nota"
+                infoTesto="Operazione atomica (writeBatch): registra l'uscita in Prima Nota con lo stesso protocollo e trasferisce automaticamente tutti gli allegati, impostando la richiesta come 'liquidata'. Scegli A.5 per rimborsi volontari/attività di interesse generale o E.2 per spese di supporto generale/organi sociali."
+              >
+                <div className="text-[11px] font-bold uppercase tracking-wide text-[#1E3A6D]">
+                  Guida voce RUNTS e collegamento contabile
+                </div>
+              </HeaderCardInfo>
               <div className="p-3 rounded-lg bg-slate-50 border border-slate-200 text-xs space-y-1">
                 <div>Protocollo: <strong>{richiestaDaLiquidare.protocollo}</strong></div>
                 <div>Importo da liquidare: <strong>{formatEuro(richiestaDaLiquidare.totaleRimborso)}</strong></div>
                 <div>Allegati trasferiti automaticamente: <strong>{richiestaDaLiquidare.allegati?.length || 0}</strong></div>
               </div>
 
-              <div>
-                <label className="block text-xs font-bold text-slate-600 mb-1">Voce Modello D RUNTS *</label>
-                <select
-                  value={categoriaRuntsLiquidazione}
-                  onChange={(e) => setCategoriaRuntsLiquidazione(e.target.value as 'A.5' | 'E.2')}
-                  className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white text-xs font-semibold"
-                >
-                  <option value="A.5">A.5) Uscite diverse di gestione (Rimborsi volontari Art. 17 / attività)</option>
-                  <option value="E.2">E.2) Supporto generale (Spese organi sociali / amministrazione)</option>
-                </select>
+              {/* 01. Classificazione RUNTS */}
+              <div className="space-y-2.5 pt-1">
+                <div className="text-[11px] font-bold uppercase tracking-wide text-[#1E3A6D]">
+                  01. Classificazione RUNTS *
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-slate-600 mb-1">Voce Modello D RUNTS *</label>
+                  <select
+                    value={categoriaRuntsLiquidazione}
+                    onChange={(e) => setCategoriaRuntsLiquidazione(e.target.value as 'A.5' | 'E.2')}
+                    className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white text-xs font-semibold"
+                  >
+                    <option value="A.5">A.5) Uscite diverse di gestione (Rimborsi volontari Art. 17 / attività)</option>
+                    <option value="E.2">E.2) Supporto generale (Spese organi sociali / amministrazione)</option>
+                  </select>
+                </div>
               </div>
 
-              <div>
-                <label className="block text-xs font-bold text-slate-600 mb-1">Data Pagamento *</label>
-                <input
-                  type="date"
-                  required
-                  value={dataLiquidazione}
-                  onChange={(e) => setDataLiquidazione(e.target.value)}
-                  className="w-full px-3 py-2 border border-slate-300 rounded-lg"
-                />
+              {/* 02. Data & canale di pagamento */}
+              <div className="border-t border-slate-200 pt-3.5 space-y-2.5">
+                <div className="text-[11px] font-bold uppercase tracking-wide text-[#1E3A6D]">
+                  02. Data &amp; canale di pagamento *
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-slate-600 mb-1">Data Pagamento *</label>
+                  <input
+                    type="date"
+                    required
+                    value={dataLiquidazione}
+                    onChange={(e) => setDataLiquidazione(e.target.value)}
+                    className="w-full px-3 py-2 border border-slate-300 rounded-lg"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-bold text-slate-600 mb-1">Canale di Pagamento *</label>
+                  <select
+                    value={canaleLiquidazione}
+                    onChange={(e) => setCanaleLiquidazione(e.target.value as any)}
+                    className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white"
+                  >
+                    <option value="banca">Banca / Bonifico</option>
+                    <option value="cassa">Cassa Contanti</option>
+                  </select>
+                </div>
               </div>
 
-              <div>
-                <label className="block text-xs font-bold text-slate-600 mb-1">Canale di Pagamento *</label>
-                <select
-                  value={canaleLiquidazione}
-                  onChange={(e) => setCanaleLiquidazione(e.target.value as any)}
-                  className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white"
-                >
-                  <option value="banca">Banca / Bonifico</option>
-                  <option value="cassa">Cassa Contanti</option>
-                </select>
-              </div>
-
-              <div className="flex justify-end gap-2 pt-2">
+              <div className="flex justify-end gap-2 pt-3 border-t border-slate-200">
                 <button
                   type="button"
                   disabled={liquidazioneInCorso}

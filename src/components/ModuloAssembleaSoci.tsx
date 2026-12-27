@@ -804,82 +804,109 @@ export default function ModuloAssembleaSoci({
               </button>
             </div>
 
-            <form onSubmit={salvaConvocazione} className="space-y-4 text-sm">
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <form onSubmit={salvaConvocazione} className="space-y-5 text-sm">
+              <HeaderCardInfo
+                infoTitolo="1ª e 2ª convocazione e protocollo AS"
+                infoTesto="Indica data, ora e luogo di prima e seconda convocazione e l'Ordine del Giorno completo. Il protocollo usa prefisso AS e viene indicizzato automaticamente nell'Albo Protocollo. Dopo il salvataggio potrai stampare l'avviso A4 o inviarlo via WhatsApp ai soci."
+              >
+                <div className="text-[11px] font-bold uppercase tracking-wide text-[#1E3A6D]">
+                  Guida convocazione assemblea e quorum
+                </div>
+              </HeaderCardInfo>
+
+              {/* 01. Tipo assemblea, data avviso & protocollo */}
+              <div className="space-y-3 pt-1">
+                <div className="text-[11px] font-bold uppercase tracking-wide text-[#1E3A6D]">
+                  01. Tipo assemblea &amp; protocollo *
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <div>
+                    <label className="block text-xs font-bold text-slate-600 mb-1">Tipo Assemblea</label>
+                    <select
+                      value={tipoAssemblea}
+                      onChange={(e) => setTipoAssemblea(e.target.value as 'Ordinaria' | 'Straordinaria')}
+                      className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white"
+                    >
+                      <option value="Ordinaria">Ordinaria</option>
+                      <option value="Straordinaria">Straordinaria</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-xs font-bold text-slate-600 mb-1">Data Avviso</label>
+                    <input
+                      type="date"
+                      value={dataConvocazione}
+                      onChange={(e) => setDataConvocazione(e.target.value)}
+                      className="w-full px-3 py-2 border border-slate-300 rounded-lg"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-bold text-slate-600 mb-1">Protocollo *</label>
+                    <input
+                      type="text"
+                      required
+                      value={protocolloConv}
+                      onChange={(e) => setProtocolloConv(e.target.value)}
+                      className="w-full px-3 py-2 border border-slate-300 rounded-lg font-mono text-xs"
+                    />
+                  </div>
+                </div>
+              </div>
+
+              {/* 02. Calendario 1ª e 2ª convocazione */}
+              <div className="border-t border-slate-200 pt-4 space-y-3">
+                <div className="text-[11px] font-bold uppercase tracking-wide text-[#1E3A6D]">
+                  02. Calendario 1ª e 2ª convocazione *
+                </div>
+                <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 space-y-2.5">
+                  <div className="text-xs font-bold uppercase text-slate-700">1ª Convocazione</div>
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                    <input type="date" required value={primaData} onChange={(e) => setPrimaData(e.target.value)} className="px-3 py-1.5 border border-slate-300 rounded-lg bg-white" />
+                    <input type="time" required value={primaOra} onChange={(e) => setPrimaOra(e.target.value)} className="px-3 py-1.5 border border-slate-300 rounded-lg bg-white" />
+                    <input type="text" required placeholder="Luogo 1ª conv." value={primaLuogo} onChange={(e) => setPrimaLuogo(e.target.value)} className="px-3 py-1.5 border border-slate-300 rounded-lg bg-white" />
+                  </div>
+                </div>
+
+                <div className="p-3.5 rounded-xl bg-blue-50/50 border border-blue-200 space-y-2.5">
+                  <div className="text-xs font-bold uppercase text-blue-900">2ª Convocazione</div>
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                    <input type="date" required value={secondaData} onChange={(e) => setSecondaData(e.target.value)} className="px-3 py-1.5 border border-slate-300 rounded-lg bg-white" />
+                    <input type="time" required value={secondaOra} onChange={(e) => setSecondaOra(e.target.value)} className="px-3 py-1.5 border border-slate-300 rounded-lg bg-white" />
+                    <input type="text" required placeholder="Luogo 2ª conv." value={secondaLuogo} onChange={(e) => setSecondaLuogo(e.target.value)} className="px-3 py-1.5 border border-slate-300 rounded-lg bg-white" />
+                  </div>
+                </div>
+              </div>
+
+              {/* 03. Ordine del Giorno & note */}
+              <div className="border-t border-slate-200 pt-4 space-y-3">
+                <div className="text-[11px] font-bold uppercase tracking-wide text-[#1E3A6D]">
+                  03. Ordine del Giorno &amp; note *
+                </div>
                 <div>
-                  <label className="block text-xs font-bold text-slate-600 mb-1">Protocollo *</label>
-                  <input
-                    type="text"
+                  <label className="block text-xs font-bold text-slate-600 mb-1">Ordine del Giorno *</label>
+                  <textarea
+                    rows={3}
                     required
-                    value={protocolloConv}
-                    onChange={(e) => setProtocolloConv(e.target.value)}
-                    className="w-full px-3 py-2 border border-slate-300 rounded-lg font-mono text-xs"
+                    value={odgConv}
+                    onChange={(e) => setOdgConv(e.target.value)}
+                    placeholder="1. Approvazione rendiconto...&#10;2. Rinnovo cariche..."
+                    className="w-full px-3 py-2 border border-slate-300 rounded-lg"
                   />
                 </div>
+
                 <div>
-                  <label className="block text-xs font-bold text-slate-600 mb-1">Tipo Assemblea</label>
-                  <select
-                    value={tipoAssemblea}
-                    onChange={(e) => setTipoAssemblea(e.target.value as 'Ordinaria' | 'Straordinaria')}
-                    className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white"
-                  >
-                    <option value="Ordinaria">Ordinaria</option>
-                    <option value="Straordinaria">Straordinaria</option>
-                  </select>
-                </div>
-                <div>
-                  <label className="block text-xs font-bold text-slate-600 mb-1">Data Avviso</label>
+                  <label className="block text-xs font-bold text-slate-600 mb-1">Note Aggiuntive</label>
                   <input
-                    type="date"
-                    value={dataConvocazione}
-                    onChange={(e) => setDataConvocazione(e.target.value)}
+                    type="text"
+                    value={noteConv}
+                    onChange={(e) => setNoteConv(e.target.value)}
+                    placeholder="Indicazioni logistiche, deleghe o link..."
                     className="w-full px-3 py-2 border border-slate-300 rounded-lg"
                   />
                 </div>
               </div>
 
-              <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 space-y-2.5">
-                <div className="text-xs font-bold uppercase text-slate-700">1ª Convocazione</div>
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-                  <input type="date" required value={primaData} onChange={(e) => setPrimaData(e.target.value)} className="px-3 py-1.5 border border-slate-300 rounded-lg bg-white" />
-                  <input type="time" required value={primaOra} onChange={(e) => setPrimaOra(e.target.value)} className="px-3 py-1.5 border border-slate-300 rounded-lg bg-white" />
-                  <input type="text" required placeholder="Luogo 1ª conv." value={primaLuogo} onChange={(e) => setPrimaLuogo(e.target.value)} className="px-3 py-1.5 border border-slate-300 rounded-lg bg-white" />
-                </div>
-              </div>
-
-              <div className="p-3.5 rounded-xl bg-blue-50/50 border border-blue-200 space-y-2.5">
-                <div className="text-xs font-bold uppercase text-blue-900">2ª Convocazione</div>
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-                  <input type="date" required value={secondaData} onChange={(e) => setSecondaData(e.target.value)} className="px-3 py-1.5 border border-slate-300 rounded-lg bg-white" />
-                  <input type="time" required value={secondaOra} onChange={(e) => setSecondaOra(e.target.value)} className="px-3 py-1.5 border border-slate-300 rounded-lg bg-white" />
-                  <input type="text" required placeholder="Luogo 2ª conv." value={secondaLuogo} onChange={(e) => setSecondaLuogo(e.target.value)} className="px-3 py-1.5 border border-slate-300 rounded-lg bg-white" />
-                </div>
-              </div>
-
-              <div>
-                <label className="block text-xs font-bold text-slate-600 mb-1">Ordine del Giorno *</label>
-                <textarea
-                  rows={3}
-                  required
-                  value={odgConv}
-                  onChange={(e) => setOdgConv(e.target.value)}
-                  placeholder="1. Approvazione rendiconto...&#10;2. Rinnovo cariche..."
-                  className="w-full px-3 py-2 border border-slate-300 rounded-lg"
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-bold text-slate-600 mb-1">Note Aggiuntive</label>
-                <input
-                  type="text"
-                  value={noteConv}
-                  onChange={(e) => setNoteConv(e.target.value)}
-                  placeholder="Indicazioni logistiche, deleghe o link..."
-                  className="w-full px-3 py-2 border border-slate-300 rounded-lg"
-                />
-              </div>
-
-              <div className="flex justify-end gap-2 pt-2">
+              <div className="flex justify-end gap-2 pt-3 border-t border-slate-200">
                 <button type="button" onClick={() => { setConvInModifica(null); setModaleConvAperto(false); }} className="px-4 py-2 border border-slate-300 rounded-lg text-slate-700">
                   Annulla
                 </button>
@@ -905,70 +932,92 @@ export default function ModuloAssembleaSoci({
               </button>
             </div>
 
-            <form onSubmit={salvaVerbale} className="space-y-3 text-sm">
-              {!verbInModifica && (
-                <div className="p-2.5 rounded-lg bg-[#EAF0F8] border border-[#C8D6EA] flex flex-wrap items-center justify-between gap-2 text-xs">
-                  <span className="font-bold text-[#1E3A6D]">Modello precompilato:</span>
-                  <select
-                    defaultValue=""
-                    onChange={(e) => {
-                      const tpl = TEMPLATE_VERBALI_ASSEMBLEA.find((t) => t.id === e.target.value);
-                      if (!tpl) return;
-                      setOdgVerb(tpl.ordineDelGiorno);
-                      setSvolgimento(tpl.svolgimento);
-                      setDelibereSintesi(tpl.delibereSintesi);
-                      notifica(`Modello "${tpl.etichetta}" applicato (liberamente modificabile).`, 'info');
-                    }}
-                    className="flex-1 min-w-[200px] px-2.5 py-1.5 border border-[#C8D6EA] rounded-lg bg-white text-slate-800 font-medium"
-                  >
-                    <option value="">-- Seleziona un modello opzionale --</option>
-                    {TEMPLATE_VERBALI_ASSEMBLEA.map((t) => (
-                      <option key={t.id} value={t.id}>
-                        {t.etichetta}
-                      </option>
-                    ))}
-                  </select>
+            <form onSubmit={salvaVerbale} className="space-y-5 text-sm">
+              <HeaderCardInfo
+                infoTitolo="Verbale, deleghe Art. 24 c.3 CTS e modelli"
+                infoTesto="Puoi precompilare OdG, svolgimento e sintesi delibere con i modelli opzionali. Spunta i soci effettivamente presenti: il limite massimo deleghe viene verificato automaticamente (3 deleghe per socio fino a 500 soci, 5 oltre 500 — Art. 24 c.3 CTS). Eventuali soci non attivi segnalati vanno verificati prima dell'approvazione."
+              >
+                <div className="text-[11px] font-bold uppercase tracking-wide text-[#1E3A6D]">
+                  Guida redazione verbale e deleghe CTS
                 </div>
-              )}
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                <div>
-                  <label className="block text-xs font-bold text-slate-600 mb-1">Protocollo *</label>
-                  <input type="text" required value={protocolloVerb} onChange={(e) => setProtocolloVerb(e.target.value)} className="w-full px-3 py-2 border border-slate-300 rounded-lg font-mono text-xs" />
+              </HeaderCardInfo>
+
+              {/* 01. Modello opzionale & dati seduta */}
+              <div className="space-y-3 pt-1">
+                <div className="text-[11px] font-bold uppercase tracking-wide text-[#1E3A6D]">
+                  01. Modello opzionale &amp; dati seduta *
                 </div>
-                <div>
-                  <label className="block text-xs font-bold text-slate-600 mb-1">N. Verbale *</label>
-                  <input type="text" required value={numeroVerbale} onChange={(e) => setNumeroVerbale(e.target.value)} className="w-full px-3 py-2 border border-slate-300 rounded-lg" />
+                {!verbInModifica && (
+                  <div className="p-2.5 rounded-lg bg-[#EAF0F8] border border-[#C8D6EA] flex flex-wrap items-center justify-between gap-2 text-xs">
+                    <span className="font-bold text-[#1E3A6D]">Modello precompilato:</span>
+                    <select
+                      defaultValue=""
+                      onChange={(e) => {
+                        const tpl = TEMPLATE_VERBALI_ASSEMBLEA.find((t) => t.id === e.target.value);
+                        if (!tpl) return;
+                        setOdgVerb(tpl.ordineDelGiorno);
+                        setSvolgimento(tpl.svolgimento);
+                        setDelibereSintesi(tpl.delibereSintesi);
+                        notifica(`Modello "${tpl.etichetta}" applicato (liberamente modificabile).`, 'info');
+                      }}
+                      className="flex-1 min-w-[200px] px-2.5 py-1.5 border border-[#C8D6EA] rounded-lg bg-white text-slate-800 font-medium"
+                    >
+                      <option value="">-- Seleziona un modello opzionale --</option>
+                      {TEMPLATE_VERBALI_ASSEMBLEA.map((t) => (
+                        <option key={t.id} value={t.id}>
+                          {t.etichetta}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                )}
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <div>
+                    <label className="block text-xs font-bold text-slate-600 mb-1">N. Verbale *</label>
+                    <input type="text" required value={numeroVerbale} onChange={(e) => setNumeroVerbale(e.target.value)} className="w-full px-3 py-2 border border-slate-300 rounded-lg" />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-bold text-slate-600 mb-1">Convocazione</label>
+                    <select value={convRiferimento} onChange={(e) => setConvRiferimento(e.target.value as any)} className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white">
+                      <option value="1ª Convocazione">1ª Convocazione</option>
+                      <option value="2ª Convocazione">2ª Convocazione</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-xs font-bold text-slate-600 mb-1">Protocollo *</label>
+                    <input type="text" required value={protocolloVerb} onChange={(e) => setProtocolloVerb(e.target.value)} className="w-full px-3 py-2 border border-slate-300 rounded-lg font-mono text-xs" />
+                  </div>
                 </div>
-                <div>
-                  <label className="block text-xs font-bold text-slate-600 mb-1">Convocazione</label>
-                  <select value={convRiferimento} onChange={(e) => setConvRiferimento(e.target.value as any)} className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white">
-                    <option value="1ª Convocazione">1ª Convocazione</option>
-                    <option value="2ª Convocazione">2ª Convocazione</option>
-                  </select>
+
+                <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
+                  <div>
+                    <label className="block text-xs font-bold text-slate-600 mb-1">Data *</label>
+                    <input type="date" required value={dataSeduta} onChange={(e) => setDataSeduta(e.target.value)} className="w-full px-3 py-2 border border-slate-300 rounded-lg" />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-bold text-slate-600 mb-1">Ora Inizio</label>
+                    <input type="time" value={oraInizio} onChange={(e) => setOraInizio(e.target.value)} className="w-full px-3 py-2 border border-slate-300 rounded-lg" />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-bold text-slate-600 mb-1">Ora Fine</label>
+                    <input type="time" value={oraFine} onChange={(e) => setOraFine(e.target.value)} className="w-full px-3 py-2 border border-slate-300 rounded-lg" />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-bold text-slate-600 mb-1">Luogo</label>
+                    <input type="text" value={luogoSeduta} onChange={(e) => setLuogoSeduta(e.target.value)} className="w-full px-3 py-2 border border-slate-300 rounded-lg" />
+                  </div>
                 </div>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
-                <div>
-                  <label className="block text-xs font-bold text-slate-600 mb-1">Data *</label>
-                  <input type="date" required value={dataSeduta} onChange={(e) => setDataSeduta(e.target.value)} className="w-full px-3 py-2 border border-slate-300 rounded-lg" />
+              {/* 02. Presenti, deleghe & verifica quorum CTS */}
+              <div className="border-t border-slate-200 pt-4 space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[11px] font-bold uppercase tracking-wide text-[#1E3A6D]">
+                    02. Presenti, deleghe &amp; quorum CTS
+                  </span>
+                  <span className="text-[11px] text-slate-500">Verifica automatica Art. 24 c.3 CTS</span>
                 </div>
-                <div>
-                  <label className="block text-xs font-bold text-slate-600 mb-1">Ora Inizio</label>
-                  <input type="time" value={oraInizio} onChange={(e) => setOraInizio(e.target.value)} className="w-full px-3 py-2 border border-slate-300 rounded-lg" />
-                </div>
-                <div>
-                  <label className="block text-xs font-bold text-slate-600 mb-1">Ora Fine</label>
-                  <input type="time" value={oraFine} onChange={(e) => setOraFine(e.target.value)} className="w-full px-3 py-2 border border-slate-300 rounded-lg" />
-                </div>
-                <div>
-                  <label className="block text-xs font-bold text-slate-600 mb-1">Luogo</label>
-                  <input type="text" value={luogoSeduta} onChange={(e) => setLuogoSeduta(e.target.value)} className="w-full px-3 py-2 border border-slate-300 rounded-lg" />
-                </div>
-              </div>
-
-              <div>
-                <label className="block text-xs font-bold text-slate-600 mb-1 flex items-center gap-1">
+                <label className="block text-xs font-bold text-slate-600 flex items-center gap-1">
                   <Users className="w-3.5 h-3.5" /> Soci Presenti ({presentiIds.length})
                 </label>
                 <div className="max-h-32 overflow-y-auto border border-slate-200 rounded-lg divide-y divide-slate-100">
@@ -1022,22 +1071,28 @@ export default function ModuloAssembleaSoci({
                 )}
               </div>
 
-              <div>
-                <label className="block text-xs font-bold text-slate-600 mb-1">Ordine del Giorno *</label>
-                <textarea rows={2} required value={odgVerb} onChange={(e) => setOdgVerb(e.target.value)} className="w-full px-3 py-2 border border-slate-300 rounded-lg" />
+              {/* 03. Ordine del Giorno, svolgimento & delibere */}
+              <div className="border-t border-slate-200 pt-4 space-y-3">
+                <div className="text-[11px] font-bold uppercase tracking-wide text-[#1E3A6D]">
+                  03. Ordine del Giorno, svolgimento &amp; delibere *
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-slate-600 mb-1">Ordine del Giorno *</label>
+                  <textarea rows={2} required value={odgVerb} onChange={(e) => setOdgVerb(e.target.value)} className="w-full px-3 py-2 border border-slate-300 rounded-lg" />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-bold text-slate-600 mb-1">Svolgimento Seduta</label>
+                  <textarea rows={3} value={svolgimento} onChange={(e) => setSvolgimento(e.target.value)} className="w-full px-3 py-2 border border-slate-300 rounded-lg" />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-bold text-slate-600 mb-1">Sintesi Delibere Assembleari</label>
+                  <textarea rows={2} value={delibereSintesi} onChange={(e) => setDelibereSintesi(e.target.value)} className="w-full px-3 py-2 border border-slate-300 rounded-lg" />
+                </div>
               </div>
 
-              <div>
-                <label className="block text-xs font-bold text-slate-600 mb-1">Svolgimento Seduta</label>
-                <textarea rows={3} value={svolgimento} onChange={(e) => setSvolgimento(e.target.value)} className="w-full px-3 py-2 border border-slate-300 rounded-lg" />
-              </div>
-
-              <div>
-                <label className="block text-xs font-bold text-slate-600 mb-1">Sintesi Delibere Assembleari</label>
-                <textarea rows={2} value={delibereSintesi} onChange={(e) => setDelibereSintesi(e.target.value)} className="w-full px-3 py-2 border border-slate-300 rounded-lg" />
-              </div>
-
-              <div className="flex justify-end gap-2 pt-2">
+              <div className="flex justify-end gap-2 pt-3 border-t border-slate-200">
                 <button type="button" onClick={() => { setVerbInModifica(null); setModaleVerbAperto(false); }} className="px-4 py-2 border border-slate-300 rounded-lg text-slate-700">
                   Annulla
                 </button>
@@ -1074,6 +1129,15 @@ export default function ModuloAssembleaSoci({
                 <X className="w-5 h-5" />
               </button>
             </div>
+
+            <HeaderCardInfo
+              infoTitolo="Invio WhatsApp selettivo e consenso comunicazioni"
+              infoTesto="Scegli 1ª o 2ª convocazione e il gruppo destinatari (ordinari, fondatori, tutti); titolo e corpo restano editabili. Controlla sempre il badge consenso comunicazioni GDPR prima di aprire il link WhatsApp verso ciascun socio."
+            >
+              <div className="text-[11px] font-bold uppercase tracking-wide text-emerald-800">
+                Guida invio convocazione WhatsApp e GDPR
+              </div>
+            </HeaderCardInfo>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
               <div className="space-y-1.5">

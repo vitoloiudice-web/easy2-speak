@@ -778,8 +778,20 @@ export default function ModuloEventiTurni({
             </div>
 
             <form onSubmit={salvaEvento} className="space-y-3 text-sm">
-              <div>
-                <label className="block text-xs font-bold text-slate-600 mb-1">Titolo Evento *</label>
+              <HeaderCardInfo
+                infoTitolo="Creazione e gestione evento associativo"
+                infoTesto="Una volta creato l'evento potrai aggiungere i singoli turni volontari e collegare spese/incassi in Prima Nota o richieste rimborso. L'eliminazione rimuove in batch i turni collegati e scollega automaticamente eventuali riferimenti eventoId senza cancellare contabilità o rimborsi."
+              >
+                <div className="text-[11px] font-bold uppercase tracking-wide text-[#1E3A6D]">
+                  Guida evento e collegamenti
+                </div>
+              </HeaderCardInfo>
+              <div className="pt-2 border-t border-slate-200 space-y-3">
+                <div className="text-xs font-bold uppercase tracking-wider text-slate-800">
+                  01. Identità &amp; calendario *
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-slate-600 mb-1">Titolo Evento *</label>
                 <input
                   type="text"
                   required
@@ -820,8 +832,13 @@ export default function ModuloEventiTurni({
                   />
                 </div>
               </div>
+              </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="pt-3 border-t border-slate-200 space-y-3">
+                <div className="text-xs font-bold uppercase tracking-wider text-slate-800">
+                  02. Sede &amp; capienza
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="block text-xs font-bold text-slate-600 mb-1">Luogo / Sede</label>
                   <input
@@ -843,8 +860,13 @@ export default function ModuloEventiTurni({
                   />
                 </div>
               </div>
+              </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="pt-3 border-t border-slate-200 space-y-3">
+                <div className="text-xs font-bold uppercase tracking-wider text-slate-800">
+                  03. Stato &amp; note
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="block text-xs font-bold text-slate-600 mb-1">Stato Evento</label>
                   <select
@@ -868,8 +890,9 @@ export default function ModuloEventiTurni({
                   />
                 </div>
               </div>
+              </div>
 
-              <div className="flex justify-end gap-2 pt-2">
+              <div className="flex justify-end gap-2 pt-3 border-t border-slate-200">
                 <button
                   type="button"
                   onClick={() => setModaleEventoAperto(false)}
@@ -903,7 +926,19 @@ export default function ModuloEventiTurni({
             </div>
 
             <form onSubmit={salvaTurno} className="space-y-3 text-sm">
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <HeaderCardInfo
+                infoTitolo="Assegnazione turni e presenze effettive"
+                infoTesto="Indica fascia oraria, ruolo e numero volontari richiesti. I nuovi turni partono con 0 presenti: la spunta delle presenze reali avviene manualmente in sede di check-in dopo il salvataggio (nessuna presenza presunta). Controlla l'eventuale avviso di polizza Art. 18 CTS scaduta."
+              >
+                <div className="text-[11px] font-bold uppercase tracking-wide text-[#1E3A6D]">
+                  Guida turno e check-in manuale
+                </div>
+              </HeaderCardInfo>
+              <div className="pt-2 border-t border-slate-200 space-y-3">
+                <div className="text-xs font-bold uppercase tracking-wider text-slate-800">
+                  01. Ruolo, fabbisogno &amp; orario *
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <div className="sm:col-span-2">
                   <label className="block text-xs font-bold text-slate-600 mb-1">Ruolo / Postazione *</label>
                   <input
@@ -947,9 +982,14 @@ export default function ModuloEventiTurni({
                   />
                 </div>
               </div>
+              </div>
 
-              <div>
-                <label className="block text-xs font-bold text-slate-600 mb-1">
+              <div className="pt-3 border-t border-slate-200 space-y-2">
+                <div className="text-xs font-bold uppercase tracking-wider text-slate-800">
+                  02. Assegnazione soci / volontari
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-slate-600 mb-1">
                   Assegna Soci / Volontari ({assegnatiSelezionati.length} selezionati)
                 </label>
                 <div className="max-h-44 overflow-y-auto border border-slate-200 rounded-lg divide-y divide-slate-100">
@@ -1001,9 +1041,14 @@ export default function ModuloEventiTurni({
                     })}
                 </div>
               </div>
+              </div>
 
-              <div>
-                <label className="block text-xs font-bold text-slate-600 mb-1">Note Turno</label>
+              <div className="pt-3 border-t border-slate-200 space-y-2">
+                <div className="text-xs font-bold uppercase tracking-wider text-slate-800">
+                  03. Note operative
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-slate-600 mb-1">Note Turno</label>
                 <input
                   type="text"
                   value={noteTurno}
@@ -1012,8 +1057,9 @@ export default function ModuloEventiTurni({
                   className="w-full px-3 py-2 border border-slate-300 rounded-lg"
                 />
               </div>
+              </div>
 
-              <div className="flex justify-end gap-2 pt-2">
+              <div className="flex justify-end gap-2 pt-3 border-t border-slate-200">
                 <button
                   type="button"
                   onClick={() => setModaleTurnoAperto(false)}

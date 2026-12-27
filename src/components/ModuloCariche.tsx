@@ -245,171 +245,193 @@ export default function ModuloCariche({ cariche, soci, protocolliEsistenti }: Pr
 
       <form
         onSubmit={salvaCarica}
-        className={`bg-white p-4 md:p-5 rounded-xl border space-y-4 ${
+        className={`bg-white rounded-xl border overflow-hidden ${
           caricaInModifica ? 'border-blue-500 ring-2 ring-blue-100' : 'border-slate-200'
         }`}
       >
-        <HeaderCardInfo
-          infoTitolo="Modulo Nomina / Modifica Carica"
-          infoTesto="Compila socio, ruolo, data di inizio, scadenza mandato opzionale e numero protocollo (AS/CD/PR). Il tasto '#' assegna automaticamente il primo progressivo libero."
-        >
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-2">
-          <h3 className="font-bold text-sm uppercase text-slate-800 flex items-center gap-2">
-            {caricaInModifica ? (
-              <>
-                <Edit2 className="w-4 h-4 text-blue-800" /> Modifica Carica Associativa
-              </>
-            ) : (
-              <>
-                <Award className="w-4 h-4" style={{ color: BRAND.colorePrimarioHex }} />
-                Nomina / Assegna Carica Associativa
-              </>
-            )}
-          </h3>
+        <div className="px-4 py-4 md:px-5 border-b border-slate-200">
+          <HeaderCardInfo
+            infoTitolo="Modulo Nomina / Modifica Carica"
+            infoTesto="Compila socio, ruolo, data di inizio, scadenza mandato opzionale e numero protocollo (AS/CD/PR). Il tasto '#' assegna automaticamente il primo progressivo libero."
+          >
+            <div>
+              <h3 className="font-bold text-sm uppercase tracking-wide text-slate-800 flex items-center gap-2">
+                {caricaInModifica ? (
+                  <>
+                    <Edit2 className="w-4 h-4 text-blue-800" /> Modifica Carica Associativa
+                  </>
+                ) : (
+                  <>
+                    <Award className="w-4 h-4" style={{ color: BRAND.colorePrimarioHex }} />
+                    Nomina / Assegna Carica Associativa
+                  </>
+                )}
+              </h3>
+              <p className="text-xs text-slate-500 mt-0.5">
+                Compila in 3 passaggi: socio e ruolo (01), periodo del mandato (02), protocollo e note (03).
+              </p>
+            </div>
+          </HeaderCardInfo>
+        </div>
+
+        {/* 01. ASSEGNAZIONE E RUOLO */}
+        <section className="px-4 py-4 md:px-5 space-y-3 text-sm">
+          <div className="text-xs font-bold uppercase tracking-wider text-slate-800">
+            01. Socio &amp; ruolo *
+          </div>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+            <div>
+              <label className="block text-xs font-bold text-slate-700 mb-1.5">Socio *</label>
+              <select
+                required
+                value={socioId}
+                onChange={(e) => setSocioId(e.target.value)}
+                className="w-full min-h-[42px] px-3 py-2 border border-slate-300 rounded-lg bg-white"
+              >
+                <option value="">-- Seleziona socio --</option>
+                {[...soci]
+                  .sort((a, b) => a.cognome.localeCompare(b.cognome))
+                  .map((s) => (
+                    <option key={s.id} value={s.id}>
+                      {s.cognome} {s.nome} (#{s.numeroTessera})
+                    </option>
+                  ))}
+              </select>
+            </div>
+
+            <div>
+              <label className="block text-xs font-bold text-slate-700 mb-1.5">Carica / Ruolo *</label>
+              <select
+                value={ruolo}
+                onChange={(e) => setRuolo(e.target.value as RuoloCarica)}
+                className="w-full min-h-[42px] px-3 py-2 border border-slate-300 rounded-lg bg-white"
+              >
+                {RUOLI_STANDARD.map((r) => (
+                  <option key={r} value={r}>
+                    {r}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+
+          {ruolo === 'Altro' && (
+            <div>
+              <label className="block text-xs font-bold text-slate-700 mb-1.5">
+                Specifica Ruolo Personalizzato *
+              </label>
+              <input
+                type="text"
+                required
+                placeholder="es. Revisore dei Conti / Probiviro / Coordinatore Progetti"
+                value={ruoloPersonalizzato}
+                onChange={(e) => setRuoloPersonalizzato(e.target.value)}
+                className="w-full min-h-[42px] px-3 py-2 border border-slate-300 rounded-lg bg-white"
+              />
+            </div>
+          )}
+        </section>
+
+        {/* 02. DATE MANDATO */}
+        <section className="px-4 py-4 md:px-5 border-t border-slate-200 space-y-3 text-sm">
+          <div className="text-xs font-bold uppercase tracking-wider text-slate-800">
+            02. Durata mandato
+          </div>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+            <div>
+              <label className="block text-xs font-bold text-slate-700 mb-1.5">Data Nomina *</label>
+              <input
+                type="date"
+                required
+                value={dataInizio}
+                onChange={(e) => setDataInizio(e.target.value)}
+                className="w-full min-h-[42px] px-3 py-2 border border-slate-300 rounded-lg bg-white font-mono tabular-nums"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-bold text-slate-700 mb-1.5">
+                Scadenza Mandato (opzionale)
+              </label>
+              <input
+                type="date"
+                value={dataScadenza}
+                onChange={(e) => setDataScadenza(e.target.value)}
+                className="w-full min-h-[42px] px-3 py-2 border border-slate-300 rounded-lg bg-white font-mono tabular-nums"
+              />
+            </div>
+          </div>
+        </section>
+
+        {/* 03. PROTOCOLLO & NOTE */}
+        <section className="px-4 py-4 md:px-5 border-t border-slate-200 space-y-3 text-sm">
+          <div className="text-xs font-bold uppercase tracking-wider text-slate-800">
+            03. Protocollo &amp; note deliberative
+          </div>
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-3.5">
+            <div>
+              <label className="block text-xs font-bold text-slate-700 mb-1.5">Protocollo Nomina</label>
+              <div className="flex gap-1.5">
+                <select
+                  value={organoProtocollo}
+                  onChange={(e) => setOrganoProtocollo(e.target.value as AcronimoProtocollo)}
+                  className="min-h-[42px] px-2 py-2 border border-slate-300 rounded-lg bg-white font-mono text-xs"
+                  title="Organo protocollo nomina"
+                >
+                  <option value="AS">AS</option>
+                  <option value="CD">CD</option>
+                  <option value="PR">PR</option>
+                </select>
+                <input
+                  type="text"
+                  placeholder={`P.${oggi.slice(0, 4)}_${organoProtocollo}_0001`}
+                  value={protocolloNomina}
+                  onChange={(e) => setProtocolloNomina(e.target.value)}
+                  className="w-full min-h-[42px] px-2.5 py-2 border border-slate-300 rounded-lg bg-white font-mono tabular-nums text-xs"
+                />
+                <button
+                  type="button"
+                  onClick={assegnaProtocolloAutomatico}
+                  className="min-h-[42px] px-3 py-2 bg-slate-100 hover:bg-slate-200 border border-slate-300 rounded-lg text-slate-700 cursor-pointer"
+                  title="Genera prossimo protocollo"
+                >
+                  <Hash className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+
+            <div className="md:col-span-2">
+              <label className="block text-xs font-bold text-slate-700 mb-1.5">
+                Note / Riferimento Assemblea
+              </label>
+              <input
+                type="text"
+                placeholder="es. Eletto all'unanimità in Assemblea Ordinaria"
+                value={note}
+                onChange={(e) => setNote(e.target.value)}
+                className="w-full min-h-[42px] px-3 py-2 border border-slate-300 rounded-lg bg-white text-sm"
+              />
+            </div>
+          </div>
+        </section>
+
+        <div className="px-4 py-3.5 md:px-5 border-t border-slate-200 bg-slate-50/75 flex flex-wrap items-center justify-end gap-2">
           {caricaInModifica && (
             <button
               type="button"
               onClick={resetForm}
-              className="px-2.5 py-1 border border-slate-300 hover:bg-slate-50 rounded-md text-xs font-semibold text-slate-700"
+              className="min-h-[42px] px-4 py-2 border border-slate-300 bg-white hover:bg-slate-100 text-slate-700 font-semibold rounded-lg text-sm cursor-pointer"
             >
               Annulla Modifica
             </button>
           )}
-        </div>
-        </HeaderCardInfo>
-
-        <div className="grid grid-cols-1 md:grid-cols-5 gap-3 text-sm">
-          <div>
-            <label className="block text-xs font-bold text-slate-600 mb-1">Socio *</label>
-            <select
-              required
-              value={socioId}
-              onChange={(e) => setSocioId(e.target.value)}
-              className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white"
-            >
-              <option value="">-- Seleziona socio --</option>
-              {[...soci]
-                .sort((a, b) => a.cognome.localeCompare(b.cognome))
-                .map((s) => (
-                  <option key={s.id} value={s.id}>
-                    {s.cognome} {s.nome} (#{s.numeroTessera})
-                  </option>
-                ))}
-            </select>
-          </div>
-
-          <div>
-            <label className="block text-xs font-bold text-slate-600 mb-1">Carica / Ruolo *</label>
-            <select
-              value={ruolo}
-              onChange={(e) => setRuolo(e.target.value as RuoloCarica)}
-              className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white"
-            >
-              {RUOLI_STANDARD.map((r) => (
-                <option key={r} value={r}>
-                  {r}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          <div>
-            <label className="block text-xs font-bold text-slate-600 mb-1">Data Nomina *</label>
-            <input
-              type="date"
-              required
-              value={dataInizio}
-              onChange={(e) => setDataInizio(e.target.value)}
-              className="w-full px-3 py-2 border border-slate-300 rounded-lg"
-            />
-          </div>
-
-          <div>
-            <label className="block text-xs font-bold text-slate-600 mb-1">Scadenza Mandato</label>
-            <input
-              type="date"
-              value={dataScadenza}
-              onChange={(e) => setDataScadenza(e.target.value)}
-              className="w-full px-3 py-2 border border-slate-300 rounded-lg"
-            />
-          </div>
-
-          <div>
-            <label className="block text-xs font-bold text-slate-600 mb-1">Protocollo Nomina</label>
-            <div className="flex gap-1">
-              <select
-                value={organoProtocollo}
-                onChange={(e) => setOrganoProtocollo(e.target.value as AcronimoProtocollo)}
-                className="px-1.5 py-2 border border-slate-300 rounded-lg bg-white font-mono text-xs"
-                title="Organo protocollo nomina"
-              >
-                <option value="AS">AS</option>
-                <option value="CD">CD</option>
-                <option value="PR">PR</option>
-              </select>
-              <input
-                type="text"
-                placeholder={`P.${oggi.slice(0, 4)}_${organoProtocollo}_0001`}
-                value={protocolloNomina}
-                onChange={(e) => setProtocolloNomina(e.target.value)}
-                className="w-full px-2.5 py-2 border border-slate-300 rounded-lg font-mono text-xs"
-              />
-              <button
-                type="button"
-                onClick={assegnaProtocolloAutomatico}
-                className="px-2.5 py-2 bg-slate-100 hover:bg-slate-200 border border-slate-300 rounded-lg text-slate-700"
-                title="Genera prossimo protocollo"
-              >
-                <Hash className="w-4 h-4" />
-              </button>
-            </div>
-          </div>
-        </div>
-
-        {ruolo === 'Altro' && (
-          <div className="text-sm">
-            <label className="block text-xs font-bold text-slate-600 mb-1">Specifica Ruolo Personalizzato *</label>
-            <input
-              type="text"
-              required
-              placeholder="es. Revisore dei Conti / Probiviro / Coordinatore Progetti"
-              value={ruoloPersonalizzato}
-              onChange={(e) => setRuoloPersonalizzato(e.target.value)}
-              className="w-full px-3 py-2 border border-slate-300 rounded-lg"
-            />
-          </div>
-        )}
-
-        <div className="flex flex-col md:flex-row gap-3 items-end">
-          <div className="flex-1 w-full">
-            <label className="block text-xs font-bold text-slate-600 mb-1">Note / Riferimento Assemblea</label>
-            <input
-              type="text"
-              placeholder="es. Eletto all'unanimità in Assemblea Ordinaria"
-              value={note}
-              onChange={(e) => setNote(e.target.value)}
-              className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm"
-            />
-          </div>
-
-          <div className="flex gap-2 w-full md:w-auto">
-            {caricaInModifica && (
-              <button
-                type="button"
-                onClick={resetForm}
-                className="px-4 py-2 border border-slate-300 hover:bg-slate-50 text-slate-700 font-semibold rounded-lg text-sm"
-              >
-                Annulla
-              </button>
-            )}
-            <button
-              type="submit"
-              style={{ backgroundColor: BRAND.colorePrimarioHex }}
-              className="flex-1 md:w-auto inline-flex items-center justify-center gap-1.5 px-5 py-2 hover:opacity-95 text-white font-semibold rounded-lg text-sm transition"
-            >
-              <Plus className="w-4 h-4" /> {caricaInModifica ? 'Salva Modifiche' : 'Assegna Carica'}
-            </button>
-          </div>
+          <button
+            type="submit"
+            style={{ backgroundColor: BRAND.colorePrimarioHex }}
+            className="min-h-[42px] inline-flex items-center justify-center gap-1.5 px-5 py-2 hover:opacity-95 text-white font-semibold rounded-lg text-sm transition cursor-pointer"
+          >
+            <Plus className="w-4 h-4" /> {caricaInModifica ? 'Salva Modifiche' : 'Assegna Carica'}
+          </button>
         </div>
       </form>
 

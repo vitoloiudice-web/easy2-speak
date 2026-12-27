@@ -741,272 +741,299 @@ export default function ModuloCostituzioneStatuto({
               </button>
             </div>
 
-            <form onSubmit={salvaDocumento} className="space-y-4 text-sm">
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs font-bold text-slate-600 mb-1">Tipologia Atto *</label>
-                  <select
-                    value={categoria}
-                    onChange={(e) => setCategoria(e.target.value as CategoriaDocumentoStatutario)}
-                    className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white"
-                  >
-                    {OPZIONI_CATEGORIA.map((c) => (
-                      <option key={c.id} value={c.id}>
-                        {c.label}
-                      </option>
-                    ))}
-                  </select>
+            <form onSubmit={salvaDocumento} className="space-y-5 text-sm">
+              <HeaderCardInfo
+                infoTitolo="Archiviazione documenti statutari e protocollo"
+                infoTesto="Archivia Atto Costitutivo, Statuto, modifiche e comunicazioni Agenzia Entrate. Puoi collegare un protocollo esistente, generarne uno nuovo oppure lasciare 'Non protocollato'. Allegati ammessi: pdf, jpg, jpeg, png, doc/docx, xls/xlsx, txt, vcf (<= 700 KB Base64 o fino 10 MB su Storage)."
+              >
+                <div className="text-[11px] font-bold uppercase tracking-wide text-[#1E3A6D]">
+                  Guida tipologia atto, protocollo e allegati
                 </div>
-                <div>
-                  <label className="block text-xs font-bold text-slate-600 mb-1">Data Documento *</label>
-                  <input
-                    type="date"
-                    required
-                    value={dataDocumento}
-                    onChange={(e) => handleCambioDataDocumento(e.target.value)}
-                    className="w-full px-3 py-2 border border-slate-300 rounded-lg"
-                  />
-                </div>
-              </div>
+              </HeaderCardInfo>
 
-              <div>
-                <label className="block text-xs font-bold text-slate-600 mb-1">Titolo / Oggetto *</label>
-                <input
-                  type="text"
-                  required
-                  value={titolo}
-                  onChange={(e) => setTitolo(e.target.value)}
-                  placeholder="es. Atto Costitutivo APS / Statuto registrato Agenzia Entrate / Mod. EAS"
-                  className="w-full px-3 py-2 border border-slate-300 rounded-lg"
-                />
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs font-bold text-slate-600 mb-1">
-                    Ente / Ufficio / Notaio
-                  </label>
-                  <input
-                    type="text"
-                    value={enteRiferimento}
-                    onChange={(e) => setEnteRiferimento(e.target.value)}
-                    placeholder="es. Agenzia Entrate DP II / Notaio Rossi"
-                    className="w-full px-3 py-2 border border-slate-300 rounded-lg"
-                  />
+              {/* 01. Tipologia, data & titolo */}
+              <div className="space-y-3 pt-1">
+                <div className="text-[11px] font-bold uppercase tracking-wide text-[#1E3A6D]">
+                  01. Tipologia, data &amp; titolo *
                 </div>
-                <div>
-                  <label className="block text-xs font-bold text-slate-600 mb-1">
-                    Estremi Registrazione / Repertorio / Pratica
-                  </label>
-                  <input
-                    type="text"
-                    value={numeroRiferimento}
-                    onChange={(e) => setNumeroRiferimento(e.target.value)}
-                    placeholder="es. Serie 3 n. 1420 / Rep. 8451"
-                    className="w-full px-3 py-2 border border-slate-300 rounded-lg font-mono text-xs"
-                  />
-                </div>
-              </div>
-
-              {/* Collegamento Protocollo */}
-              <div className="border border-slate-200 rounded-lg p-3.5 space-y-3 bg-slate-50/70">
-                <div className="text-xs font-bold text-slate-700">
-                  Collegamento Numero di Protocollo (Albo &amp; Protocollo)
-                </div>
-
-                <div className="flex flex-wrap gap-1.5">
-                  <button
-                    type="button"
-                    onClick={() => handleCambiaModalitaProtocollo('nessuno')}
-                    className={`px-3 py-1.5 rounded-md text-xs font-semibold border transition ${
-                      modalitaProtocollo === 'nessuno'
-                        ? 'bg-slate-900 text-white border-slate-900'
-                        : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-100'
-                    }`}
-                  >
-                    Non protocollato
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => handleCambiaModalitaProtocollo('esistente')}
-                    className={`px-3 py-1.5 rounded-md text-xs font-semibold border transition ${
-                      modalitaProtocollo === 'esistente'
-                        ? 'bg-slate-900 text-white border-slate-900'
-                        : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-100'
-                    }`}
-                  >
-                    Collega a protocollo Albo esistente
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => handleCambiaModalitaProtocollo('nuovo')}
-                    className={`px-3 py-1.5 rounded-md text-xs font-semibold border transition ${
-                      modalitaProtocollo === 'nuovo'
-                        ? 'bg-slate-900 text-white border-slate-900'
-                        : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-100'
-                    }`}
-                  >
-                    Genera nuovo protocollo RUNTS
-                  </button>
-                </div>
-
-                {modalitaProtocollo === 'esistente' && (
-                  <div className="space-y-2">
-                    <input
-                      type="text"
-                      value={ricercaAlboSelect}
-                      onChange={(e) => setRicercaAlboSelect(e.target.value)}
-                      placeholder="Filtra voci Albo per protocollo, area o oggetto..."
-                      className="w-full px-3 py-1.5 border border-slate-300 rounded-lg text-xs bg-white"
-                    />
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-xs font-bold text-slate-600 mb-1">Tipologia Atto *</label>
                     <select
-                      value={protocollo}
-                      onChange={(e) => setProtocollo(e.target.value)}
-                      className="w-full px-3 py-2 border border-slate-300 rounded-lg text-xs bg-white font-mono"
+                      value={categoria}
+                      onChange={(e) => setCategoria(e.target.value as CategoriaDocumentoStatutario)}
+                      className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white"
                     >
-                      <option value="">-- Seleziona protocollo dall'Albo --</option>
-                      {opzioniAlboFiltrate.map((v) => (
-                        <option key={v.id} value={v.protocollo}>
-                          {v.protocollo} · {v.data} · {v.area} · {v.oggetto.slice(0, 60)}
+                      {OPZIONI_CATEGORIA.map((c) => (
+                        <option key={c.id} value={c.id}>
+                          {c.label}
                         </option>
                       ))}
                     </select>
+                  </div>
+                  <div>
+                    <label className="block text-xs font-bold text-slate-600 mb-1">Data Documento *</label>
                     <input
-                      type="text"
-                      value={protocollo}
-                      onChange={(e) => setProtocollo(e.target.value)}
-                      placeholder="Oppure inserisci codice protocollo manualmente (es. P.2026_AS_0001)"
-                      className="w-full px-3 py-2 border border-slate-300 rounded-lg text-xs bg-white font-mono"
+                      type="date"
+                      required
+                      value={dataDocumento}
+                      onChange={(e) => handleCambioDataDocumento(e.target.value)}
+                      className="w-full px-3 py-2 border border-slate-300 rounded-lg"
                     />
                   </div>
-                )}
+                </div>
 
-                {modalitaProtocollo === 'nuovo' && (
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    <div>
-                      <label className="block text-xs font-semibold text-slate-600 mb-1">
-                        Organo Emittente (Acronimo)
-                      </label>
+                <div>
+                  <label className="block text-xs font-bold text-slate-600 mb-1">Titolo / Oggetto *</label>
+                  <input
+                    type="text"
+                    required
+                    value={titolo}
+                    onChange={(e) => setTitolo(e.target.value)}
+                    placeholder="es. Atto Costitutivo APS / Statuto registrato Agenzia Entrate / Mod. EAS"
+                    className="w-full px-3 py-2 border border-slate-300 rounded-lg"
+                  />
+                </div>
+              </div>
+
+              {/* 02. Estremi registrazione / notaio */}
+              <div className="border-t border-slate-200 pt-4 space-y-2.5">
+                <div className="text-[11px] font-bold uppercase tracking-wide text-[#1E3A6D]">
+                  02. Estremi registrazione / notaio
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-xs font-bold text-slate-600 mb-1">
+                      Ente / Ufficio / Notaio
+                    </label>
+                    <input
+                      type="text"
+                      value={enteRiferimento}
+                      onChange={(e) => setEnteRiferimento(e.target.value)}
+                      placeholder="es. Agenzia Entrate DP II / Notaio Rossi"
+                      className="w-full px-3 py-2 border border-slate-300 rounded-lg"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-bold text-slate-600 mb-1">
+                      Estremi Registrazione / Repertorio / Pratica
+                    </label>
+                    <input
+                      type="text"
+                      value={numeroRiferimento}
+                      onChange={(e) => setNumeroRiferimento(e.target.value)}
+                      placeholder="es. Serie 3 n. 1420 / Rep. 8451"
+                      className="w-full px-3 py-2 border border-slate-300 rounded-lg font-mono text-xs"
+                    />
+                  </div>
+                </div>
+              </div>
+
+              {/* 03. Collegamento Protocollo */}
+              <div className="border-t border-slate-200 pt-4 space-y-2.5">
+                <div className="text-[11px] font-bold uppercase tracking-wide text-[#1E3A6D]">
+                  03. Collegamento Protocollo (Albo &amp; Protocollo)
+                </div>
+                <div className="border border-slate-200 rounded-lg p-3.5 space-y-3 bg-slate-50/70">
+                  <div className="flex flex-wrap gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => handleCambiaModalitaProtocollo('nessuno')}
+                      className={`px-3 py-1.5 rounded-md text-xs font-semibold border transition ${
+                        modalitaProtocollo === 'nessuno'
+                          ? 'bg-slate-900 text-white border-slate-900'
+                          : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-100'
+                      }`}
+                    >
+                      Non protocollato
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleCambiaModalitaProtocollo('esistente')}
+                      className={`px-3 py-1.5 rounded-md text-xs font-semibold border transition ${
+                        modalitaProtocollo === 'esistente'
+                          ? 'bg-slate-900 text-white border-slate-900'
+                          : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-100'
+                      }`}
+                    >
+                      Collega a protocollo Albo esistente
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleCambiaModalitaProtocollo('nuovo')}
+                      className={`px-3 py-1.5 rounded-md text-xs font-semibold border transition ${
+                        modalitaProtocollo === 'nuovo'
+                          ? 'bg-slate-900 text-white border-slate-900'
+                          : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-100'
+                      }`}
+                    >
+                      Genera nuovo protocollo RUNTS
+                    </button>
+                  </div>
+
+                  {modalitaProtocollo === 'esistente' && (
+                    <div className="space-y-2">
+                      <input
+                        type="text"
+                        value={ricercaAlboSelect}
+                        onChange={(e) => setRicercaAlboSelect(e.target.value)}
+                        placeholder="Filtra voci Albo per protocollo, area o oggetto..."
+                        className="w-full px-3 py-1.5 border border-slate-300 rounded-lg text-xs bg-white"
+                      />
                       <select
-                        value={acronimoProtocollo}
-                        onChange={(e) => handleCambioAcronimoProtocollo(e.target.value as AcronimoProtocollo)}
-                        className="w-full px-3 py-2 border border-slate-300 rounded-lg text-xs bg-white font-semibold"
+                        value={protocollo}
+                        onChange={(e) => setProtocollo(e.target.value)}
+                        className="w-full px-3 py-2 border border-slate-300 rounded-lg text-xs bg-white font-mono"
                       >
-                        {ACRONIMI_PROTOCOLLO.map((a) => (
-                          <option key={a.id} value={a.id}>
-                            {a.label}
+                        <option value="">-- Seleziona protocollo dall'Albo --</option>
+                        {opzioniAlboFiltrate.map((v) => (
+                          <option key={v.id} value={v.protocollo}>
+                            {v.protocollo} · {v.data} · {v.area} · {v.oggetto.slice(0, 60)}
                           </option>
                         ))}
                       </select>
-                    </div>
-                    <div>
-                      <label className="block text-xs font-semibold text-slate-600 mb-1">
-                        Numero Protocollo Assegnato
-                      </label>
                       <input
                         type="text"
                         value={protocollo}
                         onChange={(e) => setProtocollo(e.target.value)}
-                        placeholder="P.2026_AS_0001"
+                        placeholder="Oppure inserisci codice protocollo manualmente (es. P.2026_AS_0001)"
                         className="w-full px-3 py-2 border border-slate-300 rounded-lg text-xs bg-white font-mono"
                       />
                     </div>
-                  </div>
-                )}
+                  )}
+
+                  {modalitaProtocollo === 'nuovo' && (
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <div>
+                        <label className="block text-xs font-semibold text-slate-600 mb-1">
+                          Organo Emittente (Acronimo)
+                        </label>
+                        <select
+                          value={acronimoProtocollo}
+                          onChange={(e) => handleCambioAcronimoProtocollo(e.target.value as AcronimoProtocollo)}
+                          className="w-full px-3 py-2 border border-slate-300 rounded-lg text-xs bg-white font-semibold"
+                        >
+                          {ACRONIMI_PROTOCOLLO.map((a) => (
+                            <option key={a.id} value={a.id}>
+                              {a.label}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                      <div>
+                        <label className="block text-xs font-semibold text-slate-600 mb-1">
+                          Numero Protocollo Assegnato
+                        </label>
+                        <input
+                          type="text"
+                          value={protocollo}
+                          onChange={(e) => setProtocollo(e.target.value)}
+                          placeholder="P.2026_AS_0001"
+                          className="w-full px-3 py-2 border border-slate-300 rounded-lg text-xs bg-white font-mono"
+                        />
+                      </div>
+                    </div>
+                  )}
+                </div>
               </div>
 
-              {/* Upload File */}
-              <div className="border border-slate-200 rounded-lg p-3.5 space-y-3">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div>
-                    <div className="text-xs font-bold text-slate-700 flex items-center gap-1.5">
-                      <Paperclip className="w-3.5 h-3.5" /> File Allegati al Documento *
+              {/* 04. File allegati & note */}
+              <div className="border-t border-slate-200 pt-4 space-y-3">
+                <div className="text-[11px] font-bold uppercase tracking-wide text-[#1E3A6D]">
+                  04. File allegati &amp; note *
+                </div>
+                <div className="border border-slate-200 rounded-lg p-3.5 space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <div className="text-xs font-bold text-slate-700 flex items-center gap-1.5">
+                        <Paperclip className="w-3.5 h-3.5" /> File Allegati al Documento *
+                      </div>
+                      <div className="text-[11px] text-slate-500 mt-0.5">
+                        Ammessi: .doc, .docx, .xls, .xlsx, .vcf, .txt, .pdf, .jpg, .jpeg, .png
+                      </div>
                     </div>
-                    <div className="text-[11px] text-slate-500 mt-0.5">
-                      Ammessi: .doc, .docx, .xls, .xlsx, .vcf, .txt, .pdf, .jpg, .jpeg, .png
-                    </div>
+                    <label className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-slate-900 hover:bg-slate-800 text-white rounded-lg text-xs font-semibold cursor-pointer whitespace-nowrap">
+                      <Upload className="w-3.5 h-3.5" /> Seleziona File
+                      <input
+                        type="file"
+                        multiple
+                        accept={ACCEPT_COSTITUZIONE_STATUTO}
+                        onChange={handleSelezioneFile}
+                        className="hidden"
+                      />
+                    </label>
                   </div>
-                  <label className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-slate-900 hover:bg-slate-800 text-white rounded-lg text-xs font-semibold cursor-pointer whitespace-nowrap">
-                    <Upload className="w-3.5 h-3.5" /> Seleziona File
-                    <input
-                      type="file"
-                      multiple
-                      accept={ACCEPT_COSTITUZIONE_STATUTO}
-                      onChange={handleSelezioneFile}
-                      className="hidden"
-                    />
-                  </label>
+
+                  {allegatiEsistenti.length > 0 && (
+                    <div className="space-y-1.5">
+                      <div className="text-[11px] font-semibold text-slate-500 uppercase">
+                        Già archiviati in Firestore
+                      </div>
+                      {allegatiEsistenti.map((all) => (
+                        <div
+                          key={all.id}
+                          className="flex items-center justify-between gap-2 px-3 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-xs"
+                        >
+                          <button
+                            type="button"
+                            onClick={() => apriFileAllegato(all)}
+                            className="text-left text-slate-800 hover:underline truncate font-medium"
+                          >
+                            {all.nomeFile} ({formatDimensioneFile(all.dimensioneByte)})
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => marcaAllegatoEsistenteDaRimuovere(all)}
+                            className="text-red-600 hover:text-red-800 p-1 shrink-0"
+                            title="Rimuovi allegato"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+
+                  {fileSelezionati.length > 0 && (
+                    <div className="space-y-1.5">
+                      <div className="text-[11px] font-semibold text-emerald-700 uppercase">
+                        Pronti al caricamento
+                      </div>
+                      {fileSelezionati.map((f, idx) => (
+                        <div
+                          key={`${f.name}-${idx}`}
+                          className="flex items-center justify-between gap-2 px-3 py-1.5 bg-emerald-50 border border-emerald-200 rounded-lg text-xs"
+                        >
+                          <span className="truncate text-emerald-950 font-medium">
+                            {f.name} ({formatDimensioneFile(f.size)})
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => rimuoviFileDaCaricare(idx)}
+                            className="text-red-600 hover:text-red-800 p-1 shrink-0"
+                            title="Rimuovi dalla coda"
+                          >
+                            <X className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  )}
                 </div>
 
-                {allegatiEsistenti.length > 0 && (
-                  <div className="space-y-1.5">
-                    <div className="text-[11px] font-semibold text-slate-500 uppercase">
-                      Già archiviati in Firestore
-                    </div>
-                    {allegatiEsistenti.map((all) => (
-                      <div
-                        key={all.id}
-                        className="flex items-center justify-between gap-2 px-3 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-xs"
-                      >
-                        <button
-                          type="button"
-                          onClick={() => apriFileAllegato(all)}
-                          className="text-left text-slate-800 hover:underline truncate font-medium"
-                        >
-                          {all.nomeFile} ({formatDimensioneFile(all.dimensioneByte)})
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => marcaAllegatoEsistenteDaRimuovere(all)}
-                          className="text-red-600 hover:text-red-800 p-1 shrink-0"
-                          title="Rimuovi allegato"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
-                      </div>
-                    ))}
-                  </div>
-                )}
-
-                {fileSelezionati.length > 0 && (
-                  <div className="space-y-1.5">
-                    <div className="text-[11px] font-semibold text-emerald-700 uppercase">
-                      Pronti al caricamento
-                    </div>
-                    {fileSelezionati.map((f, idx) => (
-                      <div
-                        key={`${f.name}-${idx}`}
-                        className="flex items-center justify-between gap-2 px-3 py-1.5 bg-emerald-50 border border-emerald-200 rounded-lg text-xs"
-                      >
-                        <span className="truncate text-emerald-950 font-medium">
-                          {f.name} ({formatDimensioneFile(f.size)})
-                        </span>
-                        <button
-                          type="button"
-                          onClick={() => rimuoviFileDaCaricare(idx)}
-                          className="text-red-600 hover:text-red-800 p-1 shrink-0"
-                          title="Rimuovi dalla coda"
-                        >
-                          <X className="w-3.5 h-3.5" />
-                        </button>
-                      </div>
-                    ))}
-                  </div>
-                )}
+                <div>
+                  <label className="block text-xs font-bold text-slate-600 mb-1">Note</label>
+                  <textarea
+                    rows={2}
+                    value={note}
+                    onChange={(e) => setNote(e.target.value)}
+                    placeholder="Note su deposito RUNTS, PEC, scadenze o modifiche statutarie..."
+                    className="w-full px-3 py-2 border border-slate-300 rounded-lg"
+                  />
+                </div>
               </div>
 
-              <div>
-                <label className="block text-xs font-bold text-slate-600 mb-1">Note</label>
-                <textarea
-                  rows={2}
-                  value={note}
-                  onChange={(e) => setNote(e.target.value)}
-                  placeholder="Note su deposito RUNTS, PEC, scadenze o modifiche statutarie..."
-                  className="w-full px-3 py-2 border border-slate-300 rounded-lg"
-                />
-              </div>
-
-              <div className="flex justify-end gap-2 pt-2 border-t border-slate-200">
+              <div className="flex justify-end gap-2 pt-3 border-t border-slate-200">
                 <button
                   type="button"
                   disabled={salvataggioInCorso}

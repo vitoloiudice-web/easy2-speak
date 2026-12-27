@@ -364,8 +364,17 @@ export default function ModaleAnagraficaEnte({ aperto, anagrafica, onChiudi }: P
             </div>
           </div>
 
-          {/* Denominazione e RUNTS */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          {/* 01. Denominazione, RUNTS e Dati Fiscali */}
+          <div className="space-y-3 pt-2 border-t border-slate-200">
+            <div>
+              <div className="text-xs font-bold uppercase tracking-wider text-[#1E3A6D]">
+                01. Identità, RUNTS &amp; dati fiscali
+              </div>
+              <p className="text-[11px] text-slate-500 mt-0.5">
+                Dati obbligatori per intestazioni PDF, libri sociali e cedente XML FatturaPA.
+              </p>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div className="sm:col-span-2">
               <label className="block text-xs font-bold text-slate-700 mb-1">Denominazione Associazione *</label>
               <input
@@ -429,10 +438,18 @@ export default function ModaleAnagraficaEnte({ aperto, anagrafica, onChiudi }: P
               />
             </div>
           </div>
+          </div>
 
-          {/* Sede Legale */}
-          <div className="space-y-2.5 pt-1 border-t border-slate-100">
-            <div className="text-xs font-bold uppercase text-[#1E3A6D]">Indirizzo Sede Legale</div>
+          {/* 02. Sede Legale & Contatti */}
+          <div className="space-y-3 pt-4 border-t border-slate-200">
+            <div>
+              <div className="text-xs font-bold uppercase tracking-wider text-[#1E3A6D]">
+                02. Sede legale &amp; contatti
+              </div>
+              <p className="text-[11px] text-slate-500 mt-0.5">
+                Stampati nell&apos;intestazione documenti e nel blocco Sede dell&apos;XML FatturaPA.
+              </p>
+            </div>
             <div className="grid grid-cols-1 sm:grid-cols-6 gap-2.5">
               <div className="sm:col-span-6">
                 <label className="block text-xs font-semibold text-slate-600 mb-1">Via / Piazza e N. Civico</label>
@@ -475,10 +492,9 @@ export default function ModaleAnagraficaEnte({ aperto, anagrafica, onChiudi }: P
                 />
               </div>
             </div>
-          </div>
 
           {/* Contatti */}
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 pt-1 border-t border-slate-100">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 pt-3 border-t border-dashed border-slate-200">
             <div>
               <label className="block text-xs font-semibold text-slate-600 mb-1">Email (se presente)</label>
               <input
@@ -510,16 +526,17 @@ export default function ModaleAnagraficaEnte({ aperto, anagrafica, onChiudi }: P
               />
             </div>
           </div>
+          </div>
 
-          {/* Firma riutilizzabile Presidente / Legale Rappresentante */}
-          <div className="space-y-3 pt-3 border-t border-[#DDE3ED]">
+          {/* 03. Firma riutilizzabile Presidente / Legale Rappresentante */}
+          <div className="space-y-3 pt-4 border-t border-slate-200">
             <HeaderCardInfo
               infoTitolo="Firma Grafica vs FEQ AgID"
               infoTesto="La firma disegnata su Canvas o caricata come immagine PNG/JPG compare solo sulle stampe interne e quietanze. Non ha valore di Firma Elettronica Qualificata (FEQ/PAdES/CAdES), necessaria esternamente per deposito RUNTS e libri digitali."
             >
-              <div className="flex items-center gap-2 text-xs font-bold uppercase text-[#1E3A6D]">
+              <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-[#1E3A6D]">
                 <PenTool className="w-4 h-4" />
-                Firma Riutilizzabile Presidente / Legale Rappresentante
+                03. Firma riutilizzabile Presidente / Legale Rappresentante
               </div>
             </HeaderCardInfo>
 
@@ -672,14 +689,14 @@ export default function ModaleAnagraficaEnte({ aperto, anagrafica, onChiudi }: P
             </div>
           </div>
 
-          {/* Parametri Fiscali 2026 & Controllo Esercizi */}
-          <div className="space-y-3 pt-3 border-t border-[#DDE3ED]">
+          {/* 04. Parametri Fiscali 2026 & Controllo Esercizi */}
+          <div className="space-y-3 pt-4 border-t border-slate-200">
             <HeaderCardInfo
               infoTitolo="Parametri Fiscali 2026 & Esercizi Chiusi"
               infoTesto="Imposta dipendenti medi, personalità giuridica e regime XML FatturaPA (RF01 Ordinario / RF19 Forfettario) usati nel pannello soglie L. 104/2024 e nelle fatture XML. Contrassegnare un anno come chiuso attiva un avviso di conferma prima di modificare movimenti in Prima Nota di quell'esercizio."
             >
-              <div className="text-xs font-bold uppercase text-[#1E3A6D]">
-                Parametri Fiscali 2026 (L. 104/2024 / XML) &amp; Controllo Esercizi Chiusi
+              <div className="text-xs font-bold uppercase tracking-wider text-[#1E3A6D]">
+                04. Parametri fiscali 2026 &amp; esercizi chiusi
               </div>
             </HeaderCardInfo>
 

@@ -906,132 +906,161 @@ export default function ModuloAlboProtocollo({
               </div>
             )}
 
-            <form onSubmit={salvaVoce} className="space-y-3 text-sm">
-              {isModificaAutonoma && (
-                <div>
-                  <label className="block text-xs font-bold text-slate-600 mb-1">Organo / Acronimo Protocollo *</label>
-                  <select
-                    value={acronimoForm}
-                    onChange={(e) => handleCambioAcronimoNuovo(e.target.value as AcronimoProtocollo)}
-                    className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white font-semibold text-xs"
-                  >
-                    {ACRONIMI_PROTOCOLLO.map((a) => (
-                      <option key={a.id} value={a.id}>
-                        {a.label}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              )}
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs font-bold text-slate-600 mb-1">Numero Protocollo *</label>
-                  <input
-                    type="text"
-                    required
-                    value={protocollo}
-                    onChange={(e) => setProtocollo(e.target.value)}
-                    placeholder="P.2026_PR_0001"
-                    className="w-full px-3 py-2 border border-slate-300 rounded-lg font-mono text-xs"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-bold text-slate-600 mb-1">Data *</label>
-                  <input
-                    type="date"
-                    required
-                    value={data}
-                    onChange={(e) => handleCambioDataNuovo(e.target.value)}
-                    className="w-full px-3 py-2 border border-slate-300 rounded-lg"
-                  />
-                </div>
+            <HeaderCardInfo
+              infoTitolo="Protocollo autonomo vs collegato"
+              infoTesto="Le nuove registrazioni vengono salvate in albo_protocollo con prefisso organo scelto (AS, CD, PR, TE, ecc.). Se modifichi una voce derivata da un altro modulo (verbale, atto, fattura, rimborso, tirocinio, rapporto), la variazione aggiorna atomicamente il record sorgente e propaga il nuovo numero ai movimenti collegati in Prima Nota."
+            >
+              <div className="text-[11px] font-bold uppercase tracking-wide text-[#1E3A6D]">
+                Guida numerazione e propagazione protocollo
               </div>
+            </HeaderCardInfo>
 
-              {isModificaAutonoma && (
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <form onSubmit={salvaVoce} className="space-y-4 text-sm">
+              {/* 01. Organo, numero & data */}
+              <div className="space-y-3 pt-1">
+                <div className="text-[11px] font-bold uppercase tracking-wide text-[#1E3A6D]">
+                  01. Organo, numero &amp; data *
+                </div>
+                {isModificaAutonoma && (
                   <div>
-                    <label className="block text-xs font-bold text-slate-600 mb-1">Flusso / Direzione</label>
+                    <label className="block text-xs font-bold text-slate-600 mb-1">Organo / Acronimo Protocollo *</label>
                     <select
-                      value={direzione}
-                      onChange={(e) => setDirezione(e.target.value as DirezioneProtocollo)}
-                      className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white"
+                      value={acronimoForm}
+                      onChange={(e) => handleCambioAcronimoNuovo(e.target.value as AcronimoProtocollo)}
+                      className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white font-semibold text-xs"
                     >
-                      <option value="entrata">In Entrata (ricevuto)</option>
-                      <option value="uscita">In Uscita (inviato)</option>
-                      <option value="interno">Atto Interno</option>
+                      {ACRONIMI_PROTOCOLLO.map((a) => (
+                        <option key={a.id} value={a.id}>
+                          {a.label}
+                        </option>
+                      ))}
                     </select>
                   </div>
+                )}
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
-                    <label className="block text-xs font-bold text-slate-600 mb-1">Tipologia Documento *</label>
+                    <label className="block text-xs font-bold text-slate-600 mb-1">Numero Protocollo *</label>
                     <input
                       type="text"
                       required
-                      value={tipologia}
-                      onChange={(e) => setTipologia(e.target.value)}
-                      placeholder="es. PEC, Istanza, Convenzione..."
+                      value={protocollo}
+                      onChange={(e) => setProtocollo(e.target.value)}
+                      placeholder="P.2026_PR_0001"
+                      className="w-full px-3 py-2 border border-slate-300 rounded-lg font-mono text-xs"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-bold text-slate-600 mb-1">Data *</label>
+                    <input
+                      type="date"
+                      required
+                      value={data}
+                      onChange={(e) => handleCambioDataNuovo(e.target.value)}
                       className="w-full px-3 py-2 border border-slate-300 rounded-lg"
                     />
                   </div>
                 </div>
-              )}
+              </div>
 
-              {mostraCampoOggetto && (
-                <div>
-                  <label className="block text-xs font-bold text-slate-600 mb-1">
-                    {voceInModifica?.sourceCollection === 'atti_presidente'
-                      ? 'Titolo / Oggetto Atto *'
-                      : voceInModifica?.sourceCollection === 'primanota'
-                        ? 'Descrizione Movimento *'
-                        : voceInModifica?.sourceCollection === 'rimborsi_spese'
-                          ? 'Attività / Evento Riferimento *'
-                          : voceInModifica && voceInModifica.sourceCollection !== 'albo_protocollo'
-                            ? 'Ordine del Giorno / Oggetto *'
-                            : 'Oggetto *'}
-                  </label>
-                  <textarea
-                    rows={3}
-                    required
-                    value={oggetto}
-                    onChange={(e) => setOggetto(e.target.value)}
-                    placeholder="Descrizione sintetica dell'atto o della comunicazione..."
-                    className="w-full px-3 py-2 border border-slate-300 rounded-lg"
-                  />
-                </div>
-              )}
-
-              {(isModificaAutonoma || voceInModifica?.sourceCollection === 'atti_presidente') && (
-                <div>
-                  <label className="block text-xs font-bold text-slate-600 mb-1">
-                    {voceInModifica?.sourceCollection === 'atti_presidente'
-                      ? 'Controparte / Soggetto *'
-                      : 'Mittente / Destinatario / Riferimento'}
-                  </label>
-                  <input
-                    type="text"
-                    required={voceInModifica?.sourceCollection === 'atti_presidente'}
-                    value={soggettoRiferimento}
-                    onChange={(e) => setSoggettoRiferimento(e.target.value)}
-                    placeholder="es. Comune / Regione / CSV / Socio"
-                    className="w-full px-3 py-2 border border-slate-300 rounded-lg"
-                  />
-                </div>
-              )}
-
+              {/* 02. Flusso & tipologia documento */}
               {isModificaAutonoma && (
-                <div>
-                  <label className="block text-xs font-bold text-slate-600 mb-1">Note</label>
-                  <input
-                    type="text"
-                    value={note}
-                    onChange={(e) => setNote(e.target.value)}
-                    placeholder="Riferimento PEC, raccomandata o allegati cartacei..."
-                    className="w-full px-3 py-2 border border-slate-300 rounded-lg"
-                  />
+                <div className="border-t border-slate-200 pt-3.5 space-y-2.5">
+                  <div className="text-[11px] font-bold uppercase tracking-wide text-[#1E3A6D]">
+                    02. Flusso &amp; tipologia documento *
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-xs font-bold text-slate-600 mb-1">Flusso / Direzione</label>
+                      <select
+                        value={direzione}
+                        onChange={(e) => setDirezione(e.target.value as DirezioneProtocollo)}
+                        className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white"
+                      >
+                        <option value="entrata">In Entrata (ricevuto)</option>
+                        <option value="uscita">In Uscita (inviato)</option>
+                        <option value="interno">Atto Interno</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label className="block text-xs font-bold text-slate-600 mb-1">Tipologia Documento *</label>
+                      <input
+                        type="text"
+                        required
+                        value={tipologia}
+                        onChange={(e) => setTipologia(e.target.value)}
+                        placeholder="es. PEC, Istanza, Convenzione..."
+                        className="w-full px-3 py-2 border border-slate-300 rounded-lg"
+                      />
+                    </div>
+                  </div>
                 </div>
               )}
 
-              <div className="flex justify-end gap-2 pt-2">
+              {/* 03. Oggetto, soggetto & note */}
+              {(mostraCampoOggetto || isModificaAutonoma || voceInModifica?.sourceCollection === 'atti_presidente') && (
+                <div className="border-t border-slate-200 pt-3.5 space-y-3">
+                  <div className="text-[11px] font-bold uppercase tracking-wide text-[#1E3A6D]">
+                    {isModificaAutonoma ? '03. Oggetto, soggetto & note' : '02. Dettagli documento'}
+                  </div>
+                  {mostraCampoOggetto && (
+                    <div>
+                      <label className="block text-xs font-bold text-slate-600 mb-1">
+                        {voceInModifica?.sourceCollection === 'atti_presidente'
+                          ? 'Titolo / Oggetto Atto *'
+                          : voceInModifica?.sourceCollection === 'primanota'
+                            ? 'Descrizione Movimento *'
+                            : voceInModifica?.sourceCollection === 'rimborsi_spese'
+                              ? 'Attività / Evento Riferimento *'
+                              : voceInModifica && voceInModifica.sourceCollection !== 'albo_protocollo'
+                                ? 'Ordine del Giorno / Oggetto *'
+                                : 'Oggetto *'}
+                      </label>
+                      <textarea
+                        rows={3}
+                        required
+                        value={oggetto}
+                        onChange={(e) => setOggetto(e.target.value)}
+                        placeholder="Descrizione sintetica dell'atto o della comunicazione..."
+                        className="w-full px-3 py-2 border border-slate-300 rounded-lg"
+                      />
+                    </div>
+                  )}
+
+                  {(isModificaAutonoma || voceInModifica?.sourceCollection === 'atti_presidente') && (
+                    <div>
+                      <label className="block text-xs font-bold text-slate-600 mb-1">
+                        {voceInModifica?.sourceCollection === 'atti_presidente'
+                          ? 'Controparte / Soggetto *'
+                          : 'Mittente / Destinatario / Riferimento'}
+                      </label>
+                      <input
+                        type="text"
+                        required={voceInModifica?.sourceCollection === 'atti_presidente'}
+                        value={soggettoRiferimento}
+                        onChange={(e) => setSoggettoRiferimento(e.target.value)}
+                        placeholder="es. Comune / Regione / CSV / Socio"
+                        className="w-full px-3 py-2 border border-slate-300 rounded-lg"
+                      />
+                    </div>
+                  )}
+
+                  {isModificaAutonoma && (
+                    <div>
+                      <label className="block text-xs font-bold text-slate-600 mb-1">Note</label>
+                      <input
+                        type="text"
+                        value={note}
+                        onChange={(e) => setNote(e.target.value)}
+                        placeholder="Riferimento PEC, raccomandata o allegati cartacei..."
+                        className="w-full px-3 py-2 border border-slate-300 rounded-lg"
+                      />
+                    </div>
+                  )}
+                </div>
+              )}
+
+              <div className="flex justify-end gap-2 pt-3 border-t border-slate-200">
                 <button
                   type="button"
                   onClick={() => {

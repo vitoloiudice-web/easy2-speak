@@ -480,152 +480,188 @@ export default function ModuloAttiPresidente({
               </button>
             </div>
 
-            <form onSubmit={salvaAtto} className="space-y-3 text-sm">
-              <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
-                <div>
-                  <label className="block text-xs font-bold text-slate-600 mb-1">Emanato da *</label>
-                  <select
-                    value={organoEmittente}
-                    onChange={(e) => handleCambioOrganoNuovo(e.target.value as OrganoEmittenteProtocollo)}
-                    className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white text-xs font-semibold"
-                  >
-                    <option value="PR">PR — Presidente</option>
-                    <option value="TE">TE — Tesoreria</option>
-                  </select>
+            <form onSubmit={salvaAtto} className="space-y-4 text-sm">
+              <HeaderCardInfo
+                infoTitolo="Atti di Presidenza e mandato di pagamento"
+                infoTesto="Scegli organo emittente (PR Presidente o TE Tesoreria), categoria e stato dell'atto. Per la categoria 'Mandato di pagamento' con importo > 0 puoi attivare la registrazione automatica in Prima Nota (uscita banca A.2 creata in writeBatch con lo stesso protocollo)."
+              >
+                <div className="text-[11px] font-bold uppercase tracking-wide text-[#1E3A6D]">
+                  Guida atti, protocollo e mandato in Prima Nota
                 </div>
-                <div>
-                  <label className="block text-xs font-bold text-slate-600 mb-1">Protocollo *</label>
-                  <input type="text" required value={protocollo} onChange={(e) => setProtocollo(e.target.value)} className="w-full px-3 py-2 border border-slate-300 rounded-lg font-mono text-xs" />
+              </HeaderCardInfo>
+
+              {/* 01. Tipologia, oggetto, data & stato */}
+              <div className="space-y-3 pt-1">
+                <div className="text-[11px] font-bold uppercase tracking-wide text-[#1E3A6D]">
+                  01. Tipologia, oggetto &amp; stato *
                 </div>
-                <div>
-                  <label className="block text-xs font-bold text-slate-600 mb-1">Data Atto *</label>
-                  <input type="date" required value={dataAtto} onChange={(e) => setDataAtto(e.target.value)} className="w-full px-3 py-2 border border-slate-300 rounded-lg" />
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <div className="sm:col-span-2">
+                    <label className="block text-xs font-bold text-slate-600 mb-1">Tipologia Atto *</label>
+                    <select
+                      value={categoria}
+                      onChange={(e) => setCategoria(e.target.value as CategoriaAttoPresidente)}
+                      className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white"
+                    >
+                      {CATEGORIE_ATTI.map((c) => (
+                        <option key={c.id} value={c.id}>
+                          {c.label}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-xs font-bold text-slate-600 mb-1">Stato</label>
+                    <select value={stato} onChange={(e) => setStato(e.target.value as any)} className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white">
+                      <option value="bozza">Bozza</option>
+                      <option value="emesso">Emesso</option>
+                      <option value="in_corso">In corso</option>
+                      <option value="chiuso">Chiuso</option>
+                    </select>
+                  </div>
                 </div>
-                <div>
-                  <label className="block text-xs font-bold text-slate-600 mb-1">Stato</label>
-                  <select value={stato} onChange={(e) => setStato(e.target.value as any)} className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white">
-                    <option value="bozza">Bozza</option>
-                    <option value="emesso">Emesso</option>
-                    <option value="in_corso">In corso</option>
-                    <option value="chiuso">Chiuso</option>
-                  </select>
+
+                {categoria === 'progetto_formativo' && (
+                  <div>
+                    <label className="block text-xs font-bold text-slate-600 mb-1">Direzione Progetto Formativo *</label>
+                    <select
+                      value={direzioneProgetto}
+                      onChange={(e) => setDirezioneProgetto(e.target.value as DirezioneProgettoFormativo)}
+                      className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white"
+                    >
+                      {DIREZIONI_PROGETTO.map((d) => (
+                        <option key={d.id} value={d.id}>
+                          {d.label}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                )}
+
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <div className="sm:col-span-2">
+                    <label className="block text-xs font-bold text-slate-600 mb-1">Titolo / Oggetto *</label>
+                    <input
+                      type="text"
+                      required
+                      value={titolo}
+                      onChange={(e) => setTitolo(e.target.value)}
+                      placeholder="es. Lettera d'intenti consulenza pedagogica / Convenzione Comune / Mandato n. 4"
+                      className="w-full px-3 py-2 border border-slate-300 rounded-lg"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-bold text-slate-600 mb-1">Data Atto *</label>
+                    <input type="date" required value={dataAtto} onChange={(e) => setDataAtto(e.target.value)} className="w-full px-3 py-2 border border-slate-300 rounded-lg" />
+                  </div>
                 </div>
               </div>
 
-              <div>
-                <label className="block text-xs font-bold text-slate-600 mb-1">Tipologia Atto *</label>
-                <select
-                  value={categoria}
-                  onChange={(e) => setCategoria(e.target.value as CategoriaAttoPresidente)}
-                  className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white"
-                >
-                  {CATEGORIE_ATTI.map((c) => (
-                    <option key={c.id} value={c.id}>
-                      {c.label}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              {categoria === 'progetto_formativo' && (
-                <div>
-                  <label className="block text-xs font-bold text-slate-600 mb-1">Direzione Progetto Formativo *</label>
-                  <select
-                    value={direzioneProgetto}
-                    onChange={(e) => setDirezioneProgetto(e.target.value as DirezioneProgettoFormativo)}
-                    className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white"
-                  >
-                    {DIREZIONI_PROGETTO.map((d) => (
-                      <option key={d.id} value={d.id}>
-                        {d.label}
-                      </option>
-                    ))}
-                  </select>
+              {/* 02. Controparte */}
+              <div className="border-t border-slate-200 pt-3.5 space-y-2.5">
+                <div className="text-[11px] font-bold uppercase tracking-wide text-[#1E3A6D]">
+                  02. Controparte *
                 </div>
-              )}
-
-              <div>
-                <label className="block text-xs font-bold text-slate-600 mb-1">Titolo / Oggetto *</label>
-                <input
-                  type="text"
-                  required
-                  value={titolo}
-                  onChange={(e) => setTitolo(e.target.value)}
-                  placeholder="es. Lettera d'intenti consulenza pedagogica / Convenzione Comune / Mandato n. 4"
-                  className="w-full px-3 py-2 border border-slate-300 rounded-lg"
-                />
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-xs font-bold text-slate-600 mb-1">Professionista / Consulente / Soggetto Terzo *</label>
+                    <input
+                      type="text"
+                      required
+                      value={controparte}
+                      onChange={(e) => setControparte(e.target.value)}
+                      className="w-full px-3 py-2 border border-slate-300 rounded-lg"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-bold text-slate-600 mb-1">C.F. / P.IVA Controparte</label>
+                    <input
+                      type="text"
+                      value={cfPivaControparte}
+                      onChange={(e) => setCfPivaControparte(e.target.value)}
+                      className="w-full px-3 py-2 border border-slate-300 rounded-lg font-mono text-xs"
+                    />
+                  </div>
+                </div>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              {/* 03. Importo, termini & Prima Nota */}
+              <div className="border-t border-slate-200 pt-3.5 space-y-2.5">
+                <div className="text-[11px] font-bold uppercase tracking-wide text-[#1E3A6D]">
+                  03. Importo, termini &amp; Prima Nota
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-xs font-bold text-slate-600 mb-1">Importo (€)</label>
+                    <input
+                      type="number"
+                      step="0.01"
+                      min="0"
+                      value={importoEur}
+                      onChange={(e) => setImportoEur(e.target.value)}
+                      placeholder="0.00"
+                      className="w-full px-3 py-2 border border-slate-300 rounded-lg font-mono"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-bold text-slate-600 mb-1">Durata / Scadenza / Termini</label>
+                    <input
+                      type="text"
+                      value={scadenzaOrTermini}
+                      onChange={(e) => setScadenzaOrTermini(e.target.value)}
+                      placeholder="es. 31/12/2026 oppure 30 gg da sottoscrizione"
+                      className="w-full px-3 py-2 border border-slate-300 rounded-lg"
+                    />
+                  </div>
+                </div>
+
+                {!attoInModifica && categoria === 'mandato_pagamento' && (
+                  <label className="flex items-center gap-2 p-3 rounded-lg bg-amber-50 border border-amber-200 text-xs font-semibold text-amber-950 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={registraInPrimaNota}
+                      onChange={(e) => setRegistraInPrimaNota(e.target.checked)}
+                    />
+                    <Wallet className="w-4 h-4 shrink-0" />
+                    Registra contestualmente l'uscita in Prima Nota (Banca) se l'importo è maggiore di zero
+                  </label>
+                )}
+              </div>
+
+              {/* 04. Testo, protocollo & organo */}
+              <div className="border-t border-slate-200 pt-3.5 space-y-3">
+                <div className="text-[11px] font-bold uppercase tracking-wide text-[#1E3A6D]">
+                  04. Testo, protocollo &amp; organo
+                </div>
                 <div>
-                  <label className="block text-xs font-bold text-slate-600 mb-1">Professionista / Consulente / Soggetto Terzo *</label>
-                  <input
-                    type="text"
-                    required
-                    value={controparte}
-                    onChange={(e) => setControparte(e.target.value)}
+                  <label className="block text-xs font-bold text-slate-600 mb-1">Testo / Clausole / Note</label>
+                  <textarea
+                    rows={4}
+                    value={dettagli}
+                    onChange={(e) => setDettagli(e.target.value)}
                     className="w-full px-3 py-2 border border-slate-300 rounded-lg"
                   />
                 </div>
-                <div>
-                  <label className="block text-xs font-bold text-slate-600 mb-1">C.F. / P.IVA Controparte</label>
-                  <input
-                    type="text"
-                    value={cfPivaControparte}
-                    onChange={(e) => setCfPivaControparte(e.target.value)}
-                    className="w-full px-3 py-2 border border-slate-300 rounded-lg font-mono text-xs"
-                  />
+                <div className="border-t border-dashed border-slate-200 pt-3 grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-xs font-bold text-slate-600 mb-1">Emanato da *</label>
+                    <select
+                      value={organoEmittente}
+                      onChange={(e) => handleCambioOrganoNuovo(e.target.value as OrganoEmittenteProtocollo)}
+                      className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white text-xs font-semibold"
+                    >
+                      <option value="PR">PR — Presidente</option>
+                      <option value="TE">TE — Tesoreria</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-xs font-bold text-slate-600 mb-1">Protocollo *</label>
+                    <input type="text" required value={protocollo} onChange={(e) => setProtocollo(e.target.value)} className="w-full px-3 py-2 border border-slate-300 rounded-lg font-mono text-xs" />
+                  </div>
                 </div>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs font-bold text-slate-600 mb-1">Importo (€)</label>
-                  <input
-                    type="number"
-                    step="0.01"
-                    min="0"
-                    value={importoEur}
-                    onChange={(e) => setImportoEur(e.target.value)}
-                    placeholder="0.00"
-                    className="w-full px-3 py-2 border border-slate-300 rounded-lg font-mono"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-bold text-slate-600 mb-1">Durata / Scadenza / Termini</label>
-                  <input
-                    type="text"
-                    value={scadenzaOrTermini}
-                    onChange={(e) => setScadenzaOrTermini(e.target.value)}
-                    placeholder="es. 31/12/2026 oppure 30 gg da sottoscrizione"
-                    className="w-full px-3 py-2 border border-slate-300 rounded-lg"
-                  />
-                </div>
-              </div>
-
-              {!attoInModifica && categoria === 'mandato_pagamento' && (
-                <label className="flex items-center gap-2 p-3 rounded-lg bg-amber-50 border border-amber-200 text-xs font-semibold text-amber-950 cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={registraInPrimaNota}
-                    onChange={(e) => setRegistraInPrimaNota(e.target.checked)}
-                  />
-                  <Wallet className="w-4 h-4 shrink-0" />
-                  Registra contestualmente l'uscita in Prima Nota (Banca) se l'importo è maggiore di zero
-                </label>
-              )}
-
-              <div>
-                <label className="block text-xs font-bold text-slate-600 mb-1">Testo / Clausole / Note</label>
-                <textarea
-                  rows={4}
-                  value={dettagli}
-                  onChange={(e) => setDettagli(e.target.value)}
-                  className="w-full px-3 py-2 border border-slate-300 rounded-lg"
-                />
-              </div>
-
-              <div className="flex justify-end gap-2 pt-2">
+              <div className="flex justify-end gap-2 pt-3 border-t border-slate-200">
                 <button type="button" onClick={() => { setAttoInModifica(null); setModaleAperto(false); }} className="px-4 py-2 border border-slate-300 rounded-lg text-slate-700">
                   Annulla
                 </button>

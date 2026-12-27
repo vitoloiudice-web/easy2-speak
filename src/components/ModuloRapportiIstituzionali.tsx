@@ -1111,8 +1111,25 @@ export default function ModuloRapportiIstituzionali({
             </div>
 
             <form onSubmit={salvaRapporto} className="space-y-4 text-sm">
-              {/* CATEGORIA E PROTOCOLLO */}
-              <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
+              <HeaderCardInfo
+                infoTitolo="Categorie, Legge 124/2017 e collegamenti Tirocini"
+                infoTesto="Scegli la categoria per attivare i campi dedicati: IBAN/banche, polizze Art. 18 / RCT Tirocinanti (numero polizza, massimale, franchigia), Enti Pubblici PA (CUP, CIG, capitoli budget e flag trasparenza L. 124/2017 soglia 10.000 €/anno) o convenzioni quadro Tirocini. I contratti sono collegabili a Prima Nota, Fatture, Riserve e Tirocini; gli allegati supportano Base64 <= 700 KB o Storage fino 10 MB."
+              >
+                <div className="text-[11px] font-bold uppercase tracking-wide text-[#1E3A6D]">
+                  Guida compilazione rapporti, polizze, PA e allegati
+                </div>
+              </HeaderCardInfo>
+              {/* 01. CATEGORIA, TIPOLOGIA E STATO */}
+              <div className="pt-2 border-t border-slate-200 space-y-3">
+                <div>
+                  <div className="text-xs font-bold uppercase tracking-wider text-slate-800">
+                    01. Categoria, tipologia &amp; stato *
+                  </div>
+                  <p className="text-[11px] text-slate-500 mt-0.5">
+                    La categoria abilita nel passaggio 03 i campi specifici (Banca/IBAN, Polizza Art. 18, Enti PA CUP/CIG).
+                  </p>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
                 <div>
                   <label className="block text-xs font-bold text-slate-600 mb-1">Categoria *</label>
                   <select
@@ -1162,96 +1179,113 @@ export default function ModuloRapportiIstituzionali({
                   <strong>Indicazione RUNTS Modello D:</strong> {VOCE_RUNTS_CONSIGLIATA_RAPPORTO[categoria].nota}
                 </div>
               </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
-                <div>
-                  <label className="block text-xs font-bold text-slate-600 mb-1">Emanato da</label>
-                  <select
-                    value={organoEmittente}
-                    onChange={(e) => handleCambioOrgano(e.target.value as OrganoEmittenteProtocollo)}
-                    className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white text-xs font-semibold"
-                  >
-                    <option value="PR">PR — Presidente</option>
-                    <option value="TE">TE — Tesoreria</option>
-                  </select>
-                </div>
-                <div>
-                  <label className="block text-xs font-bold text-slate-600 mb-1">Protocollo Albo (opz.)</label>
-                  <input
-                    type="text"
-                    value={protocollo}
-                    onChange={(e) => setProtocollo(e.target.value)}
-                    placeholder="es. P.2026_PR_0001"
-                    className="w-full px-3 py-2 border border-slate-300 rounded-lg font-mono text-xs"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-bold text-slate-600 mb-1">Data Decorrenza *</label>
-                  <input
-                    type="date"
-                    required
-                    value={dataInizio}
-                    onChange={(e) => setDataInizio(e.target.value)}
-                    className="w-full px-3 py-2 border border-slate-300 rounded-lg"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-bold text-slate-600 mb-1">Scadenza / Rinnovo</label>
-                  <input
-                    type="date"
-                    value={dataScadenza}
-                    onChange={(e) => setDataScadenza(e.target.value)}
-                    className="w-full px-3 py-2 border border-slate-300 rounded-lg"
-                  />
-                </div>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              {/* 02. CONTROPARTE, OGGETTO, DATE & PROTOCOLLO */}
+              <div className="pt-4 border-t border-slate-200 space-y-3">
+                <div className="text-xs font-bold uppercase tracking-wider text-slate-800">
+                  02. Controparte, oggetto &amp; validità *
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <div>
+                    <label className="block text-xs font-bold text-slate-600 mb-1">
+                      Controparte (Banca / Compagnia / Ente / Fornitore) *
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      value={denominazioneControparte}
+                      onChange={(e) => setDenominazioneControparte(e.target.value)}
+                      placeholder="es. Banca Etica / UnipolSai / Comune di..."
+                      className="w-full px-3 py-2 border border-slate-300 rounded-lg"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-bold text-slate-600 mb-1">CF / P.IVA Controparte</label>
+                    <input
+                      type="text"
+                      value={cfPivaControparte}
+                      onChange={(e) => setCfPivaControparte(e.target.value)}
+                      className="w-full px-3 py-2 border border-slate-300 rounded-lg font-mono text-xs uppercase"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-bold text-slate-600 mb-1">Referente / Filiale / RUP</label>
+                    <input
+                      type="text"
+                      value={referenteContatto}
+                      onChange={(e) => setReferenteContatto(e.target.value)}
+                      placeholder="Nome, tel, email"
+                      className="w-full px-3 py-2 border border-slate-300 rounded-lg"
+                    />
+                  </div>
+                </div>
+
                 <div>
-                  <label className="block text-xs font-bold text-slate-600 mb-1">
-                    Controparte (Banca / Compagnia / Ente / Fornitore) *
-                  </label>
+                  <label className="block text-xs font-bold text-slate-600 mb-1">Oggetto Accordo / Contratto *</label>
                   <input
                     type="text"
                     required
-                    value={denominazioneControparte}
-                    onChange={(e) => setDenominazioneControparte(e.target.value)}
-                    placeholder="es. Banca Etica / UnipolSai / Comune di..."
+                    value={oggetto}
+                    onChange={(e) => setOggetto(e.target.value)}
+                    placeholder="es. Conto corrente ordinario APS / Polizza collettiva volontari / Nolo auto Fiat Panda"
                     className="w-full px-3 py-2 border border-slate-300 rounded-lg"
                   />
                 </div>
-                <div>
-                  <label className="block text-xs font-bold text-slate-600 mb-1">CF / P.IVA Controparte</label>
-                  <input
-                    type="text"
-                    value={cfPivaControparte}
-                    onChange={(e) => setCfPivaControparte(e.target.value)}
-                    className="w-full px-3 py-2 border border-slate-300 rounded-lg font-mono text-xs uppercase"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-bold text-slate-600 mb-1">Referente / Filiale / RUP</label>
-                  <input
-                    type="text"
-                    value={referenteContatto}
-                    onChange={(e) => setReferenteContatto(e.target.value)}
-                    placeholder="Nome, tel, email"
-                    className="w-full px-3 py-2 border border-slate-300 rounded-lg"
-                  />
+
+                <div className="grid grid-cols-1 sm:grid-cols-4 gap-3 pt-2 border-t border-dashed border-slate-200">
+                  <div>
+                    <label className="block text-xs font-bold text-slate-600 mb-1">Data Decorrenza *</label>
+                    <input
+                      type="date"
+                      required
+                      value={dataInizio}
+                      onChange={(e) => setDataInizio(e.target.value)}
+                      className="w-full px-3 py-2 border border-slate-300 rounded-lg font-mono tabular-nums"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-bold text-slate-600 mb-1">Scadenza / Rinnovo</label>
+                    <input
+                      type="date"
+                      value={dataScadenza}
+                      onChange={(e) => setDataScadenza(e.target.value)}
+                      className="w-full px-3 py-2 border border-slate-300 rounded-lg font-mono tabular-nums"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-600 mb-1">Emanato da</label>
+                    <select
+                      value={organoEmittente}
+                      onChange={(e) => handleCambioOrgano(e.target.value as OrganoEmittenteProtocollo)}
+                      className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white text-xs font-semibold"
+                    >
+                      <option value="PR">PR — Presidente</option>
+                      <option value="TE">TE — Tesoreria</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-600 mb-1">Protocollo Albo (opz.)</label>
+                    <input
+                      type="text"
+                      value={protocollo}
+                      onChange={(e) => setProtocollo(e.target.value)}
+                      placeholder="es. P.2026_PR_0001"
+                      className="w-full px-3 py-2 border border-slate-300 rounded-lg font-mono tabular-nums text-xs"
+                    />
+                  </div>
                 </div>
               </div>
 
-              <div>
-                <label className="block text-xs font-bold text-slate-600 mb-1">Oggetto Accordo / Contratto *</label>
-                <input
-                  type="text"
-                  required
-                  value={oggetto}
-                  onChange={(e) => setOggetto(e.target.value)}
-                  placeholder="es. Conto corrente ordinario APS / Polizza collettiva volontari / Nolo auto Fiat Panda"
-                  className="w-full px-3 py-2 border border-slate-300 rounded-lg"
-                />
-              </div>
+              {/* 03. SPECIFICHE DI CATEGORIA */}
+              {(categoria === 'banca' ||
+                categoria === 'assicurazione' ||
+                categoria === 'ente_pubblico' ||
+                categoria === 'altra_associazione') && (
+                <div className="pt-4 border-t border-slate-200 text-xs font-bold uppercase tracking-wider text-slate-800">
+                  03. Specifiche di categoria ({ETICHETTE_CATEGORIA_RAPPORTO[categoria]})
+                </div>
+              )}
 
               {/* SEZIONE SPECIFICA BANCA */}
               {categoria === 'banca' && (
@@ -1466,11 +1500,12 @@ export default function ModuloRapportiIstituzionali({
                 </div>
               )}
 
-              {/* PARAMETRI ECONOMICI, FRANCHIGIE E SCAGLIONI */}
-              <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 space-y-3 text-xs">
-                <div className="font-bold uppercase text-slate-700">
-                  Costi Fissi, Franchigia, Preavviso &amp; Scaglioni Variabili
+              {/* 04. PARAMETRI ECONOMICI, FRANCHIGIE E SCAGLIONI */}
+              <div className="pt-4 border-t border-slate-200 space-y-2.5">
+                <div className="text-xs font-bold uppercase tracking-wider text-slate-800">
+                  04. Costi fissi, franchigia, preavviso &amp; scaglioni variabili
                 </div>
+                <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 space-y-3 text-xs">
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                   <div>
                     <label className="block font-bold text-slate-600 mb-1">Periodicità Fissa</label>
@@ -1609,9 +1644,14 @@ export default function ModuloRapportiIstituzionali({
                   ))}
                 </div>
               </div>
+              </div>
 
-              {/* COLLEGAMENTI GOVERNANCE & ACCANTONAMENTI */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+              {/* 05. COLLEGAMENTI GOVERNANCE, NOTE & ALLEGATI */}
+              <div className="pt-4 border-t border-slate-200 space-y-3">
+                <div className="text-xs font-bold uppercase tracking-wider text-slate-800">
+                  05. Collegamenti governance, adempimenti &amp; allegati (opzionali)
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
                 <div>
                   <label className="block font-bold text-slate-600 mb-1">Delibera CD di Autorizzazione (Opz.)</label>
                   <input
@@ -1746,8 +1786,9 @@ export default function ModuloRapportiIstituzionali({
                   </div>
                 ))}
               </div>
+              </div>
 
-              <div className="flex justify-end gap-2 pt-2 border-t border-slate-200">
+              <div className="flex justify-end gap-2 pt-3 border-t border-slate-200">
                 <button
                   type="button"
                   disabled={salvataggioInCorso}

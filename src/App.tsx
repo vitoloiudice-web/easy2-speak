@@ -977,7 +977,16 @@ export default function App() {
           )}
           {modulo === 'dashboard' && (
             <>
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+              <div className="space-y-4">
+                <div>
+                  <h2 className="text-xs font-bold uppercase tracking-wider text-slate-800">
+                    01. Stato immediato &amp; alert prioritari
+                  </h2>
+                  <p className="text-xs text-[#526075] mt-0.5">
+                    Indicatori live e promemoria operativi cliccabili per aprire direttamente la sezione interessata.
+                  </p>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
                 <div
                   role="button"
                   tabIndex={0}
@@ -1239,8 +1248,18 @@ export default function App() {
                   </div>
                 </div>
               )}
+              </div>
 
-              <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+              <div className="pt-5 border-t border-[#DDE3ED] space-y-4">
+                <div>
+                  <h2 className="text-xs font-bold uppercase tracking-wider text-slate-800">
+                    02. Analisi grafica &amp; confronti
+                  </h2>
+                  <p className="text-xs text-[#526075] mt-0.5">
+                    Ripartizione liquidità, regolarità soci/volontari e andamento economico annuale per cassa.
+                  </p>
+                </div>
+                <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
                 <GraficoCiambella
                   titolo="Distribuzione Liquidità Cassa & Banca"
                   sottotitolo="Saldi reali disponibili separati dalle riserve vincolate (5x1000 / progetti)"
@@ -1380,8 +1399,15 @@ export default function App() {
                   },
                 ]}
               />
+              </div>
 
-              <GuidaModulo
+              <div className="pt-5 border-t border-[#DDE3ED] space-y-3">
+                <div>
+                  <h2 className="text-xs font-bold uppercase tracking-wider text-slate-800">
+                    03. Guida rapida al gestionale
+                  </h2>
+                </div>
+                <GuidaModulo
                 titolo="Come orientarsi nel Gestionale APS (Guida rapida per chi inizia)"
                 sintesi="Clicca per leggere in 3 punti semplici il collegamento tra Soci, Prima Nota, Fatture e RUNTS"
                 punti={[
@@ -1402,8 +1428,18 @@ export default function App() {
                   },
                 ]}
               />
+              </div>
 
-              <div className="bg-white p-5 rounded-xl border border-[#DDE3ED] flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
+              <div className="pt-5 border-t border-[#DDE3ED] space-y-4">
+                <div>
+                  <h2 className="text-xs font-bold uppercase tracking-wider text-slate-800">
+                    04. Configurazione ente &amp; sicurezza dati
+                  </h2>
+                  <p className="text-xs text-[#526075] mt-0.5">
+                    Anagrafica propagata su PDF/XML e strumenti di backup e ripristino integrale dell&apos;archivio.
+                  </p>
+                </div>
+                <div className="bg-white p-5 rounded-xl border border-[#DDE3ED] flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
                 <div className="min-w-0 flex-1 space-y-1">
                   <HeaderCardInfo
                     infoTitolo="Anagrafica Associativa & Dati Sociali"
@@ -1535,6 +1571,7 @@ export default function App() {
                     {backupInCorso ? 'Esportazione in corso...' : 'Scarica Backup JSON'}
                   </button>
                 </div>
+              </div>
               </div>
             </>
           )}

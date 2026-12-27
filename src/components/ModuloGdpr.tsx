@@ -453,7 +453,7 @@ export default function ModuloGdpr({ voci, soci }: Props) {
       {/* FORM */}
       <form
         onSubmit={salvaVoce}
-        className="bg-white p-4 md:p-5 rounded-xl border border-[#DDE3ED] space-y-3 text-sm"
+        className="bg-white p-4 md:p-5 rounded-xl border border-[#DDE3ED] space-y-5 text-sm"
       >
         <HeaderCardInfo
           infoTitolo="Registro Trattamenti, Nomine & Richieste"
@@ -464,200 +464,224 @@ export default function ModuloGdpr({ voci, soci }: Props) {
             <PlusCircle className="w-4 h-4 text-[#1E3A6D]" />
             {inModifica ? `Modifica: ${inModifica.titolo}` : 'Nuova Voce Registro GDPR'}
           </h3>
-          {inModifica && (
-            <button
-              type="button"
-              onClick={resetForm}
-              className="text-xs text-slate-500 hover:text-slate-800 underline cursor-pointer"
-            >
-              Annulla modifica
-            </button>
-          )}
         </div>
         </HeaderCardInfo>
 
-        <div className="grid grid-cols-1 md:grid-cols-4 gap-3">
-          <div>
-            <label className="block text-xs font-bold text-slate-600 mb-1">Tipologia *</label>
-            <select
-              value={tipologia}
-              onChange={(e) => {
-                const t = e.target.value as TipologiaVoceGdpr;
-                setTipologia(t);
-                if (t === 'richiesta_interessato') setStato('aperto');
-                else setStato('attivo');
-              }}
-              className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white text-xs"
-            >
-              <option value="trattamento">Registro Trattamento (Art. 30)</option>
-              <option value="nomina">Nomina Autorizzato (Art. 29)</option>
-              <option value="richiesta_interessato">Richiesta Interessato (Art. 15-22)</option>
-            </select>
+        {/* 01. Tipologia, oggetto, data & stato */}
+        <div className="space-y-3">
+          <div className="text-[11px] font-bold uppercase tracking-wide text-[#1E3A6D]">
+            01. Tipologia, oggetto, data &amp; stato *
           </div>
-          <div className="md:col-span-2">
-            <label className="block text-xs font-bold text-slate-600 mb-1">Titolo / Oggetto *</label>
-            <input
-              type="text"
-              required
-              value={titolo}
-              onChange={(e) => setTitolo(e.target.value)}
-              placeholder={
-                tipologia === 'trattamento'
-                  ? 'es. Gestione Libro Soci e Volontari'
-                  : tipologia === 'nomina'
-                  ? 'es. Nomina Tesoriere al trattamento dati contabili'
-                  : 'es. Richiesta cancellazione dati ex socio'
-              }
-              className="w-full px-3 py-2 border border-slate-300 rounded-lg text-xs"
-            />
-          </div>
-          <div className="grid grid-cols-2 gap-2">
+          <div className="grid grid-cols-1 md:grid-cols-4 gap-3">
             <div>
-              <label className="block text-xs font-bold text-slate-600 mb-1">Data *</label>
+              <label className="block text-xs font-bold text-slate-600 mb-1">Tipologia *</label>
+              <select
+                value={tipologia}
+                onChange={(e) => {
+                  const t = e.target.value as TipologiaVoceGdpr;
+                  setTipologia(t);
+                  if (t === 'richiesta_interessato') setStato('aperto');
+                  else setStato('attivo');
+                }}
+                className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white text-xs"
+              >
+                <option value="trattamento">Registro Trattamento (Art. 30)</option>
+                <option value="nomina">Nomina Autorizzato (Art. 29)</option>
+                <option value="richiesta_interessato">Richiesta Interessato (Art. 15-22)</option>
+              </select>
+            </div>
+            <div className="md:col-span-2">
+              <label className="block text-xs font-bold text-slate-600 mb-1">Titolo / Oggetto *</label>
               <input
-                type="date"
+                type="text"
                 required
-                value={dataRiferimento}
-                onChange={(e) => setDataRiferimento(e.target.value)}
-                className="w-full px-2 py-2 border border-slate-300 rounded-lg text-xs"
+                value={titolo}
+                onChange={(e) => setTitolo(e.target.value)}
+                placeholder={
+                  tipologia === 'trattamento'
+                    ? 'es. Gestione Libro Soci e Volontari'
+                    : tipologia === 'nomina'
+                    ? 'es. Nomina Tesoriere al trattamento dati contabili'
+                    : 'es. Richiesta cancellazione dati ex socio'
+                }
+                className="w-full px-3 py-2 border border-slate-300 rounded-lg text-xs"
               />
             </div>
-            <div>
-              <label className="block text-xs font-bold text-slate-600 mb-1">Stato</label>
-              <select
-                value={stato}
-                onChange={(e) => setStato(e.target.value as VoceRegistroGdpr['stato'])}
-                className="w-full px-2 py-2 border border-slate-300 rounded-lg bg-white text-xs"
-              >
-                <option value="attivo">Attivo</option>
-                <option value="aperto">Aperto</option>
-                <option value="evaso">Evaso</option>
-                <option value="archiviato">Archiviato</option>
-              </select>
+            <div className="grid grid-cols-2 gap-2">
+              <div>
+                <label className="block text-xs font-bold text-slate-600 mb-1">Data *</label>
+                <input
+                  type="date"
+                  required
+                  value={dataRiferimento}
+                  onChange={(e) => setDataRiferimento(e.target.value)}
+                  className="w-full px-2 py-2 border border-slate-300 rounded-lg text-xs"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-bold text-slate-600 mb-1">Stato</label>
+                <select
+                  value={stato}
+                  onChange={(e) => setStato(e.target.value as VoceRegistroGdpr['stato'])}
+                  className="w-full px-2 py-2 border border-slate-300 rounded-lg bg-white text-xs"
+                >
+                  <option value="attivo">Attivo</option>
+                  <option value="aperto">Aperto</option>
+                  <option value="evaso">Evaso</option>
+                  <option value="archiviato">Archiviato</option>
+                </select>
+              </div>
             </div>
           </div>
         </div>
 
-        {tipologia === 'trattamento' ? (
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
-            <div>
-              <label className="block font-bold text-slate-600 mb-1">Finalità del trattamento</label>
-              <input
-                type="text"
-                value={finalita}
-                onChange={(e) => setFinalita(e.target.value)}
-                className="w-full px-3 py-2 border border-slate-300 rounded-lg"
-              />
-            </div>
-            <div>
-              <label className="block font-bold text-slate-600 mb-1">Base giuridica</label>
-              <input
-                list="basi-gdpr"
-                type="text"
-                value={baseGiuridica}
-                onChange={(e) => setBaseGiuridica(e.target.value)}
-                className="w-full px-3 py-2 border border-slate-300 rounded-lg"
-              />
-              <datalist id="basi-gdpr">
-                {BASI_GIURIDICHE_SUGGERITE.map((b) => (
-                  <option key={b} value={b} />
-                ))}
-              </datalist>
-            </div>
-            <div>
-              <label className="block font-bold text-slate-600 mb-1">Categorie di dati trattati</label>
-              <input
-                type="text"
-                value={categorieDati}
-                onChange={(e) => setCategorieDati(e.target.value)}
-                placeholder="es. Anagrafici, CF, contatti, dati bancari"
-                className="w-full px-3 py-2 border border-slate-300 rounded-lg"
-              />
-            </div>
-            <div>
-              <label className="block font-bold text-slate-600 mb-1">Destinatari / Responsabili esterni</label>
-              <input
-                type="text"
-                value={categorieDestinatari}
-                onChange={(e) => setCategorieDestinatari(e.target.value)}
-                placeholder="es. RUNTS, Commercialista, Assicurazione"
-                className="w-full px-3 py-2 border border-slate-300 rounded-lg"
-              />
-            </div>
-            <div>
-              <label className="block font-bold text-slate-600 mb-1">Tempo di conservazione</label>
-              <input
-                type="text"
-                value={tempoConservazione}
-                onChange={(e) => setTempoConservazione(e.target.value)}
-                className="w-full px-3 py-2 border border-slate-300 rounded-lg"
-              />
-            </div>
-            <div>
-              <label className="block font-bold text-slate-600 mb-1">Misure tecniche di sicurezza</label>
-              <input
-                type="text"
-                value={misureSicurezza}
-                onChange={(e) => setMisureSicurezza(e.target.value)}
-                className="w-full px-3 py-2 border border-slate-300 rounded-lg"
-              />
-            </div>
+        {/* 02. Specifiche normative */}
+        <div className="border-t border-slate-200 pt-4 space-y-3">
+          <div className="text-[11px] font-bold uppercase tracking-wide text-[#1E3A6D]">
+            {tipologia === 'trattamento'
+              ? '02. Dettaglio trattamento (Art. 30)'
+              : tipologia === 'nomina'
+              ? '02. Dettaglio nomina (Art. 29)'
+              : '02. Dettaglio richiesta & scadenza (Art. 15–22)'}
           </div>
-        ) : (
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
-            <div>
-              <label className="block font-bold text-slate-600 mb-1">
-                {tipologia === 'nomina' ? 'Persona nominata' : 'Interessato richiedente'}
-              </label>
-              <input
-                type="text"
-                value={soggettoCoinvolto}
-                onChange={(e) => setSoggettoCoinvolto(e.target.value)}
-                className="w-full px-3 py-2 border border-slate-300 rounded-lg"
-              />
-            </div>
-            <div>
-              <label className="block font-bold text-slate-600 mb-1">
-                {tipologia === 'nomina' ? 'Ruolo / Ambito autorizzato' : 'Diritto esercitato'}
-              </label>
-              <input
-                type="text"
-                value={ruoloOdiritto}
-                onChange={(e) => setRuoloOdiritto(e.target.value)}
-                placeholder={tipologia === 'nomina' ? 'es. Segretario / Gestione Soci' : 'es. Accesso Art. 15 / Cancellazione Art. 17'}
-                className="w-full px-3 py-2 border border-slate-300 rounded-lg"
-              />
-            </div>
-            {tipologia === 'richiesta_interessato' && (
+          {tipologia === 'trattamento' ? (
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
               <div>
-                <label className="block font-bold text-slate-600 mb-1">Scadenza risposta (30 gg)</label>
+                <label className="block font-bold text-slate-600 mb-1">Finalità del trattamento</label>
                 <input
-                  type="date"
-                  value={scadenzaRisposta}
-                  onChange={(e) => setScadenzaRisposta(e.target.value)}
+                  type="text"
+                  value={finalita}
+                  onChange={(e) => setFinalita(e.target.value)}
                   className="w-full px-3 py-2 border border-slate-300 rounded-lg"
                 />
               </div>
-            )}
-          </div>
-        )}
+              <div>
+                <label className="block font-bold text-slate-600 mb-1">Base giuridica</label>
+                <input
+                  list="basi-gdpr"
+                  type="text"
+                  value={baseGiuridica}
+                  onChange={(e) => setBaseGiuridica(e.target.value)}
+                  className="w-full px-3 py-2 border border-slate-300 rounded-lg"
+                />
+                <datalist id="basi-gdpr">
+                  {BASI_GIURIDICHE_SUGGERITE.map((b) => (
+                    <option key={b} value={b} />
+                  ))}
+                </datalist>
+              </div>
+              <div>
+                <label className="block font-bold text-slate-600 mb-1">Categorie di dati trattati</label>
+                <input
+                  type="text"
+                  value={categorieDati}
+                  onChange={(e) => setCategorieDati(e.target.value)}
+                  placeholder="es. Anagrafici, CF, contatti, dati bancari"
+                  className="w-full px-3 py-2 border border-slate-300 rounded-lg"
+                />
+              </div>
+              <div>
+                <label className="block font-bold text-slate-600 mb-1">Destinatari / Responsabili esterni</label>
+                <input
+                  type="text"
+                  value={categorieDestinatari}
+                  onChange={(e) => setCategorieDestinatari(e.target.value)}
+                  placeholder="es. RUNTS, Commercialista, Assicurazione"
+                  className="w-full px-3 py-2 border border-slate-300 rounded-lg"
+                />
+              </div>
+              <div>
+                <label className="block font-bold text-slate-600 mb-1">Tempo di conservazione</label>
+                <input
+                  type="text"
+                  value={tempoConservazione}
+                  onChange={(e) => setTempoConservazione(e.target.value)}
+                  className="w-full px-3 py-2 border border-slate-300 rounded-lg"
+                />
+              </div>
+              <div>
+                <label className="block font-bold text-slate-600 mb-1">Misure tecniche di sicurezza</label>
+                <input
+                  type="text"
+                  value={misureSicurezza}
+                  onChange={(e) => setMisureSicurezza(e.target.value)}
+                  className="w-full px-3 py-2 border border-slate-300 rounded-lg"
+                />
+              </div>
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
+              <div>
+                <label className="block font-bold text-slate-600 mb-1">
+                  {tipologia === 'nomina' ? 'Persona nominata' : 'Interessato richiedente'}
+                </label>
+                <input
+                  type="text"
+                  value={soggettoCoinvolto}
+                  onChange={(e) => setSoggettoCoinvolto(e.target.value)}
+                  className="w-full px-3 py-2 border border-slate-300 rounded-lg"
+                />
+              </div>
+              <div>
+                <label className="block font-bold text-slate-600 mb-1">
+                  {tipologia === 'nomina' ? 'Ruolo / Ambito autorizzato' : 'Diritto esercitato'}
+                </label>
+                <input
+                  type="text"
+                  value={ruoloOdiritto}
+                  onChange={(e) => setRuoloOdiritto(e.target.value)}
+                  placeholder={tipologia === 'nomina' ? 'es. Segretario / Gestione Soci' : 'es. Accesso Art. 15 / Cancellazione Art. 17'}
+                  className="w-full px-3 py-2 border border-slate-300 rounded-lg"
+                />
+              </div>
+              {tipologia === 'richiesta_interessato' && (
+                <div>
+                  <label className="block font-bold text-slate-600 mb-1">Scadenza risposta (30 gg)</label>
+                  <input
+                    type="date"
+                    value={scadenzaRisposta}
+                    onChange={(e) => setScadenzaRisposta(e.target.value)}
+                    className="w-full px-3 py-2 border border-slate-300 rounded-lg"
+                  />
+                </div>
+              )}
+            </div>
+          )}
+        </div>
 
-        <div className="flex flex-col sm:flex-row gap-3 items-end">
-          <div className="flex-1 w-full">
-            <label className="block text-xs font-bold text-slate-600 mb-1">Note</label>
-            <input
-              type="text"
-              value={note}
-              onChange={(e) => setNote(e.target.value)}
-              className="w-full px-3 py-2 border border-slate-300 rounded-lg text-xs"
-            />
+        {/* 03. Note */}
+        <div className="border-t border-slate-200 pt-4 space-y-2">
+          <div className="text-[11px] font-bold uppercase tracking-wide text-[#1E3A6D]">
+            03. Note
           </div>
-          <button
-            type="submit"
-            className="px-5 py-2 bg-[#1E3A6D] hover:bg-[#294982] text-white rounded-lg text-xs font-bold cursor-pointer shrink-0"
-          >
-            {inModifica ? 'Aggiorna Voce' : 'Salva Voce GDPR'}
-          </button>
+          <div className="flex flex-col sm:flex-row gap-3 items-end">
+            <div className="flex-1 w-full">
+              <label className="block text-xs font-bold text-slate-600 mb-1">Note</label>
+              <input
+                type="text"
+                value={note}
+                onChange={(e) => setNote(e.target.value)}
+                className="w-full px-3 py-2 border border-slate-300 rounded-lg text-xs"
+              />
+            </div>
+            <div className="flex gap-2 shrink-0">
+              {inModifica && (
+                <button
+                  type="button"
+                  onClick={resetForm}
+                  className="px-4 py-2 border border-slate-300 hover:bg-slate-50 rounded-lg text-xs font-semibold text-slate-700 cursor-pointer"
+                >
+                  Annulla Modifica
+                </button>
+              )}
+              <button
+                type="submit"
+                className="px-5 py-2 bg-[#1E3A6D] hover:bg-[#294982] text-white rounded-lg text-xs font-bold cursor-pointer"
+              >
+                {inModifica ? 'Aggiorna Voce' : 'Salva Voce GDPR'}
+              </button>
+            </div>
+          </div>
         </div>
       </form>
 

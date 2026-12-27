@@ -876,60 +876,60 @@ export default function ModuloConsiglioDirettivo({
                     </div>
                   ))}
 
-                  <form onSubmit={salvaDelibera} className="p-3.5 rounded-xl border border-slate-200 bg-white space-y-3 text-sm">
-                    <div className="flex items-center justify-between">
-                      <div className="text-xs font-bold uppercase text-slate-600">
-                        {deliberaInModifica ? `Modifica ${deliberaInModifica.numero}` : '+ Aggiungi Delibera (protocollata CD)'}
+                  <form onSubmit={salvaDelibera} className="p-3.5 rounded-xl border border-slate-200 bg-white space-y-4 text-sm">
+                    <div className="text-xs font-bold uppercase text-slate-600 border-b border-slate-100 pb-1.5">
+                      {deliberaInModifica ? `Modifica ${deliberaInModifica.numero}` : '+ Aggiungi Delibera (protocollata CD)'}
+                    </div>
+
+                    {/* 01. Oggetto, esito, testo & protocollo */}
+                    <div className="space-y-2.5">
+                      <div className="text-[11px] font-bold uppercase tracking-wide text-[#1E3A6D]">
+                        01. Oggetto, esito &amp; testo *
                       </div>
-                      {deliberaInModifica && (
-                        <button
-                          type="button"
-                          onClick={resetFormDelibera}
-                          className="text-xs font-semibold text-slate-500 hover:text-slate-800"
+                      <div className="grid grid-cols-1 sm:grid-cols-4 gap-2.5">
+                        <input
+                          type="text"
+                          required
+                          placeholder="Oggetto delibera *"
+                          value={oggettoDelibera}
+                          onChange={(e) => setOggettoDelibera(e.target.value)}
+                          className="sm:col-span-2 px-3 py-1.5 border border-slate-300 rounded-lg text-sm"
+                        />
+                        <select
+                          value={esitoDelibera}
+                          onChange={(e) => setEsitoDelibera(e.target.value as DeliberaVerbale['esito'])}
+                          className="px-3 py-1.5 border border-slate-300 rounded-lg text-sm bg-white"
                         >
-                          Annulla modifica
-                        </button>
-                      )}
-                    </div>
-                    <div className="grid grid-cols-1 sm:grid-cols-4 gap-2.5">
-                      <input
-                        type="text"
-                        placeholder="Auto (P.XXXX_CD_NNNN)"
-                        value={protocolloDelibera}
-                        onChange={(e) => setProtocolloDelibera(e.target.value)}
-                        className="px-3 py-1.5 border border-slate-300 rounded-lg font-mono text-xs"
-                        title="Protocollo delibera (lascia vuoto per auto-numerazione CD)"
-                      />
-                      <input
-                        type="text"
+                          <option value="approvata">Approvata</option>
+                          <option value="respinta">Respinta</option>
+                          <option value="rinviata">Rinviata</option>
+                        </select>
+                        <input
+                          type="text"
+                          placeholder="Auto (P.XXXX_CD_NNNN)"
+                          value={protocolloDelibera}
+                          onChange={(e) => setProtocolloDelibera(e.target.value)}
+                          className="px-3 py-1.5 border border-slate-300 rounded-lg font-mono text-xs"
+                          title="Protocollo delibera (lascia vuoto per auto-numerazione CD)"
+                        />
+                      </div>
+
+                      <textarea
+                        rows={2}
                         required
-                        placeholder="Oggetto delibera *"
-                        value={oggettoDelibera}
-                        onChange={(e) => setOggettoDelibera(e.target.value)}
-                        className="sm:col-span-2 px-3 py-1.5 border border-slate-300 rounded-lg text-sm"
+                        placeholder="Testo della delibera *"
+                        value={testoDelibera}
+                        onChange={(e) => setTestoDelibera(e.target.value)}
+                        className="w-full px-3 py-1.5 border border-slate-300 rounded-lg text-sm"
                       />
-                      <select
-                        value={esitoDelibera}
-                        onChange={(e) => setEsitoDelibera(e.target.value as DeliberaVerbale['esito'])}
-                        className="px-3 py-1.5 border border-slate-300 rounded-lg text-sm bg-white"
-                      >
-                        <option value="approvata">Approvata</option>
-                        <option value="respinta">Respinta</option>
-                        <option value="rinviata">Rinviata</option>
-                      </select>
                     </div>
 
-                    <textarea
-                      rows={2}
-                      required
-                      placeholder="Testo della delibera *"
-                      value={testoDelibera}
-                      onChange={(e) => setTestoDelibera(e.target.value)}
-                      className="w-full px-3 py-1.5 border border-slate-300 rounded-lg text-sm"
-                    />
-
-                    <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-                      <div className="flex items-center gap-3">
+                    {/* 02. Votazione */}
+                    <div className="border-t border-slate-200 pt-3 flex flex-wrap items-center justify-between gap-2 text-xs">
+                      <div className="flex flex-wrap items-center gap-3">
+                        <span className="text-[11px] font-bold uppercase tracking-wide text-[#1E3A6D]">
+                          02. Voti:
+                        </span>
                         <label className="flex items-center gap-1">
                           Favorevoli:
                           <input type="number" min={0} value={votiFavorevoli} onChange={(e) => setVotiFavorevoli(Number(e.target.value))} className="w-14 px-2 py-1 border border-slate-300 rounded font-mono" />
@@ -951,7 +951,7 @@ export default function ModuloConsiglioDirettivo({
                             onClick={resetFormDelibera}
                             className="px-3 py-1.5 border border-slate-300 text-slate-700 font-semibold rounded-lg"
                           >
-                            Annulla
+                            Annulla Modifica
                           </button>
                         )}
                         <button type="submit" style={{ backgroundColor: BRAND.colorePrimarioHex }} className="px-4 py-1.5 text-white font-semibold rounded-lg">
@@ -979,47 +979,77 @@ export default function ModuloConsiglioDirettivo({
                 <X className="w-5 h-5" />
               </button>
             </div>
-            <form onSubmit={salvaConvocazione} className="space-y-3 text-sm">
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                <div>
-                  <label className="block text-xs font-bold text-slate-600 mb-1">Protocollo *</label>
-                  <input type="text" required value={protocolloConv} onChange={(e) => setProtocolloConv(e.target.value)} className="w-full px-3 py-2 border border-slate-300 rounded-lg font-mono text-xs" />
+            <form onSubmit={salvaConvocazione} className="space-y-4 text-sm">
+              <HeaderCardInfo
+                infoTitolo="Convocazione Consiglio Direttivo (prefisso CD)"
+                infoTesto="Compila data invio, data/ora/luogo della seduta e Ordine del Giorno. Il protocollo CD è collegato automaticamente all'Albo Protocollo. Dopo il salvataggio puoi stampare l'avviso A4, avviare il verbale precompilato o inviare la convocazione via WhatsApp ai soli membri attivi del CD."
+              >
+                <div className="text-[11px] font-bold uppercase tracking-wide text-[#1E3A6D]">
+                  Guida convocazione CD
                 </div>
-                <div>
-                  <label className="block text-xs font-bold text-slate-600 mb-1">Data Invio</label>
-                  <input type="date" value={dataInvioConv} onChange={(e) => setDataInvioConv(e.target.value)} className="w-full px-3 py-2 border border-slate-300 rounded-lg" />
+              </HeaderCardInfo>
+
+              {/* 01. Tipo seduta, data invio & protocollo */}
+              <div className="space-y-2.5 pt-1">
+                <div className="text-[11px] font-bold uppercase tracking-wide text-[#1E3A6D]">
+                  01. Tipo seduta &amp; protocollo *
                 </div>
-                <div>
-                  <label className="block text-xs font-bold text-slate-600 mb-1">Tipo Seduta</label>
-                  <select value={tipoSedutaConv} onChange={(e) => setTipoSedutaConv(e.target.value as any)} className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white">
-                    <option value="Ordinaria">Ordinaria</option>
-                    <option value="Straordinaria">Straordinaria</option>
-                  </select>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <div>
+                    <label className="block text-xs font-bold text-slate-600 mb-1">Tipo Seduta</label>
+                    <select value={tipoSedutaConv} onChange={(e) => setTipoSedutaConv(e.target.value as any)} className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white">
+                      <option value="Ordinaria">Ordinaria</option>
+                      <option value="Straordinaria">Straordinaria</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-xs font-bold text-slate-600 mb-1">Data Invio</label>
+                    <input type="date" value={dataInvioConv} onChange={(e) => setDataInvioConv(e.target.value)} className="w-full px-3 py-2 border border-slate-300 rounded-lg" />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-bold text-slate-600 mb-1">Protocollo *</label>
+                    <input type="text" required value={protocolloConv} onChange={(e) => setProtocolloConv(e.target.value)} className="w-full px-3 py-2 border border-slate-300 rounded-lg font-mono text-xs" />
+                  </div>
                 </div>
               </div>
-              <div className="grid grid-cols-3 gap-3">
-                <div>
-                  <label className="block text-xs font-bold text-slate-600 mb-1">Data Seduta *</label>
-                  <input type="date" required value={dataSedutaConv} onChange={(e) => setDataSedutaConv(e.target.value)} className="w-full px-3 py-2 border border-slate-300 rounded-lg" />
+
+              {/* 02. Data, ora & luogo seduta */}
+              <div className="border-t border-slate-200 pt-3.5 space-y-2.5">
+                <div className="text-[11px] font-bold uppercase tracking-wide text-[#1E3A6D]">
+                  02. Data, ora &amp; luogo seduta *
                 </div>
-                <div>
-                  <label className="block text-xs font-bold text-slate-600 mb-1">Ora</label>
-                  <input type="time" value={oraSedutaConv} onChange={(e) => setOraSedutaConv(e.target.value)} className="w-full px-3 py-2 border border-slate-300 rounded-lg" />
-                </div>
-                <div>
-                  <label className="block text-xs font-bold text-slate-600 mb-1">Luogo</label>
-                  <input type="text" value={luogoConv} onChange={(e) => setLuogoConv(e.target.value)} className="w-full px-3 py-2 border border-slate-300 rounded-lg" />
+                <div className="grid grid-cols-3 gap-3">
+                  <div>
+                    <label className="block text-xs font-bold text-slate-600 mb-1">Data Seduta *</label>
+                    <input type="date" required value={dataSedutaConv} onChange={(e) => setDataSedutaConv(e.target.value)} className="w-full px-3 py-2 border border-slate-300 rounded-lg" />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-bold text-slate-600 mb-1">Ora</label>
+                    <input type="time" value={oraSedutaConv} onChange={(e) => setOraSedutaConv(e.target.value)} className="w-full px-3 py-2 border border-slate-300 rounded-lg" />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-bold text-slate-600 mb-1">Luogo</label>
+                    <input type="text" value={luogoConv} onChange={(e) => setLuogoConv(e.target.value)} className="w-full px-3 py-2 border border-slate-300 rounded-lg" />
+                  </div>
                 </div>
               </div>
-              <div>
-                <label className="block text-xs font-bold text-slate-600 mb-1">Ordine del Giorno *</label>
-                <textarea rows={3} required value={odgConv} onChange={(e) => setOdgConv(e.target.value)} className="w-full px-3 py-2 border border-slate-300 rounded-lg" />
+
+              {/* 03. Ordine del Giorno & note */}
+              <div className="border-t border-slate-200 pt-3.5 space-y-2.5">
+                <div className="text-[11px] font-bold uppercase tracking-wide text-[#1E3A6D]">
+                  03. Ordine del Giorno &amp; note *
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-slate-600 mb-1">Ordine del Giorno *</label>
+                  <textarea rows={3} required value={odgConv} onChange={(e) => setOdgConv(e.target.value)} className="w-full px-3 py-2 border border-slate-300 rounded-lg" />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-slate-600 mb-1">Note</label>
+                  <input type="text" value={noteConv} onChange={(e) => setNoteConv(e.target.value)} placeholder="Eventuali note per i consiglieri..." className="w-full px-3 py-2 border border-slate-300 rounded-lg" />
+                </div>
               </div>
-              <div>
-                <label className="block text-xs font-bold text-slate-600 mb-1">Note</label>
-                <input type="text" value={noteConv} onChange={(e) => setNoteConv(e.target.value)} placeholder="Eventuali note per i consiglieri..." className="w-full px-3 py-2 border border-slate-300 rounded-lg" />
-              </div>
-              <div className="flex justify-end gap-2 pt-2">
+
+              <div className="flex justify-end gap-2 pt-3 border-t border-slate-200">
                 <button type="button" onClick={() => { setConvInModifica(null); setModaleConvAperto(false); }} className="px-4 py-2 border border-slate-300 rounded-lg text-slate-700">Annulla</button>
                 <button type="submit" style={{ backgroundColor: BRAND.colorePrimarioHex }} className="px-5 py-2 text-white rounded-lg font-semibold">
                   {convInModifica ? 'Salva Modifiche' : 'Salva Convocazione'}
@@ -1043,74 +1073,92 @@ export default function ModuloConsiglioDirettivo({
               </button>
             </div>
 
-            <form onSubmit={salvaVerbale} className="space-y-3 text-sm">
-              {!verbInModifica && (
-                <div className="p-2.5 rounded-lg bg-[#EAF0F8] border border-[#C8D6EA] flex flex-wrap items-center justify-between gap-2 text-xs">
-                  <span className="font-bold text-[#1E3A6D]">Modello precompilato:</span>
-                  <select
-                    defaultValue=""
-                    onChange={(e) => {
-                      const tpl = TEMPLATE_VERBALI_CONSIGLIO.find((t) => t.id === e.target.value);
-                      if (!tpl) return;
-                      setOrdineDelGiorno(tpl.ordineDelGiorno);
-                      setDiscussione(tpl.discussione);
-                      if (tpl.deliberaSuggerita) {
-                        setOggettoDelibera(tpl.deliberaSuggerita.oggetto);
-                        setTestoDelibera(tpl.deliberaSuggerita.testoDelibera);
-                      }
-                      notifica(`Modello "${tpl.etichetta}" applicato (liberamente modificabile).`, 'info');
-                    }}
-                    className="flex-1 min-w-[200px] px-2.5 py-1.5 border border-[#C8D6EA] rounded-lg bg-white text-slate-800 font-medium"
-                  >
-                    <option value="">-- Seleziona un modello opzionale --</option>
-                    {TEMPLATE_VERBALI_CONSIGLIO.map((t) => (
-                      <option key={t.id} value={t.id}>
-                        {t.etichetta}
-                      </option>
-                    ))}
-                  </select>
+            <form onSubmit={salvaVerbale} className="space-y-4 text-sm">
+              <HeaderCardInfo
+                infoTitolo="Verbale Consiglio Direttivo e delibere"
+                infoTesto="Usa i modelli precompilati per velocizzare la stesura di OdG e discussione. Dopo il salvataggio del verbale potrai registrare e protocollare le singole delibere CD (es. autorizzazione spese, ammissione soci, convenzioni) richiamabili anche dai Rimborsi Spese."
+              >
+                <div className="text-[11px] font-bold uppercase tracking-wide text-[#1E3A6D]">
+                  Guida redazione verbale e delibere
                 </div>
-              )}
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                <div>
-                  <label className="block text-xs font-bold text-slate-600 mb-1">Protocollo *</label>
-                  <input type="text" required value={protocolloVerb} onChange={(e) => setProtocolloVerb(e.target.value)} className="w-full px-3 py-2 border border-slate-300 rounded-lg font-mono text-xs" />
+              </HeaderCardInfo>
+
+              {/* 01. Modello & dati seduta */}
+              <div className="space-y-2.5 pt-1">
+                <div className="text-[11px] font-bold uppercase tracking-wide text-[#1E3A6D]">
+                  01. Modello &amp; dati seduta *
                 </div>
-                <div>
-                  <label className="block text-xs font-bold text-slate-600 mb-1">N. Verbale *</label>
-                  <input type="text" required value={numeroVerbale} onChange={(e) => setNumeroVerbale(e.target.value)} className="w-full px-3 py-2 border border-slate-300 rounded-lg font-mono text-xs" />
+                {!verbInModifica && (
+                  <div className="p-2.5 rounded-lg bg-[#EAF0F8] border border-[#C8D6EA] flex flex-wrap items-center justify-between gap-2 text-xs">
+                    <span className="font-bold text-[#1E3A6D]">Modello precompilato:</span>
+                    <select
+                      defaultValue=""
+                      onChange={(e) => {
+                        const tpl = TEMPLATE_VERBALI_CONSIGLIO.find((t) => t.id === e.target.value);
+                        if (!tpl) return;
+                        setOrdineDelGiorno(tpl.ordineDelGiorno);
+                        setDiscussione(tpl.discussione);
+                        if (tpl.deliberaSuggerita) {
+                          setOggettoDelibera(tpl.deliberaSuggerita.oggetto);
+                          setTestoDelibera(tpl.deliberaSuggerita.testoDelibera);
+                        }
+                        notifica(`Modello "${tpl.etichetta}" applicato (liberamente modificabile).`, 'info');
+                      }}
+                      className="flex-1 min-w-[200px] px-2.5 py-1.5 border border-[#C8D6EA] rounded-lg bg-white text-slate-800 font-medium"
+                    >
+                      <option value="">-- Seleziona un modello opzionale --</option>
+                      {TEMPLATE_VERBALI_CONSIGLIO.map((t) => (
+                        <option key={t.id} value={t.id}>
+                          {t.etichetta}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                )}
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <div>
+                    <label className="block text-xs font-bold text-slate-600 mb-1">N. Verbale *</label>
+                    <input type="text" required value={numeroVerbale} onChange={(e) => setNumeroVerbale(e.target.value)} className="w-full px-3 py-2 border border-slate-300 rounded-lg font-mono text-xs" />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-bold text-slate-600 mb-1">Tipo Seduta</label>
+                    <select value={tipoSeduta} onChange={(e) => setTipoSeduta(e.target.value as 'Ordinaria' | 'Straordinaria')} className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white">
+                      <option value="Ordinaria">Ordinaria</option>
+                      <option value="Straordinaria">Straordinaria</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-xs font-bold text-slate-600 mb-1">Protocollo *</label>
+                    <input type="text" required value={protocolloVerb} onChange={(e) => setProtocolloVerb(e.target.value)} className="w-full px-3 py-2 border border-slate-300 rounded-lg font-mono text-xs" />
+                  </div>
                 </div>
+
+                <div className="grid grid-cols-3 gap-3">
+                  <div>
+                    <label className="block text-xs font-bold text-slate-600 mb-1">Data *</label>
+                    <input type="date" required value={dataSeduta} onChange={(e) => setDataSeduta(e.target.value)} className="w-full px-3 py-2 border border-slate-300 rounded-lg" />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-bold text-slate-600 mb-1">Inizio</label>
+                    <input type="time" value={oraInizio} onChange={(e) => setOraInizio(e.target.value)} className="w-full px-3 py-2 border border-slate-300 rounded-lg" />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-bold text-slate-600 mb-1">Fine</label>
+                    <input type="time" value={oraFine} onChange={(e) => setOraFine(e.target.value)} className="w-full px-3 py-2 border border-slate-300 rounded-lg" />
+                  </div>
+                </div>
+
                 <div>
-                  <label className="block text-xs font-bold text-slate-600 mb-1">Tipo Seduta</label>
-                  <select value={tipoSeduta} onChange={(e) => setTipoSeduta(e.target.value as 'Ordinaria' | 'Straordinaria')} className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white">
-                    <option value="Ordinaria">Ordinaria</option>
-                    <option value="Straordinaria">Straordinaria</option>
-                  </select>
+                  <label className="block text-xs font-bold text-slate-600 mb-1">Luogo</label>
+                  <input type="text" value={luogo} onChange={(e) => setLuogo(e.target.value)} className="w-full px-3 py-2 border border-slate-300 rounded-lg" />
                 </div>
               </div>
 
-              <div className="grid grid-cols-3 gap-3">
-                <div>
-                  <label className="block text-xs font-bold text-slate-600 mb-1">Data *</label>
-                  <input type="date" required value={dataSeduta} onChange={(e) => setDataSeduta(e.target.value)} className="w-full px-3 py-2 border border-slate-300 rounded-lg" />
+              {/* 02. Presenti alla seduta */}
+              <div className="border-t border-slate-200 pt-3.5 space-y-2">
+                <div className="text-[11px] font-bold uppercase tracking-wide text-[#1E3A6D]">
+                  02. Presenti alla seduta ({presentiIds.length})
                 </div>
-                <div>
-                  <label className="block text-xs font-bold text-slate-600 mb-1">Inizio</label>
-                  <input type="time" value={oraInizio} onChange={(e) => setOraInizio(e.target.value)} className="w-full px-3 py-2 border border-slate-300 rounded-lg" />
-                </div>
-                <div>
-                  <label className="block text-xs font-bold text-slate-600 mb-1">Fine</label>
-                  <input type="time" value={oraFine} onChange={(e) => setOraFine(e.target.value)} className="w-full px-3 py-2 border border-slate-300 rounded-lg" />
-                </div>
-              </div>
-
-              <div>
-                <label className="block text-xs font-bold text-slate-600 mb-1">Luogo</label>
-                <input type="text" value={luogo} onChange={(e) => setLuogo(e.target.value)} className="w-full px-3 py-2 border border-slate-300 rounded-lg" />
-              </div>
-
-              <div>
-                <label className="block text-xs font-bold text-slate-600 mb-1">Presenti alla Seduta</label>
                 <div className="max-h-32 overflow-y-auto border border-slate-200 rounded-lg divide-y divide-slate-100">
                   {[...soci]
                     .sort((a, b) => a.cognome.localeCompare(b.cognome))
@@ -1123,17 +1171,23 @@ export default function ModuloConsiglioDirettivo({
                 </div>
               </div>
 
-              <div>
-                <label className="block text-xs font-bold text-slate-600 mb-1">Ordine del Giorno *</label>
-                <textarea rows={2} required value={ordineDelGiorno} onChange={(e) => setOrdineDelGiorno(e.target.value)} className="w-full px-3 py-2 border border-slate-300 rounded-lg" />
+              {/* 03. Ordine del Giorno & discussione */}
+              <div className="border-t border-slate-200 pt-3.5 space-y-2.5">
+                <div className="text-[11px] font-bold uppercase tracking-wide text-[#1E3A6D]">
+                  03. Ordine del Giorno &amp; discussione *
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-slate-600 mb-1">Ordine del Giorno *</label>
+                  <textarea rows={2} required value={ordineDelGiorno} onChange={(e) => setOrdineDelGiorno(e.target.value)} className="w-full px-3 py-2 border border-slate-300 rounded-lg" />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-bold text-slate-600 mb-1">Sintesi Discussione</label>
+                  <textarea rows={2} value={discussione} onChange={(e) => setDiscussione(e.target.value)} className="w-full px-3 py-2 border border-slate-300 rounded-lg" />
+                </div>
               </div>
 
-              <div>
-                <label className="block text-xs font-bold text-slate-600 mb-1">Sintesi Discussione</label>
-                <textarea rows={2} value={discussione} onChange={(e) => setDiscussione(e.target.value)} className="w-full px-3 py-2 border border-slate-300 rounded-lg" />
-              </div>
-
-              <div className="flex justify-end gap-2 pt-2">
+              <div className="flex justify-end gap-2 pt-3 border-t border-slate-200">
                 <button type="button" onClick={() => { setVerbInModifica(null); setModaleVerbaleAperto(false); }} className="px-4 py-2 border border-slate-300 rounded-lg text-slate-700">
                   Annulla
                 </button>
@@ -1170,6 +1224,15 @@ export default function ModuloConsiglioDirettivo({
                 <X className="w-5 h-5" />
               </button>
             </div>
+
+            <HeaderCardInfo
+              infoTitolo="Invio WhatsApp ai membri del Consiglio"
+              infoTesto="I destinatari sono selezionati automaticamente tra le cariche attive del Consiglio Direttivo. Puoi modificare testo e titolo prima di copiare o aprire la chat WhatsApp verso ciascun consigliere."
+            >
+              <div className="text-[11px] font-bold uppercase tracking-wide text-emerald-800">
+                Guida invio convocazione CD via WhatsApp
+              </div>
+            </HeaderCardInfo>
 
             <div className="p-3 rounded-lg bg-blue-50 border border-blue-200 text-xs text-blue-950 flex flex-wrap items-center justify-between gap-2">
               <span>

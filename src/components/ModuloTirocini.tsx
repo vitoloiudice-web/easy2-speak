@@ -1309,8 +1309,12 @@ export default function ModuloTirocini({
 
               {tabEditor === 'dati' && (
                 <div className="space-y-5 text-xs">
-                  {/* Regime, Stato e Protocollo */}
-                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 bg-[#F8FAFC] p-3.5 rounded-xl border border-[#DDE3ED]">
+                  {/* 01. Regime, Stato e Protocollo */}
+                  <div className="space-y-2.5">
+                    <div className="font-bold text-[#1E3A6D] uppercase tracking-wider text-[11px]">
+                      01. Regime, stato &amp; protocollo
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 bg-[#F8FAFC] p-3.5 rounded-xl border border-[#DDE3ED]">
                     <div>
                       <label className="block font-semibold text-slate-700 mb-1">
                         Tipologia {renderInfoBtn('tipologia')}
@@ -1392,11 +1396,12 @@ export default function ModuloTirocini({
                       {renderInfoBox('protocollo')}
                     </div>
                   </div>
+                  </div>
 
-                  {/* Tirocinante */}
-                  <div className="space-y-2.5">
-                    <div className="font-bold text-[#1E3A6D] uppercase tracking-wide text-[11px]">
-                      Anagrafica Tirocinante
+                  {/* 02. Tirocinante */}
+                  <div className="pt-4 border-t border-slate-200 space-y-2.5">
+                    <div className="font-bold text-[#1E3A6D] uppercase tracking-wider text-[11px]">
+                      02. Anagrafica tirocinante &amp; eventuale tutore
                     </div>
                     <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
                       <div>
@@ -1506,10 +1511,10 @@ export default function ModuloTirocini({
                     )}
                   </div>
 
-                  {/* Soggetto Promotore */}
-                  <div className="space-y-2.5">
-                    <div className="font-bold text-[#1E3A6D] uppercase tracking-wide text-[11px]">
-                      Soggetto Promotore (Ente Formativo) {renderInfoBtn('promotore')}
+                  {/* 03. Soggetto Promotore */}
+                  <div className="pt-4 border-t border-slate-200 space-y-2.5">
+                    <div className="font-bold text-[#1E3A6D] uppercase tracking-wider text-[11px]">
+                      03. Soggetto promotore (ente formativo) {renderInfoBtn('promotore')}
                     </div>
                     {renderInfoBox('promotore')}
                     <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
@@ -1586,11 +1591,12 @@ export default function ModuloTirocini({
                     </div>
                   </div>
 
-                  {/* Tutor Ospitante */}
-                  <div className="space-y-2.5 bg-[#EAF0F8]/50 border border-[#C8D6EA] p-3.5 rounded-xl">
-                    <div className="font-bold text-[#1E3A6D] uppercase tracking-wide text-[11px]">
-                      Tutor Ospitante Qualificabile (Presidente / Consiglio Direttivo) {renderInfoBtn('tutorOspitante')}
+                  {/* 04. Tutor Ospitante */}
+                  <div className="pt-4 border-t border-slate-200 space-y-2.5">
+                    <div className="font-bold text-[#1E3A6D] uppercase tracking-wider text-[11px]">
+                      04. Tutor ospitante qualificabile (Presidente / CD) {renderInfoBtn('tutorOspitante')}
                     </div>
+                    <div className="space-y-2.5 bg-[#EAF0F8]/50 border border-[#C8D6EA] p-3.5 rounded-xl">
                     {renderInfoBox('tutorOspitante')}
                     <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
                       <div>
@@ -1645,11 +1651,12 @@ export default function ModuloTirocini({
                       </div>
                     </div>
                   </div>
+                  </div>
 
-                  {/* Periodo, Orario e Indennità */}
-                  <div className="space-y-2.5">
-                    <div className="font-bold text-[#1E3A6D] uppercase tracking-wide text-[11px]">
-                      Periodo, Orario &amp; Indennità Mensile
+                  {/* 05. Periodo, Orario e Indennità */}
+                  <div className="pt-4 border-t border-slate-200 space-y-2.5">
+                    <div className="font-bold text-[#1E3A6D] uppercase tracking-wider text-[11px]">
+                      05. Periodo, orario &amp; indennità mensile
                     </div>
                     <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
                       <div>
@@ -1755,11 +1762,11 @@ export default function ModuloTirocini({
                     )}
                   </div>
 
-                  {/* Polizze & UNILAV */}
-                  <div className="space-y-2.5">
+                  {/* 06. Polizze & UNILAV */}
+                  <div className="pt-4 border-t border-slate-200 space-y-2.5">
                     <div className="flex flex-wrap items-center justify-between gap-2">
-                      <div className="font-bold text-[#1E3A6D] uppercase tracking-wide text-[11px]">
-                        Assicurazioni (INAIL + RCT), Sicurezza &amp; UNILAV
+                      <div className="font-bold text-[#1E3A6D] uppercase tracking-wider text-[11px]">
+                        06. Assicurazioni (INAIL + RCT), sicurezza &amp; UNILAV
                       </div>
                       {polizzeDisponibili.length > 0 && (
                         <select
@@ -1955,8 +1962,12 @@ export default function ModuloTirocini({
                     </div>
                   </div>
 
-                  {/* Collegamento Rapporti & Note */}
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  {/* 07. Collegamento Rapporti & Note */}
+                  <div className="pt-4 border-t border-slate-200 space-y-2.5">
+                    <div className="font-bold text-[#1E3A6D] uppercase tracking-wider text-[11px]">
+                      07. Collegamento rapporti &amp; note interne
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div>
                       <label className="block font-semibold text-slate-700 mb-1">
                         Collega a Rapporto / Contratto esistente (opz.) {renderInfoBtn('rapportoId')}
@@ -2011,6 +2022,7 @@ export default function ModuloTirocini({
                         className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg"
                       />
                     </div>
+                  </div>
                   </div>
 
                   {editingId && (() => {
