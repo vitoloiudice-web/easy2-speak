@@ -2,7 +2,7 @@
 
 - **Progetto**: E2S gestionale (`Easy2Speak APS`)
 - **Generato il**: 2026-12-27
-- **Documenti accorpati**: 28 (ordinati cronologicamente per **data** e **numero**, `PROJECT_STATE.md` escluso e mantenuto separato)
+- **Documenti accorpati**: 29 (ordinati cronologicamente per **data** e **numero**, `PROJECT_STATE.md` escluso e mantenuto separato)
 
 ## Indice Cronologico
 
@@ -34,6 +34,7 @@
 26. **2026-12-27** — **Richiesta #84** (`DOCUMENTAZIONE_RICHIESTA_84_2026-12-27.md`) → [#2026-12-27-richiesta-84](#2026-12-27-richiesta-84)
 27. **2026-12-27** — **Richiesta #85** (`DOCUMENTAZIONE_RICHIESTA_85_2026-12-27.md`) → [#2026-12-27-richiesta-85](#2026-12-27-richiesta-85)
 28. **2026-12-27** — **Richiesta #86** (`DOCUMENTAZIONE_RICHIESTA_86_2026-12-27.md`) → [#2026-12-27-richiesta-86](#2026-12-27-richiesta-86)
+29. **2026-12-27** — **Richiesta #90 / #91** (`Agenda & Google Calendar Sync`) → [#2026-12-27-richiesta-90](#2026-12-27-richiesta-90)
 
 ---
 <a id="2026-12-14-sprint-1"></a>
@@ -1230,3 +1231,58 @@ Riordino UX trasversale dell'intera applicazione **E2S gestionale (`Easy2Speak A
 
 ## 6. Note Operative Residue
 - Resta invariata la nota di deploy manuale di `firestore.rules` su Console Firebase (progetto `easy2-speak`).
+
+---
+
+<a id="2026-12-27-richiesta-90"></a>
+## 29. 2026-12-27 — Richiesta #90 / #91
+> **Origine**: Sessione diretta (`#90` / `#91`)  |  **Data**: `2026-12-27`  |  **Numero**: `90–91`
+
+# Documentazione Sprint — Sezione `Agenda` & Google Calendar Sync (`#90` / `#91`, 2026-12-27)
+
+## 1. Oggetto
+Introdotta nuova sezione **`Agenda`** subito dopo **`Cruscotto`** nella sidebar desktop e nella barra mobile, raggruppata con **`Eventi & Turni`** (spostato dal gruppo `soci-organi`), con sincronizzazione bidirezionale verso **Google Calendar** dell'account associativo **Easy2Speak APS** collegato all'email Gmail in `Anagrafica Ente`.
+
+## 2. Passaggi Implementati in Ordine
+
+1. **Configurazione OAuth Google Calendar (progetto `easy2-speak`)**:
+   - Turno 1 (`#90`): avviato flusso `set_up_oauth` con conferma UI (`userConfirmedInUI: false`) richiedendo gli scope minimi (`calendar.events`, `calendar.calendarlist.readonly`).
+   - Turno 2 (`#90`): completata attivazione su `easy2-speak` (`brand_name: "E2S"`, `project_number: 1063946691099`, `userConfirmedInUI: true`).
+   - Turno 3 (`#91`): aggiornati e persistiti tramite `set_up_oauth` tutti i **17 scope Google Calendar** approvati dall'utente nel pannello integrazioni (`calendar`, `calendar.acls`, `calendar.acls.readonly`, `calendar.app.created`, `calendar.calendarlist`, `calendar.calendarlist.readonly`, `calendar.calendars`, `calendar.calendars.readonly`, `calendar.events`, `calendar.events.freebusy`, `calendar.events.owned`, `calendar.events.owned.readonly`, `calendar.events.public.readonly`, `calendar.events.readonly`, `calendar.freebusy`, `calendar.readonly`, `calendar.settings.readonly`).
+
+2. **Creazione helper API & Auth (`src/utils/googleCalendar.ts`)**:
+   - Riutilizza esclusivamente l'istanza `auth` esistente da `src/firebase.ts` (zero chiamate `initializeApp` duplicate).
+   - Mantiene `accessToken` e `googleEmail` **solo in memoria** (`cachedAccessToken`, `cachedGoogleEmail`), mai in `localStorage`/`sessionStorage`; azzerati con `clearGoogleCalendarSession()` su logout, disconnessione manuale o risposta HTTP `401`.
+   - Usa `anagraficaEnte.email` validato come `login_hint` (`prompt: 'select_account'`).
+   - Gestisce login senza interrompere la sessione Email/Password del gestionale (`linkWithPopup` se non collegato, `reauthenticateWithPopup` se già collegato, recupero token via `GoogleAuthProvider.credentialFromError` su `auth/credential-already-in-use`, fallback `signInWithPopup` con cambio account esplicito).
+   - Implementate funzioni REST client-side con `Authorization: Bearer <token>`: `fetchGoogleCalendars`, `fetchGoogleEvents`, `createGoogleEvent`, `updateGoogleEvent`, `deleteGoogleEvent`, più utility date/orari/permessi (`getGoogleEventDateIso`, `getGoogleEventEndDateInclusive`, `getGoogleEventTimeRange`, `isCalendarWritable`, `getGoogleCalendarDisplayName`).
+   - `GOOGLE_CALENDAR_SCOPES` allineato esattamente ai 17 scope approvati.
+
+3. **Creazione componente UI (`src/components/ModuloAgenda.tsx`)**:
+   - `GuidaModulo` espandibile in testa (`titolo`, `sintesi`, `punti`, `avvisoNormativo`).
+   - `HeaderCardInfo` su tutte le 3 card principali e sulla modale crea/modifica evento Google (4/4 bilanciati).
+   - Struttura a **3 livelli ordinati per dipendenza**:
+     - `01. Connessione account Google associazione`: lettura email da `anagraficaEnte?.email` con link rapido `Modifica Anagrafica`, pulsante ufficiale "Accedi con Google", stato verifica corrispondenza (`match` / `mismatch` / `missing`), selettore calendario Google attivo (auto-selezione del calendario ente o `primary`), pulsanti `Sincronizza`, `Cambia account`, `Disconnetti`. Nessun dato fake/mock prima del collegamento.
+     - `02. Vista agenda mensile`: griglia mensile interattiva (`Oggi`, mese prec./succ., skeleton di caricamento per Google Calendar) che sovrappone eventi live Google (blu) ed eventi reali Firestore da `Eventi & Turni` (verde); click giorno per filtrare il dettaglio.
+     - `03. Eventi del periodo / giorno selezionato`: filtri `Tutti` / `Google Calendar` / `Eventi & Turni`, conteggio turni `coperti/tot`, badge `Presente su Google`, link `<a target="_blank" rel="noopener noreferrer">` verso Google Calendar, pulsanti `Apri Eventi & Turni`, `Nuovo Evento Google`, `Modifica`, `Elimina`, `Pubblica su Google` (da E2S → Google).
+   - Modale Crea/Modifica Evento Google in 3 livelli (`01. Titolo & calendario *`, `02. Data & orario *`, `03. Luogo & descrizione (opzionali)`) con supporto eventi `Intera giornata` e fuso `Europe/Rome`.
+   - Tutte le operazioni mutanti o distruttive su Google Calendar (`create`, `update`, `delete`, pubblicazione E2S → Google) sono bloccate da conferma esplicita `conferma()` di `DialogProvider` (zero `window.confirm`, `window.alert`, `window.open`).
+
+4. **Aggiornamento navigazione & lifecycle (`src/App.tsx`)**:
+   - Aggiunto `'agenda'` al tipo `ModuloAttivo` e importati `ModuloAgenda`, `clearGoogleCalendarSession`, `CalendarDays`.
+   - Inserito nuovo gruppo `agenda-eventi` subito dopo `top` (`Cruscotto`) con `Agenda` + `Eventi & Turni` (`eventi` rimosso da `soci-organi`), sincronizzato anche sulla bottom-nav mobile.
+   - Aggiunto `clearGoogleCalendarSession()` in `onAuthStateChanged` quando `!currentUser`.
+   - Render `<ModuloAgenda>` collegato a `eventi`, `turni`, `anagraficaEnte`, `onApriEventi`, `onApriAnagrafica`.
+
+5. **Fix pre-verifica**:
+   - Allineate le props di `<GuidaModulo>` in `ModuloAgenda.tsx` (`cosE`/`comeSiUsa` → `sintesi`/`punti`).
+
+## 3. File Non Modificati (Invariati / Cristallizzati)
+- `src/types.ts`, `firestore.rules`, `firebase-blueprint.json`, `src/utils/backup.ts`, `src/components/ModuloEventiTurni.tsx`, motori PDF (`pdfCore.ts`, `pdfHtmlEngine.ts`, `pdfModelloD.ts`) e tutte le sezioni precedenti (`#70–#86`).
+
+## 4. Verifica Eseguita
+- **`compile_applet` (`vite build`)**: OK (`Build succeeded`).
+- **`lint_applet` (`tsc --noEmit`)**: OK (`0` errori TypeScript).
+- **`RICHIESTA_90_COHERENCE`**: `14/14` OK (`scopes`, zero storage token, zero `window.*` dialog, zero `initializeApp` duplicato, reset token su `401` e sign-out, `conferma()` su mutazioni, posizionamento `agenda-eventi`, rimozione `eventi` da `soci-organi`, wiring `anagraficaEnte.email`, zero `border-l-2`/`border-l-4`, zero `<button>` annidati, `HeaderCardInfo` 4/4, `form` bilanciato).
+- **Verifica scope finali (`#91`)**: `SCOPES_COUNT=17`, `SCOPES_SYNC_OK`.
+

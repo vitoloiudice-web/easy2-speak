@@ -61,6 +61,7 @@ import ModuloRimborsiSpese from './components/ModuloRimborsiSpese';
 import ModuloRunts from './components/ModuloRunts';
 import ModuloVolontariTessere from './components/ModuloVolontariTessere';
 import ModuloEventiTurni from './components/ModuloEventiTurni';
+import ModuloAgenda from './components/ModuloAgenda';
 import ModuloCostituzioneStatuto from './components/ModuloCostituzioneStatuto';
 import ModuloCariche from './components/ModuloCariche';
 import ModuloAssembleaSoci from './components/ModuloAssembleaSoci';
@@ -78,10 +79,11 @@ import {
   formatIndirizzoSedeLegale,
   setAnagraficaEnteStampa,
 } from './utils/stampa';
+import { clearGoogleCalendarSession } from './utils/googleCalendar';
 import { DialogProvider } from './components/DialogProvider';
 import { PWAInstallButton } from './components/PWAInstallButton';
 import {
-  Users, Wallet, HeartHandshake, FileSpreadsheet, CalendarRange,
+  Users, Wallet, HeartHandshake, FileSpreadsheet, CalendarDays, CalendarRange,
   Award, Landmark, FileText, Briefcase, Receipt, BookMarked,
   LogOut, Wifi, WifiOff, ShieldCheck, LayoutDashboard, DatabaseBackup,
   ReceiptText, Scale, Building2, UploadCloud, Pencil, GraduationCap
@@ -89,6 +91,7 @@ import {
 
 type ModuloAttivo =
   | 'dashboard'
+  | 'agenda'
   | 'soci'
   | 'primanota'
   | 'rimborsi'
@@ -177,6 +180,9 @@ export default function App() {
 
   useEffect(() => {
     const unsubAuth = onAuthStateChanged(auth, (currentUser) => {
+      if (!currentUser) {
+        clearGoogleCalendarSession();
+      }
       setUser(currentUser);
       setLoading(false);
     });
@@ -809,6 +815,15 @@ export default function App() {
       items: [{ id: 'dashboard', label: 'Cruscotto', icon: <LayoutDashboard className="w-4 h-4 shrink-0" /> }],
     },
     {
+      id: 'agenda-eventi',
+      grouped: true,
+      mobileBgClass: 'bg-[#E6F4F7] border-[#B8DDE6]',
+      items: [
+        { id: 'agenda', label: 'Agenda', icon: <CalendarDays className="w-4 h-4 shrink-0" /> },
+        { id: 'eventi', label: 'Eventi & Turni', icon: <CalendarRange className="w-4 h-4 shrink-0" /> },
+      ],
+    },
+    {
       id: 'soci-organi',
       grouped: true,
       mobileBgClass: 'bg-[#EAF0F8] border-[#C8D6EA]',
@@ -817,7 +832,6 @@ export default function App() {
         { id: 'cariche', label: 'Cariche', icon: <Award className="w-4 h-4 shrink-0" /> },
         { id: 'volontari', label: 'Volontari & QR', icon: <HeartHandshake className="w-4 h-4 shrink-0" /> },
         { id: 'tirocini', label: 'Tirocini', icon: <GraduationCap className="w-4 h-4 shrink-0" /> },
-        { id: 'eventi', label: 'Eventi & Turni', icon: <CalendarRange className="w-4 h-4 shrink-0" /> },
       ],
     },
     {
@@ -1632,6 +1646,15 @@ export default function App() {
               tirocini={tirocini}
               protocolliEsistenti={protocolliEsistenti}
               onApriTirocini={() => setModulo('tirocini')}
+            />
+          )}
+          {modulo === 'agenda' && (
+            <ModuloAgenda
+              eventi={eventi}
+              turni={turni}
+              anagraficaEnte={anagraficaEnte}
+              onApriEventi={() => setModulo('eventi')}
+              onApriAnagrafica={() => setModaleAnagraficaAperto(true)}
             />
           )}
           {modulo === 'eventi' && (
