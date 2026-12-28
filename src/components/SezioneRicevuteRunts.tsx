@@ -37,12 +37,12 @@ import {
   Edit2,
   Gift,
   Plus,
-  Printer,
   Receipt,
   Search,
   Trash2,
   X,
 } from 'lucide-react';
+import { BottoneStampa } from './ui/BottoneStampa';
 import { CardComprimibileInfo, HeaderCardInfo } from './ui/CardComprimibileInfo';
 
 interface Props {
@@ -711,13 +711,11 @@ export default function SezioneRicevuteRunts({
                     <div className="flex flex-wrap items-center gap-1.5 shrink-0">
                       {ricAttiva ? (
                         <>
-                          <button
-                            type="button"
+                          <BottoneStampa
+                            size="xs"
                             onClick={() => stampaRicevutaDaSnapshot(ricAttiva, anagraficaEnte)}
-                            className="inline-flex items-center gap-1 px-2.5 py-1.5 bg-[#EAF0F8] hover:bg-[#D9E4F4] text-[#1E3A6D] rounded-lg font-semibold cursor-pointer"
-                          >
-                            <Printer className="w-3.5 h-3.5" /> Ristampa
-                          </button>
+                            title="Ristampa ricevuta"
+                          />
                           <button
                             type="button"
                             onClick={() => {
@@ -730,15 +728,12 @@ export default function SezioneRicevuteRunts({
                           </button>
                         </>
                       ) : (
-                        <button
-                          type="button"
+                        <BottoneStampa
+                          size="xs"
                           disabled={operazioneInCorso === m.id}
                           onClick={() => emettiRicevutaDaMovimento(m)}
-                          className="inline-flex items-center gap-1 px-3 py-1.5 bg-[#1E3A6D] hover:bg-[#294982] disabled:opacity-50 text-white rounded-lg font-semibold cursor-pointer"
-                        >
-                          <Printer className="w-3.5 h-3.5" />
-                          {operazioneInCorso === m.id ? 'Emissione...' : 'Emetti & Stampa'}
-                        </button>
+                          title={operazioneInCorso === m.id ? 'Emissione in corso...' : 'Emetti e stampa ricevuta'}
+                        />
                       )}
                     </div>
                   </div>
@@ -913,13 +908,11 @@ export default function SezioneRicevuteRunts({
                     </div>
                   </div>
                   <div className="flex items-center gap-1.5 shrink-0">
-                    <button
-                      type="button"
+                    <BottoneStampa
+                      size="xs"
                       onClick={() => stampaRicevutaDaSnapshot(r, anagraficaEnte)}
-                      className="inline-flex items-center gap-1 px-2.5 py-1.5 bg-slate-100 hover:bg-[#EAF0F8] text-[#1E3A6D] rounded-lg font-semibold cursor-pointer"
-                    >
-                      <Printer className="w-3.5 h-3.5" /> Ristampa
-                    </button>
+                      title="Ristampa ricevuta"
+                    />
                     {r.stato === 'emessa' && (
                       <button
                         type="button"
@@ -1283,13 +1276,11 @@ export default function SezioneRicevuteRunts({
                     <div className="flex flex-wrap items-center gap-1.5 shrink-0">
                       {ricAttiva ? (
                         <>
-                          <button
-                            type="button"
+                          <BottoneStampa
+                            size="xs"
                             onClick={() => stampaRicevutaDaSnapshot(ricAttiva, anagraficaEnte)}
-                            className="inline-flex items-center gap-1 px-2.5 py-1.5 bg-[#EAF0F8] hover:bg-[#D9E4F4] text-[#1E3A6D] rounded-lg font-semibold cursor-pointer"
-                          >
-                            <Printer className="w-3.5 h-3.5" /> Ristampa
-                          </button>
+                            title="Ristampa ricevuta erogazione in natura"
+                          />
                           <button
                             type="button"
                             onClick={() => {
@@ -1302,15 +1293,12 @@ export default function SezioneRicevuteRunts({
                           </button>
                         </>
                       ) : (
-                        <button
-                          type="button"
+                        <BottoneStampa
+                          size="xs"
                           disabled={operazioneInCorso === er.id}
                           onClick={() => emettiRicevutaNatura(er)}
-                          className="inline-flex items-center gap-1 px-2.5 py-1.5 bg-[#1B7A54] hover:bg-[#166646] disabled:opacity-50 text-white rounded-lg font-semibold cursor-pointer"
-                        >
-                          <Printer className="w-3.5 h-3.5" />
-                          {operazioneInCorso === er.id ? 'Emissione...' : 'Emetti Ricevuta Natura'}
-                        </button>
+                          title={operazioneInCorso === er.id ? 'Emissione in corso...' : 'Emetti e stampa ricevuta in natura'}
+                        />
                       )}
                       <button
                         type="button"

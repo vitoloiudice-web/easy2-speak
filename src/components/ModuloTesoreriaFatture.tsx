@@ -16,6 +16,7 @@ import {
 } from '../utils/contabilita';
 import { ETICHETTE_CATEGORIA_RAPPORTO } from '../utils/rapporti';
 import {
+  calcolaEtichettaAnnoMese,
   escapeHtml,
   formatDenominazioneEnte,
   getAnagraficaEnteStampa,
@@ -36,7 +37,6 @@ import { useDialog } from './DialogProvider';
 import {
   Receipt,
   Plus,
-  Printer,
   Download,
   Trash2,
   CheckCircle2,
@@ -54,6 +54,7 @@ import {
 import { BarraDistribuzione, PALETTE_RIPOSANTE } from './ui/GraficiAssociativi';
 import { GuidaModulo } from './ui/GuidaModulo';
 import { HeaderCardInfo } from './ui/CardComprimibileInfo';
+import { BottoneStampa } from './ui/BottoneStampa';
 
 interface Props {
   fatture: FatturaTesoriere[];
@@ -225,6 +226,73 @@ export default function ModuloTesoreriaFatture({
       })
       .sort((a, b) => (b.dataEmissione || '').localeCompare(a.dataEmissione || ''));
   }, [fatture, statiFatture, filtroDirezione, filtroStato, filtroAnno, filtroAcronimo, ricerca]);
+
+  const stampaElencoFatture = () => {
+    const ordinati = [...fattureFiltrate].sort((a, b) => {
+      const cmp = (a.dataEmissione || '').localeCompare(b.dataEmissione || '');
+      if (cmp !== 0) return cmp;
+      return (a.numeroFattura || '').localeCompare(b.numeroFattura || '');
+    });
+    const annoMese = calcolaEtichettaAnnoMese(
+      ordinati.map((f) => f.dataEmissione),
+      filtroAnno
+    );
+    const totale = ordinati.reduce((acc, f) => {
+      const isNc = getTipoDocumentoFattura(f) === 'nota_credito';
+      return acc + (isNc ? -Math.abs(f.totaleDocumento || 0) : f.totaleDocumento || 0);
+    }, 0);
+    const righeHtml = ordinati
+      .map((f) => {
+        const sc = statiFatture.get(f.id);
+        const dirTxt = f.direzione === 'emessa_vs_terzi' ? 'Emessa' : 'Ricevuta';
+        const tipoDoc = getTipoDocumentoFattura(f).toUpperCase().replace('_', ' ');
+        return `
+          <tr>
+            <td class="pdf-nowrap">${escapeHtml(f.dataEmissione)}</td>
+            <td class="pdf-nowrap">${escapeHtml(f.protocollo || '—')}</td>
+            <td class="pdf-nowrap">${escapeHtml(f.numeroFattura || '—')}</td>
+            <td>${escapeHtml(dirTxt)} · ${escapeHtml(tipoDoc)}</td>
+            <td>${escapeHtml(f.soggettoTerzo || '—')}${f.cfPivaTerzo ? `<br /><small>${escapeHtml(f.cfPivaTerzo)}</small>` : ''}</td>
+            <td class="pdf-nowrap">${escapeHtml(sc ? sc.statoScadenza.toUpperCase() : f.statoPagamento.toUpperCase())}</td>
+            <td class="pdf-text-right pdf-nowrap"><strong>${escapeHtml(formatEuro(f.totaleDocumento || 0))}</strong></td>
+          </tr>
+        `;
+      })
+      .join('');
+
+    const corpoHtml = `
+      <table>
+        <thead>
+          <tr>
+            <th>Data</th>
+            <th>Protocollo</th>
+            <th>Numero</th>
+            <th>Tipo</th>
+            <th>Controparte</th>
+            <th>Stato</th>
+            <th class="pdf-text-right">Totale</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${righeHtml || '<tr><td colspan="7" class="pdf-empty">Nessun documento trovato per i filtri selezionati.</td></tr>'}
+        </tbody>
+        <tfoot>
+          <tr>
+            <th colspan="6" class="pdf-text-right">Totale netto documenti (note di credito dedotte)</th>
+            <th class="pdf-text-right pdf-nowrap">${escapeHtml(formatEuro(totale))}</th>
+          </tr>
+        </tfoot>
+      </table>
+    `;
+
+    stampaDocumentoHtml('Elenco Fatture & Documenti', corpoHtml, {
+      orientamento: 'portrait',
+      mostraIntestazioneStandard: true,
+      nomeFilePdf: `Fatture_${filtroAcronimo}_${annoMese}.pdf`,
+      sottotitolo: `Protocollo: <strong>${escapeHtml(filtroAcronimo)}</strong> · Periodo: <strong>${escapeHtml(annoMese)}</strong> · Documenti: <strong>${ordinati.length}</strong>`,
+      stiliExtra: 'table { font-size: 8px; } th, td { padding: 4px 5px; }',
+    });
+  };
 
   const riepilogoKpi = useMemo(() => {
     let totaleEmesso = 0;
@@ -956,6 +1024,28 @@ export default function ModuloTesoreriaFatture({
 
   return (
     <div className="space-y-5">
+      <GuidaModulo
+        titolo="Guida Rapida Fatture, Pro-Forma, Note di Credito & Cavallo d'Anno"
+        sintesi="Come gestire pagamenti in ritardo o tra dicembre e gennaio in piena compliance RUNTS"
+        punti={[
+          {
+            titolo: 'Pro-Forma (Art. 6 DPR 633/72)',
+            dettaglio:
+              'Emetti una Pro-Forma prima di incassare per evitare di inviare allo SdI documenti non ancora pagati. Dopo il bonifico convertila con un clic in Fattura TD01.',
+          },
+          {
+            titolo: 'Incassi Tardivi & Acconti',
+            dettaglio:
+              'Usa il bottone "Registra Incasso/Pagamento" indicando la data reale dell’operazione bancaria: ogni acconto si somma senza duplicare protocolli.',
+          },
+          {
+            titolo: 'Passaggio tra Anno e Successivo',
+            dettaglio:
+              'Una fattura emessa a dicembre e pagata a gennaio entra nel Modello D RUNTS dell’anno di incasso reale e resta visibile nei Crediti/Debiti al 31/12.',
+          },
+        ]}
+      />
+
       {/* KPI TESORERIA */}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
         <div className="bg-white p-4 rounded-xl border border-[#DDE3ED]">
@@ -1017,28 +1107,6 @@ export default function ModuloTesoreriaFatture({
               Math.max(0, riepilogoKpi.totaleEmesso - riepilogoKpi.creditiAperti)
             ),
             onClick: () => setFiltroStato('saldate'),
-          },
-        ]}
-      />
-
-      <GuidaModulo
-        titolo="Guida rapida Fatture, Pro-Forma, Note di Credito e Cavallo d'Anno"
-        sintesi="Come gestire pagamenti in ritardo o tra dicembre e gennaio in piena compliance RUNTS"
-        punti={[
-          {
-            titolo: 'Pro-Forma (Art. 6 DPR 633/72)',
-            dettaglio:
-              'Emetti una Pro-Forma prima di incassare per evitare di inviare allo SdI documenti non ancora pagati. Dopo il bonifico convertila con un clic in Fattura TD01.',
-          },
-          {
-            titolo: 'Incassi Tardivi & Acconti',
-            dettaglio:
-              'Usa il bottone "Registra Incasso/Pagamento" indicando la data reale dell’operazione bancaria: ogni acconto si somma senza duplicare protocolli.',
-          },
-          {
-            titolo: 'Passaggio tra Anno e Successivo',
-            dettaglio:
-              'Una fattura emessa a dicembre e pagata a gennaio entra nel Modello D RUNTS dell’anno di incasso reale e resta visibile nei Crediti/Debiti al 31/12.',
           },
         ]}
       />
@@ -1303,14 +1371,11 @@ export default function ModuloTesoreriaFatture({
                             <Download className="w-4 h-4" />
                           </button>
                         )}
-                        <button
-                          type="button"
+                        <BottoneStampa
+                          size="xs"
                           onClick={() => stampaFattura(f)}
-                          className="p-1.5 text-slate-700 hover:bg-slate-100 rounded-lg inline-flex items-center"
                           title="Stampa documento"
-                        >
-                          <Printer className="w-4 h-4" />
-                        </button>
+                        />
                         <button
                           type="button"
                           onClick={() => apriModificaFattura(f)}
@@ -1334,6 +1399,15 @@ export default function ModuloTesoreriaFatture({
               )}
             </tbody>
           </table>
+        </div>
+        <div className="px-4 py-3 border-t border-slate-200 bg-slate-50/70 flex flex-wrap items-center justify-between gap-2">
+          <span className="text-xs text-slate-600">
+            Documenti visualizzati: <strong>{fattureFiltrate.length}</strong>
+          </span>
+          <BottoneStampa
+            onClick={stampaElencoFatture}
+            title={`Stampa elenco fatture (${filtroAcronimo}) in PDF A4 verticale`}
+          />
         </div>
       </div>
 

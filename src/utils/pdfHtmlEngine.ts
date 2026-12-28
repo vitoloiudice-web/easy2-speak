@@ -10,6 +10,7 @@ import {
   generaEScaricaPdf,
   caricaLogoDataUrl,
   isSlotFirmaLegaleRappresentante,
+  sanitizzaNomeFilePdf,
   sanitizzaTestoPdf,
 } from './pdfCore';
 
@@ -921,6 +922,7 @@ export async function generaPdfDaHtml(params: {
   sedeLegale: string;
   dataOra: string;
   notaFeq?: string;
+  nomeFilePdf?: string;
 }): Promise<Blob> {
   const isLandscape = params.orientamento === 'landscape';
   const baseFontSize = isLandscape ? 7.8 : 8.5;
@@ -998,5 +1000,8 @@ export async function generaPdfDaHtml(params: {
     content: [headerNode, ...bodyContent],
   };
 
-  return generaEScaricaPdf(docDef, creaNomeFilePdf(params.titolo));
+  const fileName = params.nomeFilePdf
+    ? sanitizzaNomeFilePdf(params.nomeFilePdf)
+    : creaNomeFilePdf(params.titolo);
+  return generaEScaricaPdf(docDef, fileName);
 }

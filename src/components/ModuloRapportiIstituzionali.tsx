@@ -24,7 +24,7 @@ import {
   calcolaStatoRapporti,
   calcolaTrasparenzaLegge124,
 } from '../utils/rapporti';
-import { escapeHtml, stampaDocumentoHtml } from '../utils/stampa';
+import { calcolaEtichettaAnnoMese, escapeHtml, stampaDocumentoHtml } from '../utils/stampa';
 import {
   type AllegatoDocumento,
   type CapitoloBudgetRapporto,
@@ -50,7 +50,6 @@ import {
   Search,
   Edit2,
   Trash2,
-  Printer,
   Paperclip,
   Upload,
   ExternalLink,
@@ -62,6 +61,7 @@ import {
 import { GraficoBarreConfronto, PALETTE_RIPOSANTE } from './ui/GraficiAssociativi';
 import { GuidaModulo } from './ui/GuidaModulo';
 import { HeaderCardInfo } from './ui/CardComprimibileInfo';
+import { BottoneStampa } from './ui/BottoneStampa';
 
 interface Props {
   rapporti: RapportoIstituzionale[];
@@ -250,6 +250,60 @@ export default function ModuloRapportiIstituzionali({
       })
       .sort((a, b) => b.rapporto.dataInizio.localeCompare(a.rapporto.dataInizio));
   }, [statiRapporti, tabCategoria, filtroStato, ricerca]);
+
+  const stampaElencoContratti = () => {
+    const ordinati = [...rapportiFiltrati].sort((a, b) => {
+      const cmp = (a.rapporto.dataInizio || '').localeCompare(b.rapporto.dataInizio || '');
+      if (cmp !== 0) return cmp;
+      return (a.rapporto.denominazioneControparte || '').localeCompare(
+        b.rapporto.denominazioneControparte || ''
+      );
+    });
+    const annoMese = calcolaEtichettaAnnoMese(ordinati.map((st) => st.rapporto.dataInizio));
+    const righeHtml = ordinati
+      .map((st) => {
+        const r = st.rapporto;
+        return `
+          <tr>
+            <td class="pdf-nowrap">${escapeHtml(r.dataInizio || '—')}</td>
+            <td class="pdf-nowrap">${escapeHtml(r.protocollo || '—')}</td>
+            <td>${escapeHtml(ETICHETTE_CATEGORIA_RAPPORTO[r.categoria])}</td>
+            <td><strong>${escapeHtml(r.denominazioneControparte)}</strong><br /><small>${escapeHtml(r.oggetto)}</small></td>
+            <td class="pdf-nowrap">${escapeHtml(r.dataScadenza || '—')}</td>
+            <td class="pdf-nowrap">${escapeHtml(r.stato.toUpperCase())}</td>
+            <td class="pdf-text-right pdf-nowrap">${escapeHtml(formatEuro(st.totaleEntrate))} / ${escapeHtml(formatEuro(st.totaleUscite))}</td>
+          </tr>
+        `;
+      })
+      .join('');
+
+    const corpoHtml = `
+      <table>
+        <thead>
+          <tr>
+            <th>Inizio</th>
+            <th>Protocollo</th>
+            <th>Categoria</th>
+            <th>Controparte / Oggetto</th>
+            <th>Scadenza</th>
+            <th>Stato</th>
+            <th class="pdf-text-right">Entrate / Uscite</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${righeHtml || '<tr><td colspan="7" class="pdf-empty">Nessun rapporto o contratto presente per i filtri selezionati.</td></tr>'}
+        </tbody>
+      </table>
+    `;
+
+    stampaDocumentoHtml('Elenco Rapporti & Contratti', corpoHtml, {
+      orientamento: 'portrait',
+      mostraIntestazioneStandard: true,
+      nomeFilePdf: `Contratti_${tabCategoria}_${annoMese}_${filtroStato}.pdf`,
+      sottotitolo: `Tipo: <strong>${escapeHtml(tabCategoria)}</strong> · Periodo: <strong>${escapeHtml(annoMese)}</strong> · Stato: <strong>${escapeHtml(filtroStato)}</strong> · Elementi: <strong>${ordinati.length}</strong>`,
+      stiliExtra: 'table { font-size: 8px; } th, td { padding: 4px 5px; }',
+    });
+  };
 
   const resetCampiForm = (catDefault: CategoriaRapportoIstituzionale) => {
     setCategoria(catDefault);
@@ -677,6 +731,28 @@ export default function ModuloRapportiIstituzionali({
 
   return (
     <div className="space-y-5">
+      <GuidaModulo
+        titolo="Guida Rapida Rapporti, Banche, Polizze & Progetti PA"
+        sintesi="Come archiviare IBAN, polizze Art. 18, noleggi con franchigie e rendiconti pubblici"
+        punti={[
+          {
+            titolo: 'Banche & Assicurazioni Art. 18',
+            dettaglio:
+              'Salva IBAN, filiale e data aggiornamento firme AML dopo ogni cambio Consiglio. Per le polizze annota numero polizza, massimali e franchigia così da evitare scoperture sui volontari.',
+          },
+          {
+            titolo: 'Enti Pubblici & Legge 124/2017',
+            dettaglio:
+              'Inserisci CUP/CIG, budget per capitoli e scadenza rendiconto. Tutti gli incassi collegati in Prima Nota aggiornano in automatico il contatore trasparenza da 10.000 €/anno.',
+          },
+          {
+            titolo: 'Noleggi, Carburante & Scaglioni',
+            dettaglio:
+              'Per auto, carte carburante, stampanti o tessere associative aggiungi gli scaglioni unitari e i giorni di preavviso disdetta per ricevere avvisi prima del rinnovo tacito.',
+          },
+        ]}
+      />
+
       {/* KPI GENERALI */}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
         <div className="bg-white p-4 rounded-xl border border-slate-200">
@@ -761,28 +837,6 @@ export default function ModuloRapportiIstituzionali({
             valore: kpi.perCategoria.altra_associazione,
             formattedValue: formatEuro(kpi.perCategoria.altra_associazione),
             color: PALETTE_RIPOSANTE.ocra,
-          },
-        ]}
-      />
-
-      <GuidaModulo
-        titolo="Guida rapida Rapporti, Banche, Polizze e Progetti PA"
-        sintesi="Come archiviare IBAN, polizze Art. 18, noleggi con franchigie e rendiconti pubblici"
-        punti={[
-          {
-            titolo: 'Banche & Assicurazioni Art. 18',
-            dettaglio:
-              'Salva IBAN, filiale e data aggiornamento firme AML dopo ogni cambio Consiglio. Per le polizze annota numero polizza, massimali e franchigia così da evitare scoperture sui volontari.',
-          },
-          {
-            titolo: 'Enti Pubblici & Legge 124/2017',
-            dettaglio:
-              'Inserisci CUP/CIG, budget per capitoli e scadenza rendiconto. Tutti gli incassi collegati in Prima Nota aggiornano in automatico il contatore trasparenza da 10.000 €/anno.',
-          },
-          {
-            titolo: 'Noleggi, Carburante & Scaglioni',
-            dettaglio:
-              'Per auto, carte carburante, stampanti o tessere associative aggiungi gli scaglioni unitari e i giorni di preavviso disdetta per ricevere avvisi prima del rinnovo tacito.',
           },
         ]}
       />
@@ -952,13 +1006,10 @@ export default function ModuloRapportiIstituzionali({
                   </div>
 
                   <div className="flex flex-wrap items-center gap-1.5 shrink-0">
-                    <button
-                      type="button"
+                    <BottoneStampa
                       onClick={() => stampaSchedaRapportoA4(st)}
-                      className="inline-flex items-center gap-1 px-2.5 py-1.5 border border-slate-300 hover:bg-slate-50 text-slate-700 rounded-lg text-xs font-semibold"
-                    >
-                      <Printer className="w-3.5 h-3.5" /> Scheda &amp; Rendiconto A4
-                    </button>
+                      title="Stampa Scheda & Rendiconto A4"
+                    />
                     <button
                       type="button"
                       onClick={() => apriModificaRapporto(r)}
@@ -1088,6 +1139,15 @@ export default function ModuloRapportiIstituzionali({
             );
           })
         )}
+        <div className="bg-white rounded-xl border border-slate-200 px-4 py-3 flex flex-wrap items-center justify-between gap-2">
+          <span className="text-xs text-slate-600">
+            Contratti e rapporti visualizzati: <strong>{rapportiFiltrati.length}</strong>
+          </span>
+          <BottoneStampa
+            onClick={stampaElencoContratti}
+            title="Stampa elenco rapporti e contratti in PDF A4 verticale"
+          />
+        </div>
       </div>
 
       {/* MODALE CRUD RAPPORTO ISTITUZIONALE */}

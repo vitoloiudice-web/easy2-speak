@@ -34,7 +34,6 @@ import {
 } from '../utils/stampa';
 import { scaricaPdfModelloD } from '../utils/pdfModelloD';
 import {
-  Printer,
   FileCheck2,
   ArrowLeftRight,
   Vault,
@@ -53,6 +52,7 @@ import {
 import { BarraDistribuzione, PALETTE_RIPOSANTE } from './ui/GraficiAssociativi';
 import { GuidaModulo } from './ui/GuidaModulo';
 import { CardComprimibileInfo } from './ui/CardComprimibileInfo';
+import { BottoneStampa } from './ui/BottoneStampa';
 import { useDialog } from './DialogProvider';
 import SezioneRicevuteRunts from './SezioneRicevuteRunts';
 
@@ -294,6 +294,28 @@ export default function ModuloRunts({
 
   return (
     <div className="space-y-6">
+      <GuidaModulo
+        titolo="Guida Rapida Rendiconto per Cassa (Modello D RUNTS)"
+        sintesi="Spiegazione semplice delle sezioni D.M. 05/03/2020, crediti al 31/12 e L. 124/2017"
+        punti={[
+          {
+            titolo: 'Principio di Cassa Puro',
+            dettaglio:
+              'Il Modello D include solo entrate e uscite pagate o incassate nell’anno scelto. Giroconti e riserve vincolate non alterano i totali.',
+          },
+          {
+            titolo: 'Crediti e Debiti al 31/12',
+            dettaglio:
+              'Le fatture fiscali non ancora saldate entro il 31/12 compaiono nel riquadro azzurro informativo a calce (le Pro-Forma restano escluse).',
+          },
+          {
+            titolo: 'Ricevute Art. 83 & L. 124/2017',
+            dettaglio:
+              'Puoi stampare le ricevute fiscali per erogazioni tracciabili e verificare se i contributi da Enti Pubblici superano i 10.000 €/anno.',
+          },
+        ]}
+      />
+
       {/* INTESTAZIONE E SELETTORE ANNO BILANCIO */}
       <div className="bg-white p-4 rounded-xl border border-slate-200 flex flex-col md:flex-row gap-3 justify-between items-start md:items-center print:hidden">
         <div className="grid grid-cols-1 md:grid-cols-3 gap-2 w-full md:w-auto flex-1">
@@ -324,13 +346,14 @@ export default function ModuloRunts({
           </select>
         </div>
 
-        <button
-          type="button"
+        <BottoneStampa
+          size="md"
           disabled={generazionePdfInCorso}
           onClick={async () => {
             if (generazionePdfInCorso) return;
             setGenerazionePdfInCorso(true);
             try {
+              const movimentiAnno = movimenti.filter((m) => (m.data || '').startsWith(annoBilancio));
               await scaricaPdfModelloD({
                 annoBilancio,
                 nomeAssociazione,
@@ -343,8 +366,10 @@ export default function ModuloRunts({
                 testArt6,
                 indicatoriFiscali2026,
                 soglieLegge104,
+                movimentiAnno,
+                nomeFilePdf: `Rendiconto_${annoBilancio}.pdf`,
               });
-              notifica(`PDF Modello D ${annoBilancio} scaricato.`, 'success');
+              notifica(`PDF Rendiconto ${annoBilancio} scaricato.`, 'success');
             } catch (err) {
               console.error('[E2S PDF Modello D] Fallback stampa pagina:', err);
               stampaPaginaCorrente({ orientamento: 'portrait', nomeEnte: nomeAssociazione });
@@ -352,12 +377,12 @@ export default function ModuloRunts({
               setGenerazionePdfInCorso(false);
             }
           }}
-          style={{ backgroundColor: BRAND.colorePrimarioHex }}
-          className="inline-flex items-center gap-2 px-4 py-2 hover:opacity-95 disabled:opacity-60 text-white rounded-lg text-sm font-semibold transition cursor-pointer"
-        >
-          <Printer className="w-4 h-4" />
-          {generazionePdfInCorso ? 'Generazione PDF...' : 'Scarica PDF Modello D'}
-        </button>
+          title={
+            generazionePdfInCorso
+              ? 'Generazione PDF in corso...'
+              : `Stampa Rendiconto_${annoBilancio}.pdf (A4 verticale)`
+          }
+        />
       </div>
 
       {esercizioChiuso && (
@@ -387,28 +412,6 @@ export default function ModuloRunts({
               value: bilancioRunts.totUscite,
               color: PALETTE_RIPOSANTE.cremisi,
               formattedValue: formatEuro(bilancioRunts.totUscite),
-            },
-          ]}
-        />
-
-        <GuidaModulo
-          titolo="Come leggere il Rendiconto per Cassa (Modello D RUNTS)"
-          sintesi="Spiegazione semplice delle sezioni D.M. 05/03/2020, crediti al 31/12 e L. 124/2017"
-          punti={[
-            {
-              titolo: 'Principio di Cassa Puro',
-              dettaglio:
-                'Il Modello D include solo entrate e uscite pagate o incassate nell’anno scelto. Giroconti e riserve vincolate non alterano i totali.',
-            },
-            {
-              titolo: 'Crediti e Debiti al 31/12',
-              dettaglio:
-                'Le fatture fiscali non ancora saldate entro il 31/12 compaiono nel riquadro azzurro informativo a calce (le Pro-Forma restano escluse).',
-            },
-            {
-              titolo: 'Ricevute Art. 83 & L. 124/2017',
-              dettaglio:
-                'Puoi stampare le ricevute fiscali per erogazioni tracciabili e verificare se i contributi da Enti Pubblici superano i 10.000 €/anno.',
             },
           ]}
         />
@@ -1158,6 +1161,43 @@ export default function ModuloRunts({
               PAdES/CAdES .p7m) del Legale Rappresentante.
             </div>
           )}
+          <div className="pt-3 border-t border-slate-200 flex flex-wrap items-center justify-between gap-2 print:hidden">
+            <span className="text-xs text-slate-600">
+              Include elenco movimenti {annoBilancio} ordinato per data e totalizzatori A.2, Riserve, Crediti/Debiti e Compliance fiscale.
+            </span>
+            <BottoneStampa
+              disabled={generazionePdfInCorso}
+              onClick={async () => {
+                if (generazionePdfInCorso) return;
+                setGenerazionePdfInCorso(true);
+                try {
+                  const movimentiAnno = movimenti.filter((m) => (m.data || '').startsWith(annoBilancio));
+                  await scaricaPdfModelloD({
+                    annoBilancio,
+                    nomeAssociazione,
+                    cfAssociazione,
+                    anagraficaEnte,
+                    bilancioRunts,
+                    creditiDebiti31Dic,
+                    contiCorrentiAttivi,
+                    trasparenzaL124,
+                    testArt6,
+                    indicatoriFiscali2026,
+                    soglieLegge104,
+                    movimentiAnno,
+                    nomeFilePdf: `Rendiconto_${annoBilancio}.pdf`,
+                  });
+                  notifica(`PDF Rendiconto ${annoBilancio} scaricato.`, 'success');
+                } catch (err) {
+                  console.error('[E2S PDF Modello D] Fallback stampa pagina:', err);
+                  stampaPaginaCorrente({ orientamento: 'portrait', nomeEnte: nomeAssociazione });
+                } finally {
+                  setGenerazionePdfInCorso(false);
+                }
+              }}
+              title={`Stampa Rendiconto_${annoBilancio}.pdf (A4 verticale)`}
+            />
+          </div>
         </div>
       </CardComprimibileInfo>
       </div>

@@ -15,11 +15,12 @@ import {
   type DeliberaVerbale
 } from '../types';
 import {
-  Calendar, FileText, Printer, Trash2, CheckSquare, Megaphone, X, Edit2,
+  Calendar, FileText, Trash2, CheckSquare, Megaphone, X, Edit2,
   MessageCircle, Copy, RotateCcw, Check, Search
 } from 'lucide-react';
 import { useDialog } from './DialogProvider';
-import { escapeHtml, stampaDocumentoHtml } from '../utils/stampa';
+import { calcolaEtichettaAnnoMese, escapeHtml, stampaDocumentoHtml } from '../utils/stampa';
+import { BottoneStampa } from './ui/BottoneStampa';
 import {
   buildTitoloCorpoConsiglio,
   buildWhatsAppUrl,
@@ -121,6 +122,100 @@ export default function ModuloConsiglioDirettivo({
       )
       .sort((a, b) => b.dataSeduta.localeCompare(a.dataSeduta));
   }, [convConsigli, filtroAnno, ricerca]);
+
+  const stampaElencoConsiglio = () => {
+    if (scheda === 'convocazioni') {
+      const ordinati = [...convocazioniOrdinate].sort((a, b) =>
+        (a.dataSeduta || '').localeCompare(b.dataSeduta || '')
+      );
+      const annoMese = calcolaEtichettaAnnoMese(
+        ordinati.map((c) => c.dataSeduta),
+        filtroAnno
+      );
+      const righeHtml = ordinati
+        .map(
+          (c) => `
+          <tr>
+            <td class="pdf-nowrap">${escapeHtml(c.dataSeduta)}</td>
+            <td class="pdf-nowrap">${escapeHtml(c.protocollo || '—')}</td>
+            <td>${escapeHtml(c.tipoSeduta)}</td>
+            <td>${escapeHtml(c.luogo)}</td>
+            <td>${escapeHtml(c.ordineDelGiorno)}</td>
+          </tr>
+        `
+        )
+        .join('');
+      const corpoHtml = `
+        <table>
+          <thead>
+            <tr>
+              <th>Data</th>
+              <th>Protocollo</th>
+              <th>Seduta</th>
+              <th>Luogo</th>
+              <th>Ordine del Giorno</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${righeHtml || '<tr><td colspan="5" class="pdf-empty">Nessuna convocazione trovata.</td></tr>'}
+          </tbody>
+        </table>
+      `;
+      stampaDocumentoHtml('Elenco Convocazioni Consiglio Direttivo', corpoHtml, {
+        orientamento: 'portrait',
+        mostraIntestazioneStandard: true,
+        nomeFilePdf: `ConsiglioDirettivo_${annoMese}.pdf`,
+        sottotitolo: `Periodo: <strong>${escapeHtml(annoMese)}</strong> · Convocazioni: <strong>${ordinati.length}</strong>`,
+        stiliExtra: 'table { font-size: 8px; } th, td { padding: 4px 5px; }',
+      });
+    } else {
+      const ordinati = [...verbaliOrdinati].sort((a, b) =>
+        (a.dataSeduta || '').localeCompare(b.dataSeduta || '')
+      );
+      const annoMese = calcolaEtichettaAnnoMese(
+        ordinati.map((v) => v.dataSeduta),
+        filtroAnno
+      );
+      const righeHtml = ordinati
+        .map(
+          (v) => `
+          <tr>
+            <td class="pdf-nowrap">${escapeHtml(v.dataSeduta)}</td>
+            <td class="pdf-nowrap">${escapeHtml(v.protocollo || '—')}</td>
+            <td class="pdf-nowrap">${escapeHtml(v.numeroVerbale)}</td>
+            <td>${escapeHtml(v.tipoSeduta)} · ${escapeHtml(v.luogo)}</td>
+            <td class="pdf-text-center">${v.delibere?.length || 0}</td>
+            <td>${escapeHtml(v.ordineDelGiorno)}</td>
+          </tr>
+        `
+        )
+        .join('');
+      const corpoHtml = `
+        <table>
+          <thead>
+            <tr>
+              <th>Data</th>
+              <th>Protocollo</th>
+              <th>Verbale</th>
+              <th>Seduta / Luogo</th>
+              <th class="pdf-text-center">Delibere</th>
+              <th>Ordine del Giorno</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${righeHtml || '<tr><td colspan="6" class="pdf-empty">Nessun verbale trovato.</td></tr>'}
+          </tbody>
+        </table>
+      `;
+      stampaDocumentoHtml('Elenco Verbali Consiglio Direttivo', corpoHtml, {
+        orientamento: 'portrait',
+        mostraIntestazioneStandard: true,
+        nomeFilePdf: `ConsiglioDirettivo_${annoMese}.pdf`,
+        sottotitolo: `Periodo: <strong>${escapeHtml(annoMese)}</strong> · Verbali: <strong>${ordinati.length}</strong>`,
+        stiliExtra: 'table { font-size: 8px; } th, td { padding: 4px 5px; }',
+      });
+    }
+  };
 
   const verbaliOrdinati = useMemo(() => {
     return [...verbConsigli]
@@ -571,7 +666,7 @@ export default function ModuloConsiglioDirettivo({
   return (
     <div className="space-y-6">
       <GuidaModulo
-        titolo="Consiglio Direttivo — Convocazioni, Verbali & Delibere"
+        titolo="Guida Rapida Consiglio Direttivo — Convocazioni, Verbali & Delibere"
         sintesi="Organizza le sedute dell'Organo di Amministrazione, registra le presenze e protocolla verbali e singole delibere CD."
         punti={[
           {
@@ -706,13 +801,10 @@ export default function ModuloConsiglioDirettivo({
                     >
                       Redigi Verbale
                     </button>
-                    <button
-                      type="button"
+                    <BottoneStampa
                       onClick={() => stampaConvocazione(c)}
-                      className="inline-flex items-center gap-1 px-3 py-1.5 border border-slate-300 hover:bg-slate-50 text-slate-700 rounded-lg text-xs font-semibold"
-                    >
-                      <Printer className="w-3.5 h-3.5" /> Stampa
-                    </button>
+                      title="Stampa Convocazione CD"
+                    />
                     <button
                       type="button"
                       onClick={() => apriModificaConvocazione(c)}
@@ -743,6 +835,15 @@ export default function ModuloConsiglioDirettivo({
               </div>
             ))
           )}
+          <div className="bg-white rounded-xl border border-slate-200 px-4 py-3 flex flex-wrap items-center justify-between gap-2">
+            <span className="text-xs text-slate-600">
+              Convocazioni visualizzate: <strong>{convocazioniOrdinate.length}</strong>
+            </span>
+            <BottoneStampa
+              onClick={stampaElencoConsiglio}
+              title="Stampa elenco convocazioni Consiglio Direttivo in PDF A4 verticale"
+            />
+          </div>
         </div>
       )}
 
@@ -778,6 +879,15 @@ export default function ModuloConsiglioDirettivo({
                 );
               })
             )}
+            <div className="bg-white rounded-xl border border-slate-200 px-3.5 py-2.5 flex items-center justify-between gap-2">
+              <span className="text-xs text-slate-600">
+                Verbali: <strong>{verbaliOrdinati.length}</strong>
+              </span>
+              <BottoneStampa
+                onClick={stampaElencoConsiglio}
+                title="Stampa elenco verbali Consiglio Direttivo in PDF A4 verticale"
+              />
+            </div>
           </div>
 
           <div className="lg:col-span-8">
@@ -796,13 +906,10 @@ export default function ModuloConsiglioDirettivo({
                     </p>
                   </div>
                   <div className="flex items-center gap-2">
-                    <button
-                      type="button"
+                    <BottoneStampa
                       onClick={stampaVerbale}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 border border-slate-300 hover:bg-slate-50 text-slate-700 rounded-lg text-xs font-semibold"
-                    >
-                      <Printer className="w-3.5 h-3.5" /> Stampa Verbale
-                    </button>
+                      title="Stampa Verbale CD"
+                    />
                     <button
                       type="button"
                       onClick={() => apriModificaVerbale(verbaleAttivo)}

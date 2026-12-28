@@ -10,13 +10,13 @@ import {
 import { useDialog } from './DialogProvider';
 import { GuidaModulo } from './ui/GuidaModulo';
 import { HeaderCardInfo } from './ui/CardComprimibileInfo';
+import { BottoneStampa } from './ui/BottoneStampa';
 import { escapeHtml, stampaDocumentoHtml } from '../utils/stampa';
 import {
   ShieldCheck,
   PlusCircle,
   Edit2,
   Trash2,
-  Printer,
   UserCheck,
   FileKey2,
   Inbox,
@@ -348,6 +348,28 @@ export default function ModuloGdpr({ voci, soci }: Props) {
 
   return (
     <div className="space-y-5">
+      <GuidaModulo
+        titolo="Guida Rapida GDPR & Privacy per APS"
+        sintesi="Registro semplificato Art. 30, nomine autorizzati e gestione richieste degli interessati (scadenza 30 gg)"
+        punti={[
+          {
+            titolo: 'Consensi nel Libro Soci',
+            dettaglio:
+              'Per ogni socio puoi registrare data presa visione informativa, consenso foto/video e comunicazioni, e stampare la Domanda di Ammissione + Privacy A4.',
+          },
+          {
+            titolo: 'Preset Rapido Trattamenti',
+            dettaglio:
+              'Se parti da zero, usa il pulsante "Carica Preset Base APS" per inserire subito i 3 registri standard consigliati.',
+          },
+          {
+            titolo: 'Richieste Art. 15–22 GDPR',
+            dettaglio:
+              'Traccia richieste di accesso, rettifica o cancellazione impostando la data di scadenza risposta (max 30 giorni dalla ricezione).',
+          },
+        ]}
+      />
+
       {/* KPI */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
         <div className="bg-white p-3.5 rounded-xl border border-[#DDE3ED]">
@@ -381,28 +403,6 @@ export default function ModuloGdpr({ voci, soci }: Props) {
           <div className="text-[11px] text-[#526075]">Consenso foto: {statistiche.conImmagini}</div>
         </div>
       </div>
-
-      <GuidaModulo
-        titolo="Guida rapida GDPR & Privacy per APS"
-        sintesi="Registro semplificato Art. 30, nomine autorizzati e gestione richieste degli interessati (scadenza 30 gg)"
-        punti={[
-          {
-            titolo: 'Consensi nel Libro Soci',
-            dettaglio:
-              'Per ogni socio puoi registrare data presa visione informativa, consenso foto/video e comunicazioni, e stampare la Domanda di Ammissione + Privacy A4.',
-          },
-          {
-            titolo: 'Preset Rapido Trattamenti',
-            dettaglio:
-              'Se parti da zero, usa il pulsante "Carica Preset Base APS" per inserire subito i 3 registri standard consigliati.',
-          },
-          {
-            titolo: 'Richieste Art. 15–22 GDPR',
-            dettaglio:
-              'Traccia richieste di accesso, rettifica o cancellazione impostando la data di scadenza risposta (max 30 giorni dalla ricezione).',
-          },
-        ]}
-      />
 
       {/* BARRA AZIONI */}
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -440,13 +440,11 @@ export default function ModuloGdpr({ voci, soci }: Props) {
               <CheckCircle2 className="w-4 h-4" /> Carica Preset Base APS
             </button>
           )}
-          <button
-            type="button"
+          <BottoneStampa
+            size="md"
             onClick={stampaRegistroGdpr}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-white border border-slate-300 hover:bg-slate-50 text-slate-800 rounded-lg text-xs font-semibold cursor-pointer"
-          >
-            <Printer className="w-4 h-4" /> Stampa Registro GDPR
-          </button>
+            title="Stampa Registro GDPR"
+          />
         </div>
       </div>
 

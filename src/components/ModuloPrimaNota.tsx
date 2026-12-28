@@ -52,6 +52,8 @@ import {
 import { BarraDistribuzione, PALETTE_RIPOSANTE } from './ui/GraficiAssociativi';
 import { GuidaModulo } from './ui/GuidaModulo';
 import { HeaderCardInfo } from './ui/CardComprimibileInfo';
+import { BottoneStampa } from './ui/BottoneStampa';
+import { escapeHtml, stampaDocumentoHtml } from '../utils/stampa';
 
 interface Props {
   movimenti: MovimentoPrimaNota[];
@@ -872,6 +874,72 @@ export default function ModuloPrimaNota({
     return new Intl.NumberFormat('it-IT', { style: 'currency', currency: 'EUR' }).format(n);
   }
 
+  const stampaElencoPrimaNota = () => {
+    const ordinati = [...movimentiFiltrati].sort((a, b) => {
+      const cmp = (a.data || '').localeCompare(b.data || '');
+      if (cmp !== 0) return cmp;
+      return (a.protocollo || '').localeCompare(b.protocollo || '');
+    });
+    const righeHtml = ordinati
+      .map((m) => {
+        const isGiro = m.tipo === 'giroconto';
+        const canaleTxt = isGiro
+          ? `${m.canale.toUpperCase()} → ${getCanaleDestinazioneGiroconto(m).toUpperCase()}`
+          : m.canale.toUpperCase();
+        const segno = isGiro ? '⇄' : m.tipo === 'entrata' ? '+' : '-';
+        return `
+          <tr>
+            <td class="pdf-nowrap">${escapeHtml(m.data)}</td>
+            <td class="pdf-nowrap">${escapeHtml(m.protocollo || '—')}</td>
+            <td>${escapeHtml(m.tipo.toUpperCase())}</td>
+            <td>${escapeHtml(canaleTxt)}</td>
+            <td>${escapeHtml(m.descrizione)}${m.numeroRicevuta ? `<br /><small>Ric.: ${escapeHtml(m.numeroRicevuta)}</small>` : ''}</td>
+            <td>${escapeHtml(getLabelRunts(m.tipo, m.categoriaRunts))}</td>
+            <td class="pdf-text-right pdf-nowrap"><strong>${segno} ${escapeHtml(formatEuro(m.importo))}</strong></td>
+          </tr>
+        `;
+      })
+      .join('');
+
+    const corpoHtml = `
+      <table>
+        <thead>
+          <tr>
+            <th>Data</th>
+            <th>Protocollo</th>
+            <th>Tipo</th>
+            <th>Canale</th>
+            <th>Descrizione</th>
+            <th>Voce RUNTS</th>
+            <th class="pdf-text-right">Importo</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${righeHtml || '<tr><td colspan="7" class="pdf-empty">Nessun movimento registrato per i filtri selezionati.</td></tr>'}
+        </tbody>
+        <tfoot>
+          <tr>
+            <th colspan="6" class="pdf-text-right">Totale Entrate / Uscite / Giroconti</th>
+            <th class="pdf-text-right pdf-nowrap">
+              +${escapeHtml(formatEuro(flussiFiltrati.entrate))}<br />
+              -${escapeHtml(formatEuro(flussiFiltrati.uscite))}${
+                flussiFiltrati.giroconti > 0 ? `<br />⇄${escapeHtml(formatEuro(flussiFiltrati.giroconti))}` : ''
+              }
+            </th>
+          </tr>
+        </tfoot>
+      </table>
+    `;
+
+    stampaDocumentoHtml('Elenco Prima Nota', corpoHtml, {
+      orientamento: 'portrait',
+      mostraIntestazioneStandard: true,
+      nomeFilePdf: `PrimaNota_${annoFiltro}.pdf`,
+      sottotitolo: `Anno: <strong>${escapeHtml(annoFiltro)}</strong> · Movimenti: <strong>${ordinati.length}</strong> · Ordinato per data crescente`,
+      stiliExtra: 'table { font-size: 8px; } th, td { padding: 4px 5px; }',
+    });
+  };
+
   const flussiFiltrati = useMemo(() => {
     let entrate = 0;
     let uscite = 0;
@@ -886,6 +954,28 @@ export default function ModuloPrimaNota({
 
   return (
     <div className="space-y-5">
+      <GuidaModulo
+        titolo="Guida Rapida Prima Nota, Giroconti & Riserve Vincolate"
+        sintesi="Principio di cassa RUNTS: registra sempre nella data reale di incasso o pagamento"
+        punti={[
+          {
+            titolo: 'Entrate & Uscite RUNTS',
+            dettaglio:
+              'Usa il tasto "Spiegazione" accanto alla voce Modello D se hai dubbi sulla categoria giusta (es. Quote soci A.1, Donazioni A.4, Rimborsi A.5).',
+          },
+          {
+            titolo: 'Giroconti Cassa ↔ Banca',
+            dettaglio:
+              'Quando prelevi contanti o versi in banca registra un Giroconto: aggiorna i due saldi senza contare due volte entrate o spese nel Modello D.',
+          },
+          {
+            titolo: 'Riserve Vincolate (5x1000 / Progetti)',
+            dettaglio:
+              'Puoi accantonare fondi destinati a uno scopo specifico nella tab Riserve e scalare le relative spese quando arrivano.',
+          },
+        ]}
+      />
+
       {/* KPI SALDI CASSA / BANCA / LIQUIDITÀ LIBERA & VINCOLATA */}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
         <div className="bg-white p-4 rounded-xl border border-[#DDE3ED] flex items-center justify-between gap-2">
@@ -973,28 +1063,6 @@ export default function ModuloPrimaNota({
             color: PALETTE_RIPOSANTE.blu,
             formattedValue: formatEuro(flussiFiltrati.giroconti),
             onClick: () => setTipoFiltro('giroconto'),
-          },
-        ]}
-      />
-
-      <GuidaModulo
-        titolo="Come usare Prima Nota, Giroconti e Riserve Vincolate"
-        sintesi="Principio di cassa RUNTS: registra sempre nella data reale di incasso o pagamento"
-        punti={[
-          {
-            titolo: 'Entrate & Uscite RUNTS',
-            dettaglio:
-              'Usa il tasto "Spiegazione" accanto alla voce Modello D se hai dubbi sulla categoria giusta (es. Quote soci A.1, Donazioni A.4, Rimborsi A.5).',
-          },
-          {
-            titolo: 'Giroconti Cassa ↔ Banca',
-            dettaglio:
-              'Quando prelevi contanti o versi in banca registra un Giroconto: aggiorna i due saldi senza contare due volte entrate o spese nel Modello D.',
-          },
-          {
-            titolo: 'Riserve Vincolate (5x1000 / Progetti)',
-            dettaglio:
-              'Puoi accantonare fondi destinati a uno scopo specifico nella tab Riserve e scalare le relative spese quando arrivano.',
           },
         ]}
       />
@@ -2182,6 +2250,17 @@ export default function ModuloPrimaNota({
                   )}
                 </tbody>
               </table>
+            </div>
+            <div className="px-4 py-3 border-t border-slate-200 bg-slate-50/70 flex flex-wrap items-center justify-between gap-2">
+              <span className="text-xs text-slate-600">
+                Movimenti visualizzati: <strong>{movimentiFiltrati.length}</strong> · Entrate:{' '}
+                <strong className="text-emerald-700">{formatEuro(flussiFiltrati.entrate)}</strong> · Uscite:{' '}
+                <strong className="text-red-700">{formatEuro(flussiFiltrati.uscite)}</strong>
+              </span>
+              <BottoneStampa
+                onClick={stampaElencoPrimaNota}
+                title={`Stampa elenco Prima Nota (${annoFiltro}) in PDF A4 verticale`}
+              />
             </div>
           </div>
         </>

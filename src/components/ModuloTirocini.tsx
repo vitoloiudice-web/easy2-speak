@@ -36,6 +36,8 @@ import {
   stampaProgettoFormativoPdf,
 } from '../utils/templateConvenzioniTirocinio';
 import { GuidaModulo } from './ui/GuidaModulo';
+import { BottoneStampa } from './ui/BottoneStampa';
+import { calcolaEtichettaAnnoMese, escapeHtml, stampaDocumentoHtml } from '../utils/stampa';
 import { useDialog } from './DialogProvider';
 import {
   AlertTriangle,
@@ -475,6 +477,62 @@ export default function ModuloTirocini({
       .sort((a, b) => (b.dataInizio || '').localeCompare(a.dataInizio || ''));
   }, [tirocini, filtroTipo, filtroStato, ricerca]);
 
+  const stampaElencoTirocini = () => {
+    const ordinati = [...tirociniFiltrati].sort((a, b) => {
+      const cmp = (a.dataInizio || '').localeCompare(b.dataInizio || '');
+      if (cmp !== 0) return cmp;
+      return `${a.cognomeTirocinante} ${a.nomeTirocinante}`.localeCompare(
+        `${b.cognomeTirocinante} ${b.nomeTirocinante}`
+      );
+    });
+    const annoLabel = calcolaEtichettaAnnoMese(ordinati.map((t) => t.dataInizio)).slice(0, 4);
+    const annoFile = /^\d{4}$/.test(annoLabel) ? annoLabel : 'tutti';
+    const righeHtml = ordinati
+      .map(
+        (t) => `
+        <tr>
+          <td class="pdf-nowrap">${escapeHtml(t.dataInizio || '—')}</td>
+          <td class="pdf-nowrap">${escapeHtml(t.dataFine || '—')}</td>
+          <td class="pdf-nowrap">${escapeHtml(t.protocollo || '—')}</td>
+          <td><strong>${escapeHtml(t.cognomeTirocinante)} ${escapeHtml(t.nomeTirocinante)}</strong><br /><small>${escapeHtml(t.codiceFiscaleTirocinante || '')}</small></td>
+          <td>${escapeHtml(ETICHETTE_TIPO_TIROCINIO[t.tipo])}</td>
+          <td>${escapeHtml(t.promotore?.denominazione || '—')}</td>
+          <td>${escapeHtml(t.tutorOspitante?.nomeCognome || '—')}</td>
+          <td class="pdf-nowrap">${escapeHtml(ETICHETTE_STATO_TIROCINIO[t.stato])}</td>
+        </tr>
+      `
+      )
+      .join('');
+
+    const corpoHtml = `
+      <table>
+        <thead>
+          <tr>
+            <th>Inizio</th>
+            <th>Fine</th>
+            <th>Protocollo</th>
+            <th>Tirocinante</th>
+            <th>Tipo</th>
+            <th>Soggetto Promotore</th>
+            <th>Tutor</th>
+            <th>Stato</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${righeHtml || '<tr><td colspan="8" class="pdf-empty">Nessun tirocinio trovato per i filtri selezionati.</td></tr>'}
+        </tbody>
+      </table>
+    `;
+
+    stampaDocumentoHtml('Elenco Tirocini', corpoHtml, {
+      orientamento: 'portrait',
+      mostraIntestazioneStandard: true,
+      nomeFilePdf: `Tirocini_${annoFile}_${filtroTipo}-${filtroStato}.pdf`,
+      sottotitolo: `Anno: <strong>${escapeHtml(annoFile)}</strong> · Tipo: <strong>${escapeHtml(filtroTipo)}</strong> · Stato: <strong>${escapeHtml(filtroStato)}</strong> · Elementi: <strong>${ordinati.length}</strong>`,
+      stiliExtra: 'table { font-size: 7.8px; } th, td { padding: 3.5px 4.5px; }',
+    });
+  };
+
   const apriNuovo = (tipoIniziale: TipoTirocinio = 'curriculare') => {
     const vuoto = creaTirocinioVuoto(anagraficaEnte, oggiIso, protocolliEsistenti);
     vuoto.tipo = tipoIniziale;
@@ -844,6 +902,29 @@ export default function ModuloTirocini({
 
   return (
     <div className="space-y-5">
+      <GuidaModulo
+        titolo="Guida Rapida Tirocini APS — Puglia (L.R. 26/2023) & CTS"
+        sintesi="Norme chiave, limiti numerici e gestione del caso 0 volontari"
+        punti={[
+          {
+            titolo: '1. Extracurriculari Regione Puglia (L.R. 10/11/2023, n. 26)',
+            dettaglio:
+              'La L.R. 26/2023 abroga integralmente L.R. 23/2013 e R.R. 3/2014. Indennità minima: 600 €/mese (primi 6 mesi), 700 €/mese (oltre 6 mesi), riducibile proporzionalmente sotto il 70% orario CCNL ma mai sotto 300 €/mese (frequenza ≥ 70%). Limiti numerici: 0–5 dip → max 1, 6–20 → max 2, >20 → 10%. UNILAV preventivo obbligatorio, INAIL + RCT e D.Lgs. 81/2008.',
+          },
+          {
+            titolo: '2. Curriculari (D.M. 25/03/1998, n. 142)',
+            dettaglio:
+              'Promossi da Università, Scuole, ITS o enti formativi accreditati. Richiedono Convenzione quadro e Progetto Formativo (PFO) tripartito, doppio tutor (promotore + ospitante), polizze INAIL e RCT. Indennità non obbligatoria a livello nazionale.',
+          },
+          {
+            titolo: '3. Prevalenza volontariato & Incompatibilità CTS (Artt. 17, 35, 36)',
+            dettaglio:
+              'Un volontario attivo NON può essere contemporaneamente tirocinante indennizzato nella stessa APS (Art. 17 CTS). Con 0 volontari decade la prevalenza APS (Art. 35) e il limite 50% dei volontari è 0: il tirocinio non sostituisce i volontari. Verificare con commercialista/consulente del lavoro CU, IRAP e voce Modello D (A.4 / A.5 / E.2) per le indennità.',
+          },
+        ]}
+        avvisoNormativo="Le bozze di convenzione e PFO/PFI sono modelli editabili: prima dell'attivazione reale e dell'invio UNILAV verificare con Soggetto Promotore e consulente del lavoro eventuali clausole di bando o incompatibilità soggettive."
+      />
+
       {/* Banner stato critico zero volontari */}
       {statoGlobale.volontariAttivi === 0 && (
         <div className="bg-red-50 border border-red-300 rounded-xl p-4 flex flex-wrap items-start justify-between gap-3 text-xs text-red-900">
@@ -974,6 +1055,10 @@ export default function ModuloTirocini({
             <Plus className="w-3.5 h-3.5" />
             Nuovo Extracurriculare (Puglia)
           </button>
+          <BottoneStampa
+            onClick={stampaElencoTirocini}
+            title="Stampa elenco tirocini in PDF A4 verticale"
+          />
         </div>
       </div>
 
@@ -1127,24 +1212,16 @@ export default function ModuloTirocini({
                     <FileSignature className="w-3.5 h-3.5 text-[#1E3A6D]" />
                     Convenzione
                   </button>
-                  <button
-                    type="button"
+                  <BottoneStampa
+                    size="xs"
                     onClick={() => stampaConvenzioneTirocinioPdf(t, anagraficaEnte)}
-                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 cursor-pointer"
-                    title="Esporta PDF Convenzione"
-                  >
-                    <FileText className="w-3.5 h-3.5 text-[#1B7A54]" />
-                    PDF Conv.
-                  </button>
-                  <button
-                    type="button"
+                    title="Stampa PDF Convenzione"
+                  />
+                  <BottoneStampa
+                    size="xs"
                     onClick={() => stampaProgettoFormativoPdf(t, anagraficaEnte)}
-                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 cursor-pointer"
-                    title="Esporta PDF PFO / PFI tripartito"
-                  >
-                    <FileText className="w-3.5 h-3.5 text-[#1E3A6D]" />
-                    PDF PFO/PFI
-                  </button>
+                    title="Stampa PDF PFO / PFI tripartito"
+                  />
                   <button
                     type="button"
                     onClick={() => apriModifica(t, 'dati')}
@@ -1167,29 +1244,6 @@ export default function ModuloTirocini({
           })}
         </div>
       )}
-
-      <GuidaModulo
-        titolo="Riepilogo normativo Tirocini APS — Puglia (L.R. 26/2023) & CTS"
-        sintesi="Norme chiave, limiti numerici e gestione del caso 0 volontari"
-        punti={[
-          {
-            titolo: '1. Extracurriculari Regione Puglia (L.R. 10/11/2023, n. 26)',
-            dettaglio:
-              'La L.R. 26/2023 abroga integralmente L.R. 23/2013 e R.R. 3/2014. Indennità minima: 600 €/mese (primi 6 mesi), 700 €/mese (oltre 6 mesi), riducibile proporzionalmente sotto il 70% orario CCNL ma mai sotto 300 €/mese (frequenza ≥ 70%). Limiti numerici: 0–5 dip → max 1, 6–20 → max 2, >20 → 10%. UNILAV preventivo obbligatorio, INAIL + RCT e D.Lgs. 81/2008.',
-          },
-          {
-            titolo: '2. Curriculari (D.M. 25/03/1998, n. 142)',
-            dettaglio:
-              'Promossi da Università, Scuole, ITS o enti formativi accreditati. Richiedono Convenzione quadro e Progetto Formativo (PFO) tripartito, doppio tutor (promotore + ospitante), polizze INAIL e RCT. Indennità non obbligatoria a livello nazionale.',
-          },
-          {
-            titolo: '3. Prevalenza volontariato & Incompatibilità CTS (Artt. 17, 35, 36)',
-            dettaglio:
-              'Un volontario attivo NON può essere contemporaneamente tirocinante indennizzato nella stessa APS (Art. 17 CTS). Con 0 volontari decade la prevalenza APS (Art. 35) e il limite 50% dei volontari è 0: il tirocinio non sostituisce i volontari. Verificare con commercialista/consulente del lavoro CU, IRAP e voce Modello D (A.4 / A.5 / E.2) per le indennità.',
-          },
-        ]}
-        avvisoNormativo="Le bozze di convenzione e PFO/PFI sono modelli editabili: prima dell'attivazione reale e dell'invio UNILAV verificare con Soggetto Promotore e consulente del lavoro eventuali clausole di bando o incompatibilità soggettive."
-      />
 
       {/* Modale editor completo */}
       {editorAperto && (
@@ -1286,7 +1340,7 @@ export default function ModuloTirocini({
               )}
 
               <GuidaModulo
-                titolo="Guida alla compilazione della scheda tirocinio"
+                titolo="Guida Rapida Compilazione Scheda Tirocinio"
                 sintesi="Clicca le icone (i) accanto ai campi per istruzioni normative puntuali"
                 punti={[
                   {
@@ -2162,14 +2216,10 @@ export default function ModuloTirocini({
                         Rigenera da schema precompilato
                       </button>
                       {renderInfoBtn('convRigenera')}
-                      <button
-                        type="button"
+                      <BottoneStampa
                         onClick={() => stampaConvenzioneTirocinioPdf(form, anagraficaEnte)}
-                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#1B7A54] hover:opacity-95 text-white font-semibold cursor-pointer"
-                      >
-                        <FileText className="w-3.5 h-3.5" />
-                        Esporta PDF Convenzione
-                      </button>
+                        title="Stampa PDF Convenzione"
+                      />
                     </div>
                   </div>
                   {renderInfoBox('convRigenera')}
@@ -2217,14 +2267,10 @@ export default function ModuloTirocini({
                     <div className="font-semibold text-slate-700">
                       Contenuti del {form.tipo === 'curriculare' ? 'Progetto Formativo e di Orientamento (PFO)' : 'Progetto Formativo Individuale (PFI)'}
                     </div>
-                    <button
-                      type="button"
+                    <BottoneStampa
                       onClick={() => stampaProgettoFormativoPdf(form, anagraficaEnte)}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#1E3A6D] hover:bg-[#294982] text-white font-semibold cursor-pointer"
-                    >
-                      <FileText className="w-3.5 h-3.5" />
-                      Esporta PDF PFO/PFI Tripartito
-                    </button>
+                      title="Stampa PDF PFO/PFI Tripartito"
+                    />
                   </div>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div>

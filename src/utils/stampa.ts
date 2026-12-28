@@ -14,6 +14,25 @@ export interface OpzioniStampaDocumento {
   stiliExtra?: string;
   mostraIntestazioneStandard?: boolean;
   notaFeq?: string;
+  nomeFilePdf?: string;
+}
+
+export function calcolaEtichettaAnnoMese(dateList: Array<string | undefined | null>, annoFiltro?: string): string {
+  const ymSet = new Set<string>();
+  const ySet = new Set<string>();
+  for (const raw of dateList) {
+    const s = (raw || '').trim();
+    if (/^\d{4}-\d{2}/.test(s)) {
+      ymSet.add(s.slice(0, 7));
+      ySet.add(s.slice(0, 4));
+    } else if (/^\d{4}/.test(s)) {
+      ySet.add(s.slice(0, 4));
+    }
+  }
+  if (ymSet.size === 1) return Array.from(ymSet)[0];
+  if (annoFiltro && annoFiltro !== 'tutti') return annoFiltro;
+  if (ySet.size === 1) return Array.from(ySet)[0];
+  return 'tutti';
 }
 
 let anagraficaEnteCorrente: AnagraficaEnte | null = null;
@@ -267,6 +286,7 @@ export function stampaDocumentoHtml(
     sedeLegale,
     dataOra,
     notaFeq: opts.notaFeq,
+    nomeFilePdf: opts.nomeFilePdf,
   }).catch((err) => {
     console.error('[E2S PDF] Fallback stampa iframe dopo errore generazione binaria:', err);
     stampaDocumentoHtmlViaIframe(titolo, corpoHtml, opts);

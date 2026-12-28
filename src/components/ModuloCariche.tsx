@@ -19,6 +19,8 @@ import {
 import { useDialog } from './DialogProvider';
 import { GuidaModulo } from './ui/GuidaModulo';
 import { HeaderCardInfo } from './ui/CardComprimibileInfo';
+import { BottoneStampa } from './ui/BottoneStampa';
+import { escapeHtml, stampaDocumentoHtml } from '../utils/stampa';
 
 interface Props {
   cariche: CaricaAssociativa[];
@@ -189,10 +191,65 @@ export default function ModuloCariche({ cariche, soci, protocolliEsistenti }: Pr
     (c) => c.attiva && c.dataScadenza && c.dataScadenza < oggi
   ).length;
 
+  const stampaElencoCariche = () => {
+    const ordinati = [...caricheFiltrate].sort((a, b) =>
+      (a.dataInizio || '').localeCompare(b.dataInizio || '')
+    );
+    const annoLabel = filtroAnno === 'tutti' ? 'tutti' : filtroAnno;
+    const righeHtml =
+      ordinati.length > 0
+        ? ordinati
+            .map((c) => {
+              const socio = getSocio(c.socioId);
+              const nomeCarica =
+                c.ruolo === 'Altro' && c.ruoloPersonalizzato ? c.ruoloPersonalizzato : c.ruolo;
+              const scaduto = Boolean(c.attiva && c.dataScadenza && c.dataScadenza < oggi);
+              const statoLbl = !c.attiva ? 'Cessata' : scaduto ? 'Scaduta' : 'Attiva';
+              return `
+              <tr>
+                <td class="pdf-nowrap">${escapeHtml(c.dataInizio)}</td>
+                <td><strong>${escapeHtml(nomeCarica)}</strong>${c.protocolloNomina ? `<br/><span style="font-size:8px;color:#475569;">${escapeHtml(c.protocolloNomina)}</span>` : ''}</td>
+                <td>${socio ? escapeHtml(`${socio.cognome} ${socio.nome} (#${socio.numeroTessera})`) : 'Socio non trovato'}</td>
+                <td class="pdf-nowrap">${escapeHtml(c.dataScadenza || 'Non indicata')}</td>
+                <td class="pdf-nowrap">${statoLbl}</td>
+              </tr>`;
+            })
+            .join('')
+        : '<tr><td colspan="5" class="pdf-empty">Nessuna carica registrata per il filtro selezionato.</td></tr>';
+
+    const corpoHtml = `
+      <table>
+        <thead>
+          <tr>
+            <th style="width:13%;">Nomina</th>
+            <th style="width:27%;">Carica / Protocollo</th>
+            <th style="width:32%;">Socio</th>
+            <th style="width:15%;">Scadenza</th>
+            <th style="width:13%;">Stato</th>
+          </tr>
+        </thead>
+        <tbody>${righeHtml}</tbody>
+      </table>
+      <div class="pdf-footer-meta">
+        <div>Totale incarichi: <strong>${ordinati.length}</strong></div>
+        <div>Anno: ${escapeHtml(annoLabel)} · Solo attive: ${mostraSoloAttive ? 'Sì' : 'No'}</div>
+      </div>
+    `;
+
+    stampaDocumentoHtml('Organigramma & Storico Cariche', corpoHtml, {
+      orientamento: 'portrait',
+      mostraIntestazioneStandard: true,
+      nomeFilePdf: `Organigramma_${annoLabel}.pdf`,
+      sottotitolo: `Anno: <strong>${escapeHtml(annoLabel)}</strong> · ${
+        mostraSoloAttive ? 'Solo cariche attive' : 'Tutte le cariche'
+      } · Ordinato per data nomina`,
+    });
+  };
+
   return (
     <div className="space-y-6">
       <GuidaModulo
-        titolo="Cariche Associative & Organi Sociali"
+        titolo="Guida Rapida Cariche Associative & Organi Sociali"
         sintesi="Gestisce nomine, mandati, scadenze e storico del Consiglio Direttivo e delle altre cariche statutarie."
         punti={[
           {
@@ -579,6 +636,12 @@ export default function ModuloCariche({ cariche, soci, protocolliEsistenti }: Pr
               )}
             </tbody>
           </table>
+        </div>
+        <div className="px-4 py-3 border-t border-slate-200 bg-slate-50/70 flex justify-end">
+          <BottoneStampa
+            onClick={stampaElencoCariche}
+            title="Stampa organigramma ordinato per data (A4 verticale)"
+          />
         </div>
       </div>
     </div>

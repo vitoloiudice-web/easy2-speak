@@ -69,6 +69,16 @@ export function creaNomeFilePdf(titolo: string, data: Date = new Date()): string
   return `E2S_${slug || 'Documento'}_${iso}.pdf`;
 }
 
+export function sanitizzaNomeFilePdf(nomeFile: string): string {
+  const pulito = (nomeFile || 'documento.pdf')
+    .replace(/[\u0000-\u001F\u007F]/g, '')
+    .replace(/[\\/:*?"<>|]/g, '-')
+    .replace(/\s+/g, ' ')
+    .trim();
+  const base = pulito || 'documento';
+  return base.toLowerCase().endsWith('.pdf') ? base : `${base}.pdf`;
+}
+
 export async function caricaPdfMake(): Promise<PdfMakeRuntime> {
   if (pdfMakePromise) return pdfMakePromise;
   pdfMakePromise = (async () => {

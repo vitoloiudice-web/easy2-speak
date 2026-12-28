@@ -2,6 +2,7 @@ import type { Content, TableCell, TDocumentDefinitions } from 'pdfmake/interface
 import { BRAND } from '../branding';
 import {
   type AnagraficaEnte,
+  type MovimentoPrimaNota,
   type RapportoIstituzionale,
   VOCI_RUNTS_ENTRATE,
   VOCI_RUNTS_USCITE,
@@ -25,6 +26,7 @@ import {
   creaNomeFilePdf,
   creaNotaFeqPdfMake,
   generaEScaricaPdf,
+  sanitizzaNomeFilePdf,
   sanitizzaTestoPdf,
 } from './pdfCore';
 
@@ -47,6 +49,8 @@ export interface DatiPdfModelloD {
   testArt6: ReturnType<typeof calcolaTestAttivitaDiverseArt6>;
   indicatoriFiscali2026?: ReturnType<typeof calcolaIndicatoriFiscali2026>;
   soglieLegge104?: ReturnType<typeof calcolaSoglieLegge104>;
+  movimentiAnno?: MovimentoPrimaNota[];
+  nomeFilePdf?: string;
 }
 
 export async function scaricaPdfModelloD(dati: DatiPdfModelloD): Promise<Blob> {
@@ -371,6 +375,17 @@ export async function scaricaPdfModelloD(dati: DatiPdfModelloD): Promise<Blob> {
         },
       ]);
     }
+    const totAccantonato = saldiFine.dettaglioRiserve.reduce((acc, d) => acc + (d.riserva.importoAccantonato || 0), 0);
+    const totUtilizzato = saldiFine.dettaglioRiserve.reduce((acc, d) => acc + (d.spesoCollegato + d.svincolatoManuale), 0);
+    const totResiduo = saldiFine.dettaglioRiserve.reduce((acc, d) => acc + (d.residuoVincolato || 0), 0);
+    riserveBody.push([
+      { text: 'TOTALE RISERVE DI LIQUIDITÀ', bold: true, fontSize: 6.5, fillColor: COLORI_PDF.ambraSfondo, colSpan: 2 },
+      {},
+      { text: formatEuroPdf(totAccantonato), bold: true, alignment: 'right', fontSize: 6.5, fillColor: COLORI_PDF.ambraSfondo, noWrap: true },
+      { text: formatEuroPdf(totUtilizzato), bold: true, alignment: 'right', fontSize: 6.5, fillColor: COLORI_PDF.ambraSfondo, noWrap: true },
+      { text: formatEuroPdf(totResiduo), bold: true, alignment: 'right', fontSize: 6.5, color: COLORI_PDF.ambra, fillColor: COLORI_PDF.ambraSfondo, noWrap: true },
+      { text: `${saldiFine.dettaglioRiserve.length} voci`, bold: true, alignment: 'right', fontSize: 6.1, fillColor: COLORI_PDF.ambraSfondo, noWrap: true },
+    ]);
   }
   content.push({
     table: { headerRows: 1, dontBreakRows: true, widths: ['*', '20%', 'auto', 'auto', 'auto', 'auto'], body: riserveBody },
@@ -670,6 +685,82 @@ export async function scaricaPdfModelloD(dati: DatiPdfModelloD): Promise<Blob> {
     });
   }
 
+  // Elenco cronologico ordinato per data (movimenti dell'esercizio)
+  if (dati.movimentiAnno && dati.movimentiAnno.length > 0) {
+    const movOrdinati = [...dati.movimentiAnno].sort((a, b) => {
+      const cmp = (a.data || '').localeCompare(b.data || '');
+      if (cmp !== 0) return cmp;
+      return (a.protocollo || '').localeCompare(b.protocollo || '');
+    });
+    const movBody: TableCell[][] = [
+      [
+        {
+          text: `ELENCO MOVIMENTI DI CASSA ORDINATO PER DATA (${dati.annoBilancio}) — ${movOrdinati.length} REGISTRAZIONI`,
+          bold: true,
+          fontSize: 6.8,
+          color: COLORI_PDF.bluPrimario,
+          fillColor: COLORI_PDF.sfondoHeader,
+          colSpan: 5,
+        },
+        {},
+        {},
+        {},
+        {},
+      ],
+      [
+        { text: 'DATA', bold: true, fontSize: 6.2, fillColor: COLORI_PDF.sfondoBox },
+        { text: 'PROTOCOLLO', bold: true, fontSize: 6.2, fillColor: COLORI_PDF.sfondoBox },
+        { text: 'DESCRIZIONE', bold: true, fontSize: 6.2, fillColor: COLORI_PDF.sfondoBox },
+        { text: 'VOCE / CANALE', bold: true, fontSize: 6.2, fillColor: COLORI_PDF.sfondoBox },
+        { text: 'IMPORTO', bold: true, fontSize: 6.2, alignment: 'right', fillColor: COLORI_PDF.sfondoBox },
+      ],
+      ...movOrdinati.map((m) => {
+        const isGiro = m.tipo === 'giroconto';
+        const segno = isGiro ? '⇄ ' : m.tipo === 'entrata' ? '+ ' : '- ';
+        const colore = isGiro ? COLORI_PDF.indaco : m.tipo === 'entrata' ? COLORI_PDF.verde : COLORI_PDF.rosso;
+        return [
+          { text: sanitizzaTestoPdf(m.data || '-'), fontSize: 6.1, noWrap: true },
+          { text: sanitizzaTestoPdf(m.protocollo || '-'), fontSize: 6.0, noWrap: true },
+          { text: sanitizzaTestoPdf(m.descrizione || '-'), fontSize: 6.1 },
+          {
+            text: sanitizzaTestoPdf(
+              isGiro ? `Giroconto (${m.canale})` : `${m.categoriaRunts} · ${m.canale.toUpperCase()}`
+            ),
+            fontSize: 6.0,
+            noWrap: true,
+          },
+          {
+            text: `${segno}${formatEuroPdf(m.importo)}`,
+            fontSize: 6.1,
+            alignment: 'right' as const,
+            bold: true,
+            color: colore,
+            noWrap: true,
+          },
+        ];
+      }),
+    ];
+    content.push({
+      table: {
+        headerRows: 2,
+        dontBreakRows: true,
+        widths: ['auto', 'auto', '*', 'auto', 'auto'],
+        body: movBody,
+      },
+      layout: {
+        hLineWidth: (i, node) => (i === 0 || i === 1 || i === 2 || i === node.table.body.length ? 0.55 : 0.3),
+        vLineWidth: () => 0.35,
+        hLineColor: () => COLORI_PDF.bordoChiaro,
+        vLineColor: () => COLORI_PDF.bordoSoft,
+        paddingLeft: () => 4,
+        paddingRight: () => 4,
+        paddingTop: () => 2.2,
+        paddingBottom: () => 2.2,
+      },
+      margin: [0, 8, 0, 0],
+    });
+  }
+
   // Blocco firma obbligatorio Presidente / Legale Rappresentante (Art. 13 CTS / D.M. 05/03/2020)
   const qualifica = (
     dati.anagraficaEnte?.qualificaFirmatario || 'Il Presidente / Legale Rappresentante'
@@ -774,8 +865,8 @@ export async function scaricaPdfModelloD(dati: DatiPdfModelloD): Promise<Blob> {
     content,
   };
 
-  return generaEScaricaPdf(
-    docDef,
-    creaNomeFilePdf(`Rendiconto_Modello_D_${dati.annoBilancio}`)
-  );
+  const nomeFileFinale = dati.nomeFilePdf
+    ? sanitizzaNomeFilePdf(dati.nomeFilePdf)
+    : creaNomeFilePdf(`Rendiconto_Modello_D_${dati.annoBilancio}`);
+  return generaEScaricaPdf(docDef, nomeFileFinale);
 }

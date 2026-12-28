@@ -6,13 +6,14 @@ import { db } from '../firebase';
 import { type Socio, type EventoAssocia, type MovimentoPrimaNota, type RichiestaRimborsoSpese, type TurnoEvento } from '../types';
 import {
   Calendar, Clock, MapPin, Users, AlertTriangle, CheckCircle2,
-  Plus, Trash2, Printer, UserCheck, X, Edit2
+  Plus, Trash2, UserCheck, X, Edit2
 } from 'lucide-react';
 import { BarraDistribuzione, PALETTE_RIPOSANTE } from './ui/GraficiAssociativi';
 import { GuidaModulo } from './ui/GuidaModulo';
 import { HeaderCardInfo } from './ui/CardComprimibileInfo';
+import { BottoneStampa } from './ui/BottoneStampa';
 import { useDialog } from './DialogProvider';
-import { escapeHtml, stampaDocumentoHtml } from '../utils/stampa';
+import { calcolaEtichettaAnnoMese, escapeHtml, stampaDocumentoHtml } from '../utils/stampa';
 import { oggiLocaleIso } from '../utils/date';
 
 interface Props {
@@ -389,10 +390,90 @@ export default function ModuloEventiTurni({
     });
   };
 
+  const stampaElencoEventi = () => {
+    const ordinati = [...eventiOrdinati].sort((a, b) => {
+      const cmp = (a.data || '').localeCompare(b.data || '');
+      if (cmp !== 0) return cmp;
+      return (a.oraInizio || '').localeCompare(b.oraInizio || '');
+    });
+    const annoMese = calcolaEtichettaAnnoMese(ordinati.map((e) => e.data));
+    const righeHtml =
+      ordinati.length > 0
+        ? ordinati
+            .map((ev) => {
+              const turniEv = turni.filter((t) => t.eventoId === ev.id);
+              const scopertiEv = turniEv.filter(
+                (t) => (t.assegnatiIds?.length || 0) < t.volontariRichiesti
+              ).length;
+              return `
+              <tr>
+                <td class="pdf-nowrap">${escapeHtml(ev.data)}</td>
+                <td class="pdf-nowrap">${escapeHtml(ev.oraInizio)}–${escapeHtml(ev.oraFine)}</td>
+                <td><strong>${escapeHtml(ev.titolo)}</strong></td>
+                <td>${escapeHtml(ev.luogo || '-')}</td>
+                <td class="pdf-text-center pdf-nowrap">${turniEv.length} (${scopertiEv} scop.)</td>
+                <td class="pdf-nowrap">${escapeHtml(ev.stato.replace('_', ' '))}</td>
+              </tr>`;
+            })
+            .join('')
+        : '<tr><td colspan="6" class="pdf-empty">Nessun evento trovato per il filtro selezionato.</td></tr>';
+
+    const corpoHtml = `
+      <table>
+        <thead>
+          <tr>
+            <th style="width:12%;">Data</th>
+            <th style="width:14%;">Orario</th>
+            <th style="width:29%;">Titolo Evento</th>
+            <th style="width:21%;">Luogo</th>
+            <th style="width:12%;" class="pdf-text-center">Turni</th>
+            <th style="width:12%;">Stato</th>
+          </tr>
+        </thead>
+        <tbody>${righeHtml}</tbody>
+      </table>
+      <div class="pdf-footer-meta">
+        <div>Totale eventi: <strong>${ordinati.length}</strong></div>
+        <div>Filtro stato: ${escapeHtml(filtroStatoEvento)}</div>
+      </div>
+    `;
+
+    stampaDocumentoHtml('Elenco Eventi & Turni', corpoHtml, {
+      orientamento: 'portrait',
+      mostraIntestazioneStandard: true,
+      nomeFilePdf: `Eventi_${annoMese}_${filtroStatoEvento}.pdf`,
+      sottotitolo: `Periodo: <strong>${escapeHtml(annoMese)}</strong> · Stato: <strong>${escapeHtml(
+        filtroStatoEvento
+      )}</strong> · Ordinato per data`,
+    });
+  };
+
   const turniCopertiTotali = Math.max(0, turni.length - turniScopertiTotali);
 
   return (
     <div className="space-y-5">
+      <GuidaModulo
+        titolo="Guida Rapida Eventi, Turni & Presenze"
+        sintesi="Organizza manifestazioni e registra la presenza reale dei volontari assicurati"
+        punti={[
+          {
+            titolo: '1. Evento & Ruoli',
+            dettaglio:
+              'Crea prima l’evento a sinistra, poi cliccalo per aggiungere a destra i turni orari richiesti (Accoglienza, Presidio, Laboratorio).',
+          },
+          {
+            titolo: '2. Assegnazione & Check-in',
+            dettaglio:
+              'Spunta i presenti reali direttamente durante o dopo l’evento: le ore svolte restano tracciate a norma Registro Volontari.',
+          },
+          {
+            titolo: '3. Stampa Foglio Firme A4',
+            dettaglio:
+              'Con un clic generi il registro cartaceo pronto per la firma dei volontari in sede o sul luogo dell’evento.',
+          },
+        ]}
+      />
+
       {/* KPI RIEPILOGO EVENTI E TURNI */}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
         <div className="bg-white p-4 rounded-xl border border-[#DDE3ED]">
@@ -431,28 +512,6 @@ export default function ModuloEventiTurni({
         ]}
       />
 
-      <GuidaModulo
-        titolo="Guida rapida Eventi, Turni & Presenze"
-        sintesi="Organizza manifestazioni e registra la presenza reale dei volontari assicurati"
-        punti={[
-          {
-            titolo: '1. Evento & Ruoli',
-            dettaglio:
-              'Crea prima l’evento a sinistra, poi cliccalo per aggiungere a destra i turni orari richiesti (Accoglienza, Presidio, Laboratorio).',
-          },
-          {
-            titolo: '2. Assegnazione & Check-in',
-            dettaglio:
-              'Spunta i presenti reali direttamente durante o dopo l’evento: le ore svolte restano tracciate a norma Registro Volontari.',
-          },
-          {
-            titolo: '3. Stampa Foglio Firme A4',
-            dettaglio:
-              'Con un clic generi il registro cartaceo pronto per la firma dei volontari in sede o sul luogo dell’evento.',
-          },
-        ]}
-      />
-
       {/* BARRA CONTROLLI EVENTI */}
       <div className="bg-white p-4 rounded-xl border border-slate-200">
       <HeaderCardInfo
@@ -482,6 +541,12 @@ export default function ModuloEventiTurni({
         </button>
       </div>
       </HeaderCardInfo>
+      <div className="mt-3 pt-3 border-t border-slate-200 flex justify-end">
+        <BottoneStampa
+          onClick={stampaElencoEventi}
+          title="Stampa elenco eventi ordinato per data (A4 verticale)"
+        />
+      </div>
       </div>
 
       {/* GRIGLIA A DUE COLONNE: ELENCO EVENTI + DETTAGLIO TURNI E PRESENZE */}
@@ -580,12 +645,10 @@ export default function ModuloEventiTurni({
                     <option value="annullato">Annullato</option>
                   </select>
 
-                  <button
+                  <BottoneStampa
                     onClick={stampaFoglioPresenzeA4}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 border border-slate-300 hover:bg-slate-50 text-slate-700 rounded-lg text-xs font-semibold"
-                  >
-                    <Printer className="w-3.5 h-3.5" /> Foglio A4
-                  </button>
+                    title="Stampa Foglio Presenze e Turni A4"
+                  />
 
                   <button
                     onClick={apriNuovoTurno}

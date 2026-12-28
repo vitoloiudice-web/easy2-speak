@@ -17,12 +17,13 @@ import {
   type OrganoEmittenteProtocollo
 } from '../types';
 import {
-  Briefcase, Plus, Printer, Trash2, Search, Wallet, X, Edit2
+  Briefcase, Plus, Trash2, Search, Wallet, X, Edit2
 } from 'lucide-react';
 import { useDialog } from './DialogProvider';
-import { escapeHtml, stampaDocumentoHtml } from '../utils/stampa';
+import { calcolaEtichettaAnnoMese, escapeHtml, stampaDocumentoHtml } from '../utils/stampa';
 import { GuidaModulo } from './ui/GuidaModulo';
 import { HeaderCardInfo } from './ui/CardComprimibileInfo';
+import { BottoneStampa } from './ui/BottoneStampa';
 
 interface Props {
   atti: AttoPresidente[];
@@ -101,6 +102,61 @@ export default function ModuloAttiPresidente({
       })
       .sort((a, b) => b.dataAtto.localeCompare(a.dataAtto));
   }, [atti, filtroCategoria, filtroAnno, filtroAcronimo, ricerca]);
+
+  const stampaElencoAtti = () => {
+    const ordinati = [...attiFiltrati].sort((a, b) => {
+      const cmp = (a.dataAtto || '').localeCompare(b.dataAtto || '');
+      if (cmp !== 0) return cmp;
+      return (a.protocollo || '').localeCompare(b.protocollo || '');
+    });
+    const annoMese = calcolaEtichettaAnnoMese(
+      ordinati.map((a) => a.dataAtto),
+      filtroAnno
+    );
+    const righeHtml = ordinati
+      .map((a) => {
+        const catLabel = CATEGORIE_ATTI.find((c) => c.id === a.categoria)?.label || a.categoria;
+        return `
+          <tr>
+            <td class="pdf-nowrap">${escapeHtml(a.dataAtto)}</td>
+            <td class="pdf-nowrap">${escapeHtml(a.protocollo || '—')}</td>
+            <td>${escapeHtml(catLabel)}</td>
+            <td><strong>${escapeHtml(a.titolo)}</strong></td>
+            <td>${escapeHtml(a.controparte || '—')}</td>
+            <td class="pdf-nowrap">${escapeHtml(a.stato.toUpperCase())}</td>
+            <td class="pdf-text-right pdf-nowrap">${a.importoEur ? escapeHtml(formatEuro(a.importoEur)) : '—'}</td>
+          </tr>
+        `;
+      })
+      .join('');
+
+    const corpoHtml = `
+      <table>
+        <thead>
+          <tr>
+            <th>Data</th>
+            <th>Protocollo</th>
+            <th>Categoria</th>
+            <th>Titolo</th>
+            <th>Controparte</th>
+            <th>Stato</th>
+            <th class="pdf-text-right">Importo</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${righeHtml || '<tr><td colspan="7" class="pdf-empty">Nessun atto del Presidente trovato per i filtri selezionati.</td></tr>'}
+        </tbody>
+      </table>
+    `;
+
+    stampaDocumentoHtml('Elenco Atti del Presidente', corpoHtml, {
+      orientamento: 'portrait',
+      mostraIntestazioneStandard: true,
+      nomeFilePdf: `AttiPresidente_${annoMese}.pdf`,
+      sottotitolo: `Periodo: <strong>${escapeHtml(annoMese)}</strong> · Atti: <strong>${ordinati.length}</strong> · Ordinato per data crescente`,
+      stiliExtra: 'table { font-size: 8px; } th, td { padding: 4px 5px; }',
+    });
+  };
 
   const apriNuovoAtto = (catPredefinita?: CategoriaAttoPresidente) => {
     setAttoInModifica(null);
@@ -284,7 +340,7 @@ export default function ModuloAttiPresidente({
   return (
     <div className="space-y-6">
       <GuidaModulo
-        titolo="Atti della Presidenza & Tesoreria"
+        titolo="Guida Rapida Atti della Presidenza & Tesoreria"
         sintesi="Emissione, protocollo e stampa di lettere d'intenti, incarichi, nomine, mandati di pagamento, convenzioni e progetti formativi."
         punti={[
           {
@@ -431,13 +487,10 @@ export default function ModuloAttiPresidente({
                     <option value="in_corso">In corso</option>
                     <option value="chiuso">Chiuso</option>
                   </select>
-                  <button
-                    type="button"
+                  <BottoneStampa
                     onClick={() => stampaAtto(a)}
-                    className="inline-flex items-center gap-1 px-3 py-1.5 border border-slate-300 hover:bg-slate-50 text-slate-700 rounded-lg text-xs font-semibold"
-                  >
-                    <Printer className="w-3.5 h-3.5" /> Stampa
-                  </button>
+                    title="Stampa Atto"
+                  />
                   <button
                     type="button"
                     onClick={() => apriModificaAtto(a)}
@@ -465,6 +518,15 @@ export default function ModuloAttiPresidente({
             </div>
           ))
         )}
+        <div className="bg-white rounded-xl border border-slate-200 px-4 py-3 flex flex-wrap items-center justify-between gap-2">
+          <span className="text-xs text-slate-600">
+            Atti visualizzati: <strong>{attiFiltrati.length}</strong>
+          </span>
+          <BottoneStampa
+            onClick={stampaElencoAtti}
+            title="Stampa elenco Atti del Presidente in PDF A4 verticale"
+          />
+        </div>
       </div>
 
       {/* MODALE NUOVO / MODIFICA ATTO DEL PRESIDENTE */}

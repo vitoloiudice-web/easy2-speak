@@ -46,8 +46,9 @@ import {
 } from '../utils/googleCalendar';
 import { GuidaModulo } from './ui/GuidaModulo';
 import { HeaderCardInfo } from './ui/CardComprimibileInfo';
+import { BottoneStampa } from './ui/BottoneStampa';
 import { useDialog } from './DialogProvider';
-import { formatDenominazioneEnte } from '../utils/stampa';
+import { escapeHtml, formatDenominazioneEnte, stampaDocumentoHtml } from '../utils/stampa';
 
 interface Props {
   eventi: EventoAssocia[];
@@ -639,10 +640,63 @@ export default function ModuloAgenda({
     }
   };
 
+  const stampaElencoAgenda = () => {
+    const nomeMese = NOMI_MESI[meseVista];
+    const righeOrdinate = [...listaFiltrata].sort((a, b) => {
+      if (a.data !== b.data) return a.data.localeCompare(b.data);
+      if (a.oraOrdine !== b.oraOrdine) return a.oraOrdine.localeCompare(b.oraOrdine);
+      return a.titolo.localeCompare(b.titolo, 'it');
+    });
+
+    const righeHtml =
+      righeOrdinate.length > 0
+        ? righeOrdinate
+            .map(
+              (r) => `
+              <tr>
+                <td class="pdf-nowrap">${escapeHtml(formatDataIt(r.data))}</td>
+                <td class="pdf-nowrap">${escapeHtml(r.oraLabel)}</td>
+                <td class="pdf-nowrap">${r.fonte === 'google' ? 'Google Calendar' : 'Eventi &amp; Turni'}</td>
+                <td><strong>${escapeHtml(r.titolo)}</strong></td>
+                <td>${escapeHtml(r.luogo || '-')}</td>
+              </tr>`
+            )
+            .join('')
+        : '<tr><td colspan="5" class="pdf-empty">Nessun evento presente nel periodo selezionato.</td></tr>';
+
+    const corpoHtml = `
+      <table>
+        <thead>
+          <tr>
+            <th style="width:14%;">Data</th>
+            <th style="width:16%;">Orario</th>
+            <th style="width:17%;">Fonte</th>
+            <th style="width:31%;">Titolo</th>
+            <th style="width:22%;">Luogo</th>
+          </tr>
+        </thead>
+        <tbody>${righeHtml}</tbody>
+      </table>
+      <div class="pdf-footer-meta">
+        <div>Totale eventi: <strong>${righeOrdinate.length}</strong></div>
+        <div>Filtro: ${escapeHtml(filtroFonte)}${giornoSelezionato ? ` · Giorno ${escapeHtml(formatDataIt(giornoSelezionato))}` : ''}</div>
+      </div>
+    `;
+
+    stampaDocumentoHtml(`Agenda — ${nomeMese} ${annoVista}`, corpoHtml, {
+      orientamento: 'portrait',
+      mostraIntestazioneStandard: true,
+      nomeFilePdf: `Agenda_${nomeMese.toLowerCase()}.pdf`,
+      sottotitolo: `Periodo: <strong>${escapeHtml(
+        giornoSelezionato ? formatDataIt(giornoSelezionato) : `${nomeMese} ${annoVista}`
+      )}</strong> · Elenco ordinato per data`,
+    });
+  };
+
   return (
     <div className="space-y-5">
       <GuidaModulo
-        titolo="Come usare Agenda & Sincronizzazione Google Calendar"
+        titolo="Guida Rapida Agenda & Sincronizzazione Google Calendar"
         sintesi="Calendario unificato con Google Calendar dell'associazione e gli eventi interni di Eventi & Turni."
         punti={[
           {
@@ -1219,6 +1273,13 @@ export default function ModuloAgenda({
             })}
           </div>
         )}
+
+        <div className="pt-3 border-t border-slate-200 flex justify-end">
+          <BottoneStampa
+            onClick={stampaElencoAgenda}
+            title={`Stampa Agenda_${NOMI_MESI[meseVista].toLowerCase()}.pdf (A4 verticale)`}
+          />
+        </div>
       </section>
 
       {/* Modale Crea / Modifica Evento Google Calendar */}

@@ -3,13 +3,14 @@ import { QRCodeSVG } from 'qrcode.react';
 import { type AnagraficaEnte, type Socio } from '../types';
 import { BRAND } from '../branding';
 import {
-  HeartHandshake, ShieldAlert, ShieldCheck, Printer,
+  HeartHandshake, ShieldAlert, ShieldCheck,
   QrCode, Search, CheckCircle2, XCircle
 } from 'lucide-react';
 import { escapeHtml, formatDenominazioneEnte, stampaDocumentoHtml } from '../utils/stampa';
 import { oggiLocaleIso } from '../utils/date';
 import { GuidaModulo } from './ui/GuidaModulo';
 import { HeaderCardInfo } from './ui/CardComprimibileInfo';
+import { BottoneStampa } from './ui/BottoneStampa';
 
 interface Props {
   soci: Socio[];
@@ -127,7 +128,7 @@ export default function ModuloVolontariTessere({ soci, anagraficaEnte }: Props) 
   return (
     <div className="space-y-6">
       <GuidaModulo
-        titolo="Volontari, Tessere QR & Registro Vidimabile"
+        titolo="Guida Rapida Volontari, Tessere QR & Registro Vidimabile"
         sintesi="Verifica tessere in ingresso, genera tessere digitali CR-80 e stampa il Registro Volontari (Art. 17-18 CTS)."
         punti={[
           {
@@ -329,12 +330,11 @@ export default function ModuloVolontariTessere({ soci, anagraficaEnte }: Props) 
                 Mostra cessati ({volontariCessatiCount})
               </label>
             )}
-            <button
+            <BottoneStampa
+              size="md"
               onClick={stampaRegistroVolontari}
-              className="inline-flex items-center gap-2 px-4 py-2 bg-purple-800 hover:bg-purple-700 text-white rounded-lg text-sm font-semibold"
-            >
-              <Printer className="w-4 h-4" /> Stampa Registro Vidimabile
-            </button>
+              title="Stampa Registro Volontari Vidimabile"
+            />
           </div>
         </div>
         </HeaderCardInfo>

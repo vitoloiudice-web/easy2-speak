@@ -23,7 +23,7 @@ import {
   TARIFFA_KM_PRUDENZIALE_DEFAULT,
   calcolaPlafondRimborsiSocio,
 } from '../utils/rimborsi';
-import { escapeHtml, stampaDocumentoHtml } from '../utils/stampa';
+import { calcolaEtichettaAnnoMese, escapeHtml, stampaDocumentoHtml } from '../utils/stampa';
 import {
   type Socio,
   type EventoAssocia,
@@ -38,10 +38,10 @@ import {
 import { useDialog } from './DialogProvider';
 import { GuidaModulo } from './ui/GuidaModulo';
 import { HeaderCardInfo } from './ui/CardComprimibileInfo';
+import { BottoneStampa } from './ui/BottoneStampa';
 import {
   ReceiptText,
   Plus,
-  Printer,
   Trash2,
   CheckCircle2,
   Paperclip,
@@ -817,10 +817,71 @@ export default function ModuloRimborsiSpese({
       .sort((a, b) => b.dataRichiesta.localeCompare(a.dataRichiesta));
   }, [rimborsi, soci, filtroStato, filtroAnno, filtroAcronimo, ricerca]);
 
+  const stampaElencoRimborsi = () => {
+    const ordinati = [...rimborsiFiltrati].sort((a, b) => {
+      const cmp = (a.dataRichiesta || '').localeCompare(b.dataRichiesta || '');
+      if (cmp !== 0) return cmp;
+      return (a.protocollo || '').localeCompare(b.protocollo || '');
+    });
+    const annoMese = calcolaEtichettaAnnoMese(
+      ordinati.map((r) => r.dataRichiesta),
+      filtroAnno
+    );
+    const totale = ordinati.reduce((acc, r) => acc + (r.totaleRimborso || 0), 0);
+    const righeHtml = ordinati
+      .map((r) => {
+        const s = soci.find((item) => item.id === r.socioId);
+        const richiedente = s ? `${s.cognome} ${s.nome}` : '—';
+        return `
+          <tr>
+            <td class="pdf-nowrap">${escapeHtml(r.dataRichiesta)}</td>
+            <td class="pdf-nowrap">${escapeHtml(r.protocollo || '—')}</td>
+            <td>${escapeHtml(richiedente)}<br /><small>${escapeHtml(r.qualificaRichiedente)}</small></td>
+            <td>${escapeHtml(r.attivitaOEventoRiferimento || '—')}</td>
+            <td class="pdf-nowrap">${escapeHtml(r.stato.toUpperCase())}</td>
+            <td class="pdf-text-right pdf-nowrap"><strong>${escapeHtml(formatEuro(r.totaleRimborso || 0))}</strong></td>
+          </tr>
+        `;
+      })
+      .join('');
+
+    const corpoHtml = `
+      <table>
+        <thead>
+          <tr>
+            <th>Data</th>
+            <th>Protocollo</th>
+            <th>Richiedente</th>
+            <th>Attività / Evento</th>
+            <th>Stato</th>
+            <th class="pdf-text-right">Importo</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${righeHtml || '<tr><td colspan="6" class="pdf-empty">Nessuna richiesta rimborso presente per i filtri selezionati.</td></tr>'}
+        </tbody>
+        <tfoot>
+          <tr>
+            <th colspan="5" class="pdf-text-right">Totale richieste elenco</th>
+            <th class="pdf-text-right pdf-nowrap">${escapeHtml(formatEuro(totale))}</th>
+          </tr>
+        </tfoot>
+      </table>
+    `;
+
+    stampaDocumentoHtml('Elenco Rimborsi Spese', corpoHtml, {
+      orientamento: 'portrait',
+      mostraIntestazioneStandard: true,
+      nomeFilePdf: `RimborsiSpese_${annoMese}.pdf`,
+      sottotitolo: `Periodo: <strong>${escapeHtml(annoMese)}</strong> · Richieste: <strong>${ordinati.length}</strong> · Ordinato per data crescente`,
+      stiliExtra: 'table { font-size: 8.5px; } th, td { padding: 4px 6px; }',
+    });
+  };
+
   return (
     <div className="space-y-5">
       <GuidaModulo
-        titolo="Rimborsi Spese (Art. 17 D.Lgs. 117/2017)"
+        titolo="Guida Rapida Rimborsi Spese (Art. 17 D.Lgs. 117/2017)"
         sintesi="Gestisce richieste analitiche documentate, autocertificazioni volontari (10 €/gg · 150 €/mese), modello A4 e liquidazione in Prima Nota."
         punti={[
           {
@@ -1067,13 +1128,10 @@ export default function ModuloRimborsiSpese({
                       </button>
                     )}
 
-                    <button
-                      type="button"
+                    <BottoneStampa
                       onClick={() => stampaModelloRimborsoA4(r)}
-                      className="inline-flex items-center gap-1 px-2.5 py-1.5 border border-slate-300 hover:bg-slate-50 text-slate-700 rounded-lg text-xs font-semibold"
-                    >
-                      <Printer className="w-3.5 h-3.5" /> Stampa Modello A4
-                    </button>
+                      title="Stampa Modello Rimborso A4"
+                    />
 
                     <button
                       type="button"
@@ -1125,6 +1183,18 @@ export default function ModuloRimborsiSpese({
             );
           })
         )}
+        <div className="bg-white rounded-xl border border-slate-200 px-4 py-3 flex flex-wrap items-center justify-between gap-2">
+          <span className="text-xs text-slate-600">
+            Richieste visualizzate: <strong>{rimborsiFiltrati.length}</strong> · Totale:{' '}
+            <strong className="text-slate-900">
+              {formatEuro(rimborsiFiltrati.reduce((acc, r) => acc + (r.totaleRimborso || 0), 0))}
+            </strong>
+          </span>
+          <BottoneStampa
+            onClick={stampaElencoRimborsi}
+            title="Stampa elenco rimborsi spese in PDF A4 verticale"
+          />
+        </div>
       </div>
 
       {/* MODALE NUOVA / MODIFICA RICHIESTA RIMBORSO */}

@@ -1,8 +1,8 @@
 # Registro Completo Sprint & Richieste (`sprint.md`)
 
 - **Progetto**: E2S gestionale (`Easy2Speak APS`)
-- **Generato il**: 2026-12-27
-- **Documenti accorpati**: 29 (ordinati cronologicamente per **data** e **numero**, `PROJECT_STATE.md` escluso e mantenuto separato)
+- **Generato il**: 2026-12-27 (aggiornato il 2026-12-28)
+- **Documenti accorpati**: 31 (ordinati cronologicamente per **data** e **numero**, `PROJECT_STATE.md` escluso e mantenuto separato)
 
 ## Indice Cronologico
 
@@ -35,6 +35,8 @@
 27. **2026-12-27** — **Richiesta #85** (`DOCUMENTAZIONE_RICHIESTA_85_2026-12-27.md`) → [#2026-12-27-richiesta-85](#2026-12-27-richiesta-85)
 28. **2026-12-27** — **Richiesta #86** (`DOCUMENTAZIONE_RICHIESTA_86_2026-12-27.md`) → [#2026-12-27-richiesta-86](#2026-12-27-richiesta-86)
 29. **2026-12-27** — **Richiesta #90 / #91** (`Agenda & Google Calendar Sync`) → [#2026-12-27-richiesta-90](#2026-12-27-richiesta-90)
+30. **2026-12-28** — **Richiesta #93** (`UX Riposizionamento & Uniformazione Guida Rapida`) → [#2026-12-28-richiesta-93](#2026-12-28-richiesta-93)
+31. **2026-12-28** — **Richiesta #94** (`13 Stampe PDF A4 Verticali & Uniformazione BottoneStampa`) → [#2026-12-28-richiesta-94](#2026-12-28-richiesta-94)
 
 ---
 <a id="2026-12-14-sprint-1"></a>
@@ -1285,4 +1287,86 @@ Introdotta nuova sezione **`Agenda`** subito dopo **`Cruscotto`** nella sidebar 
 - **`lint_applet` (`tsc --noEmit`)**: OK (`0` errori TypeScript).
 - **`RICHIESTA_90_COHERENCE`**: `14/14` OK (`scopes`, zero storage token, zero `window.*` dialog, zero `initializeApp` duplicato, reset token su `401` e sign-out, `conferma()` su mutazioni, posizionamento `agenda-eventi`, rimozione `eventi` da `soci-organi`, wiring `anagraficaEnte.email`, zero `border-l-2`/`border-l-4`, zero `<button>` annidati, `HeaderCardInfo` 4/4, `form` bilanciato).
 - **Verifica scope finali (`#91`)**: `SCOPES_COUNT=17`, `SCOPES_SYNC_OK`.
+
+---
+
+<a id="2026-12-28-richiesta-93"></a>
+## 30. 2026-12-28 — Richiesta #93
+> **Origine**: Sessione diretta (`#93`)  |  **Data**: `2026-12-28`  |  **Numero**: `93`
+
+# Documentazione Sprint — Riposizionamento & Uniformazione `Guida Rapida` (`#93`, 2026-12-28)
+
+## 1. Oggetto
+Riallineamento UX dei pannelli didattici `<GuidaModulo>` posizionandoli in cima alla pagina (prima di alert, KPI e barra anno) e uniformazione del prefisso titolo a **`Guida Rapida ...`** su tutta l'applicazione.
+
+## 2. Modifiche Applicate
+1. **Riposizionamento in cima (9 sezioni)**:
+   - **Cruscotto** (`src/App.tsx`): spostato `<GuidaModulo>` prima di `01. Stato immediato & alert prioritari`; rimosso blocco `03. Guida rapida` e rinumerato `04.` → `03. Configurazione ente & sicurezza dati`.
+   - **Eventi & Turni** (`src/components/ModuloEventiTurni.tsx`): prima delle card contatori.
+   - **Libro Soci** (`src/components/ModuloSoci.tsx`): prima delle card contatori.
+   - **Tirocini** (`src/components/ModuloTirocini.tsx`): prima dell'alert rosso `0 volontari` e delle card contatori.
+   - **Prima Nota** (`src/components/ModuloPrimaNota.tsx`): prima delle card contatori.
+   - **Tesoreria & Fatture** (`src/components/ModuloTesoreriaFatture.tsx`): prima delle card contatori.
+   - **Rapporti & Contratti** (`src/components/ModuloRapportiIstituzionali.tsx`): prima delle card contatori.
+   - **GDPR & Privacy** (`src/components/ModuloGdpr.tsx`): prima delle card contatori.
+   - **RUNTS & PDF** (`src/components/ModuloRunts.tsx`): prima della barra anno e delle card contatori.
+2. **Uniformazione titoli**: **19/19** occorrenze `<GuidaModulo>` uniformate al prefisso **`Guida Rapida ...`** (inclusa modale `ModuloTirocini.tsx`).
+
+## 3. File Non Modificati (Invariati / Cristallizzati)
+- `src/types.ts`, `firestore.rules`, `firebase-blueprint.json`, `src/utils/backup.ts`, payload Firestore, motori PDF e OAuth Google Calendar (`17` scope).
+
+## 4. Verifica Eseguita
+- **`vite build`**: OK.
+- **`tsc --noEmit`**: OK.
+- **Coerenza UX**: `GUIDES_TOTAL=19`, `BAD_TITLES=0`, `POS_FAIL=0` (`UX_GUIDE_RAPIDE_OK`).
+
+---
+
+<a id="2026-12-28-richiesta-94"></a>
+## 31. 2026-12-28 — Richiesta #94
+> **Origine**: Sessione diretta (`#94`)  |  **Data**: `2026-12-28`  |  **Numero**: `94`
+
+# Documentazione Sprint — 13 Stampe PDF A4 Verticali & Uniformazione `BottoneStampa` (`#94`, 2026-12-28)
+
+## 1. Oggetto
+Introdotti **13 nuovi bottoni stampa elenco PDF A4 verticale** ordinati per data con nomi file dinamici esatti e uniformati **tutti** i bottoni di stampa/ristampa/PDF dell'intera applicazione allo stile ufficiale **Easy2Speak APS** (`sfondo #FFDC00`, `testo #012169`, `icona Printer`, `testo "stampa"`).
+
+## 2. Passaggi Implementati in Ordine
+
+1. **Componente condiviso & motore PDF**:
+   - Creato **`src/components/ui/BottoneStampa.tsx`** (`size?: 'xs' | 'sm' | 'md'`, `backgroundColor: BRAND.coloreLogoGialloHex`, `color: BRAND.coloreLogoBluHex`, `border-[#E0BE00]`, icona `Printer`, label esatta `<span>stampa</span>`, `type="button"`, `print:hidden`, `disabled`, `title`, `ariaLabel`).
+   - **`src/utils/pdfCore.ts`**: aggiunto `sanitizzaNomeFilePdf(nomeFile: string)` (rimuove caratteri non validi filesystem preservando spazi, parentesi, trattini e underscore; garantisce estensione `.pdf`).
+   - **`src/utils/pdfHtmlEngine.ts`**: aggiunto parametro opzionale `nomeFilePdf?: string` a `generaPdfDaHtml` passato a `generaEScaricaPdf`.
+   - **`src/utils/stampa.ts`**: aggiunto `nomeFilePdf?: string` in `OpzioniStampaDocumento` e helper `calcolaEtichettaAnnoMese(dateList, annoFiltro?)` per derivare dinamicamente `YYYY-MM`, `YYYY` o `tutti`.
+   - **`src/utils/pdfModelloD.ts`**: aggiunti `movimentiAnno?: MovimentoPrimaNota[]` (tabella `ELENCO MOVIMENTI DI CASSA ORDINATO PER DATA` crescente per `data` + `protocollo`), riga totalizzatore `TOTALE RISERVE DI LIQUIDITÀ` (`accantonato`, `utilizzato`, `residuo`) e `nomeFilePdf?: string` (mantenendo già inclusi totalizzatori A.2 Cassa/Banca/Vincoli, Crediti/Debiti 31/12, IBAN/L. 124/2017 e B. Compliance fiscale Art. 6 / ETS 2026 / L. 104/2024).
+
+2. **13 nuovi output elenco A4 verticale ordinati per data**:
+   1. **`src/components/ModuloAgenda.tsx`** (fondo card `03. Eventi ...`): `Agenda_${nomeMese.toLowerCase()}.pdf`.
+   2. **`src/components/ModuloEventiTurni.tsx`** (fondo card dropdown `Tutti gli eventi`): `Eventi_${annoMese}_${filtroStatoEvento}.pdf`.
+   3. **`src/components/ModuloSoci.tsx`** (fondo card `Elenco & Gestione Libro Soci`): `Elenco Soci_${anno}_${filtroStato}.pdf`.
+   4. **`src/components/ModuloCariche.tsx`** (fondo card `Organigramma & Storico Cariche`): `Organigramma_${annoLabel}.pdf`.
+   5. **`src/components/ModuloTirocini.tsx`** (fondo card barra filtri e azioni / nuovi tirocini): `Tirocini_${annoFile}_${filtroTipo}-${filtroStato}.pdf`.
+   6. **`src/components/ModuloPrimaNota.tsx`** (fondo tabella riepilogo movimenti): `PrimaNota_${annoFiltro}.pdf`.
+   7. **`src/components/ModuloRimborsiSpese.tsx`** (fondo elenco riepilogo rimborsi): `RimborsiSpese_${annoMese}.pdf`.
+   8. **`src/components/ModuloTesoreriaFatture.tsx`** (fondo tabella riepilogo fatture): `Fatture_${filtroAcronimo}_${annoMese}.pdf`.
+   9. **`src/components/ModuloRapportiIstituzionali.tsx`** (fondo elenco rapporti/contratti): `Contratti_${tabCategoria}_${annoMese}_${filtroStato}.pdf`.
+   10. **`src/components/ModuloAssembleaSoci.tsx`** (fondo elenco convocazioni e lista verbali): `AssembleeSoci_${annoMese}.pdf`.
+   11. **`src/components/ModuloConsiglioDirettivo.tsx`** (fondo elenco convocazioni e lista verbali): `ConsiglioDirettivo_${annoMese}.pdf`.
+   12. **`src/components/ModuloAttiPresidente.tsx`** (fondo elenco atti presidente): `AttiPresidente_${annoMese}.pdf`.
+   13. **`src/components/ModuloRunts.tsx`** (dentro card `Rendiconto per Cassa (Modello D — D.M. 05/03/2020)...` + bottone top): `Rendiconto_${annoBilancio}.pdf` con `movimentiAnno` e tutti i totalizzatori richiesti.
+
+3. **Uniformazione UX bottoni di stampa nell'intera app**:
+   - Sostituiti tutti i bottoni preesistenti con `<BottoneStampa>` e rimossi import `Printer` residui in: `ModuloEventiTurni.tsx`, `ModuloSoci.tsx`, `ModuloRimborsiSpese.tsx`, `ModuloTesoreriaFatture.tsx`, `ModuloRapportiIstituzionali.tsx`, `ModuloTirocini.tsx` (4 bottoni PDF Convenzione / PFO / PFI), `ModuloAssembleaSoci.tsx`, `ModuloConsiglioDirettivo.tsx`, `ModuloAttiPresidente.tsx`, `ModuloRunts.tsx`, `ModuloGdpr.tsx`, `ModuloVolontariTessere.tsx`, `ModuloAlboProtocollo.tsx`, `SezioneRicevuteRunts.tsx` (5 bottoni Ristampa / Emetti & Stampa / Emetti Ricevuta Natura preservando `disabled` e `title`).
+
+4. **Fix rilevato in verifica**:
+   - **`src/components/ModuloRimborsiSpese.tsx`**: corretta proprietà `r.importoTotale` → `r.totaleRimborso` (3 occorrenze) secondo interfaccia `RichiestaRimborsoSpese` in `src/types.ts`.
+
+## 3. File Non Modificati (Invariati / Cristallizzati)
+- `src/types.ts`, `firestore.rules`, `firebase-blueprint.json`, `src/utils/backup.ts`, payload Firestore, logica Google Calendar OAuth (`17` scope) e tutte le regole di business precedenti (`#70–#93`).
+
+## 4. Verifica Eseguita
+- **`compile_applet` (`vite build`)**: OK (`Build succeeded`).
+- **`lint_applet` (`tsc --noEmit`)**: OK (`Linting completed successfully`).
+- **Controllo coerenza Node (`RICHIESTA_94_COHERENCE`)**: `pdf=13/13`, `leftoverPrinter=0`, `badWin=0`, `fail=0` (verificati tutti i 13 nomi file dinamici, colori `#FFDC00`/`#012169` + `<Printer` + `<span>stampa</span>`, sezioni totalizzatori Modello D, zero `window.alert`/`window.confirm`/`window.open`, zero `Printer` fuori `BottoneStampa.tsx`).
+
 

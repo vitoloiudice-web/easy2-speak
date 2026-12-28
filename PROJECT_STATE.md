@@ -1,9 +1,9 @@
 # Project State — E2S gestionale (`easy2speak APS`)
 
-- **Ultimo aggiornamento**: 2026-12-27
-- **Richiesta corrente**: #90 / #91 (2026-12-27)
-- **Sprint attivo / completato**: Sprint 19, 20, 22, 23, 24 + UX nav PC/smartphone (`soci-organi`, `normativa-privacy`, attivo `#FFDC00`/`#012169`) + **Anagrafica Ente CRUD & Firma Riutilizzabile Presidente** (`anagrafica_ente/profilo_principale`, `ModaleAnagraficaEnte.tsx` con Canvas HTML5 + upload PNG/JPG + toggle PDF/FEQ, XML FatturaPA live) + **Motore PDF Binario Vettoriale Offline (`pdfmake@0.3.16`)** + **Audit Normativo 2026 / CTS / RUNTS / Pipeline (`#70`)** + **Tirocini Curriculari ed Extracurriculari Regione Puglia (`#71`)** + **Guide info cliccabili modale Tirocini (`#72`)** + **Pipeline bidirezionale Tirocini ↔ Rapporti & Contratti (`#74`)** + **Collegamento contabile `tirocinioId` (`#76`)** + **Ricevute Fiscali Art. 83/Art. 17, Paginazione, Registro Immutabile `ricevute_fiscali` (Opzione B) & Erogazioni in Natura `erogazioni_natura` (`#79`)** (backup `v2.10` / **23 collezioni**) + **UX Card RUNTS comprimibili (default tutte chiuse) & Guide Info Cliccabili su tutte le 16 sezioni e card principali (`#81`)** + **Audit & Hardening Pipeline Firestore / Backup / Integrità Referenziale (`#82`)** + **Guide Info Cliccabili su tutte le 20 modali operative (`#84`)** + **UX Card Registrazione Prima Nota in 5 passaggi ordinati (`#85`)** + **Riordino UX a livelli numerati per dipendenza su tutte le sezioni Cruscotto → RUNTS & PDF (`#86`)** + **Nuova sezione `Agenda` con sync Google Calendar & raggruppamento con `Eventi & Turni` (`#90` / `#91`)**. Precedenti cristallizzati: Sprint 01–18.
-- **Stato build / typecheck**: `vite build` OK, `tsc --noEmit` OK, test OK (`RICHIESTA_71_TEST_OK`, `RICHIESTA_74_TEST_OK 14/14`, `RICHIESTA_76_TEST_OK 14/14`, `RICHIESTA_79_TEST_OK 14/14`, `RICHIESTA_82_TEST_OK 26/26`, `RICHIESTA_85_COHERENCE_OK 18/18`, `RICHIESTA_86_COHERENCE_OK 30/30`, `RICHIESTA_90_COHERENCE 14/14`)
+- **Ultimo aggiornamento**: 2026-12-28
+- **Richiesta corrente**: #95 (2026-12-28)
+- **Sprint attivo / completato**: Sprint 19, 20, 22, 23, 24 + UX nav PC/smartphone (`soci-organi`, `normativa-privacy`, attivo `#FFDC00`/`#012169`) + **Anagrafica Ente CRUD & Firma Riutilizzabile Presidente** (`anagrafica_ente/profilo_principale`, `ModaleAnagraficaEnte.tsx` con Canvas HTML5 + upload PNG/JPG + toggle PDF/FEQ, XML FatturaPA live) + **Motore PDF Binario Vettoriale Offline (`pdfmake@0.3.16`)** + **Audit Normativo 2026 / CTS / RUNTS / Pipeline (`#70`)** + **Tirocini Curriculari ed Extracurriculari Regione Puglia (`#71`)** + **Guide info cliccabili modale Tirocini (`#72`)** + **Pipeline bidirezionale Tirocini ↔ Rapporti & Contratti (`#74`)** + **Collegamento contabile `tirocinioId` (`#76`)** + **Ricevute Fiscali Art. 83/Art. 17, Paginazione, Registro Immutabile `ricevute_fiscali` (Opzione B) & Erogazioni in Natura `erogazioni_natura` (`#79`)** (backup `v2.10` / **23 collezioni**) + **UX Card RUNTS comprimibili (default tutte chiuse) & Guide Info Cliccabili su tutte le 16 sezioni e card principali (`#81`)** + **Audit & Hardening Pipeline Firestore / Backup / Integrità Referenziale (`#82`)** + **Guide Info Cliccabili su tutte le 20 modali operative (`#84`)** + **UX Card Registrazione Prima Nota in 5 passaggi ordinati (`#85`)** + **Riordino UX a livelli numerati per dipendenza su tutte le sezioni Cruscotto → RUNTS & PDF (`#86`)** + **Nuova sezione `Agenda` con sync Google Calendar & raggruppamento con `Eventi & Turni` (`#90` / `#91`)** + **Riposizionamento & Uniformazione `Guida Rapida` (`#93`)** + **13 Stampe PDF A4 verticali ordinate per data & Uniformazione `<BottoneStampa>` (`#94`)**. Precedenti cristallizzati: Sprint 01–18.
+- **Stato build / typecheck**: `vite build` OK, `tsc --noEmit` OK, test OK (`RICHIESTA_71_TEST_OK`, `RICHIESTA_74_TEST_OK 14/14`, `RICHIESTA_76_TEST_OK 14/14`, `RICHIESTA_79_TEST_OK 14/14`, `RICHIESTA_82_TEST_OK 26/26`, `RICHIESTA_85_COHERENCE_OK 18/18`, `RICHIESTA_86_COHERENCE_OK 30/30`, `RICHIESTA_90_COHERENCE 14/14`, `RICHIESTA_94_COHERENCE pdf=13/13 leftoverPrinter=0 badWin=0 fail=0`)
 
 ## Architettura Cristallizzata
 - **Stack**: React 19, Vite 8, TypeScript, Tailwind CSS v4 (`@tailwindcss/vite`), `vite-plugin-pwa`, `firebase` (`Auth`, `Firestore` offline-first `persistentLocalCache`, `Storage`), `lucide-react`, `qrcode.react`.
@@ -149,5 +149,34 @@
 - **Logica UI & Flusso (`src/components/ModuloAgenda.tsx`)**: 3 livelli dipendenti (`01.` connessione + verifica `match`/`mismatch`/`missing` vs `Anagrafica Ente` + selettore calendari condivisi/ente; `02.` griglia mensile unificata Google live + Firestore `Eventi & Turni`; `03.` elenco unificato con filtri, conteggio turni, badge `Presente su Google`, pubblicazione E2S → Google e CRUD Google). Zero dati mock pre-login; ogni mutazione/eliminazione su Google Calendar è protetta da conferma esplicita `conferma()`.
 - **Navigazione (`src/App.tsx`)**: nuovo gruppo `agenda-eventi` subito dopo `top` (`Cruscotto`) con `Agenda` + `Eventi & Turni` (spostato da `soci-organi`); invariati `types.ts`, `firestore.rules`, `firebase-blueprint.json`, `backup.ts`, `ModuloEventiTurni.tsx` e motori PDF.
 - **Verifica & Dettaglio Passaggi**: `vite build` OK, `tsc --noEmit` OK, `RICHIESTA_90_COHERENCE 14/14`, `SCOPES_COUNT=17` (`SCOPES_SYNC_OK`). Log completo dei passaggi in `SPRINT.md` (`#2026-12-27-richiesta-90`).
+
+## Richiesta #93 (2026-12-28) — Riposizionamento & Uniformazione `Guida Rapida`
+- Spostato `<GuidaModulo>` in cima alla pagina (prima di alert/KPI/barra anno) in 9 sezioni: **Cruscotto** (`App.tsx`, rimosso blocco `03. Guida rapida` e rinumerato `04.` → `03. Configurazione ente & sicurezza dati`), **Eventi & Turni**, **Libro Soci**, **Tirocini** (prima di alert rosso 0 volontari e KPI), **Prima Nota**, **Tesoreria & Fatture**, **Rapporti & Contratti**, **GDPR & Privacy**, **RUNTS & PDF**.
+- Uniformati **19/19** titoli `<GuidaModulo>` dell'intera app al prefisso **`Guida Rapida ...`** (inclusa modale `ModuloTirocini.tsx`).
+- **Verifica**: `vite build` OK, `tsc --noEmit` OK, `GUIDES_TOTAL=19 BAD_TITLES=0 POS_FAIL=0` (`UX_GUIDE_RAPIDE_OK`).
+
+## Richiesta #94 (2026-12-28) — 13 Stampe PDF A4 Verticali & Uniformazione Bottoni Stampa
+- **Componente & Engine**: creato `src/components/ui/BottoneStampa.tsx` (sfondo `#FFDC00`, testo `#012169`, bordo `#E0BE00`, icona `Printer`, testo esatto `"stampa"`, `print:hidden`). Estesi `src/utils/pdfCore.ts` (`sanitizzaNomeFilePdf`), `src/utils/pdfHtmlEngine.ts` (`nomeFilePdf?`), `src/utils/stampa.ts` (`nomeFilePdf?`, `calcolaEtichettaAnnoMese`) e `src/utils/pdfModelloD.ts` (`movimentiAnno?` ordinato per data, riga totalizzatore `TOTALE RISERVE DI LIQUIDITÀ`, `nomeFilePdf?`).
+- **13 nuovi output elenco A4 verticale ordinati per data**:
+  1. `ModuloAgenda.tsx` → `Agenda_(mese).pdf`
+  2. `ModuloEventiTurni.tsx` → `Eventi_(anno-mese)_(stato).pdf`
+  3. `ModuloSoci.tsx` → `Elenco Soci_(anno)_(stato).pdf`
+  4. `ModuloCariche.tsx` → `Organigramma_(anno).pdf`
+  5. `ModuloTirocini.tsx` → `Tirocini_(anno)_(tipo-stato).pdf`
+  6. `ModuloPrimaNota.tsx` → `PrimaNota_(anno).pdf`
+  7. `ModuloRimborsiSpese.tsx` → `RimborsiSpese_(anno-mese).pdf`
+  8. `ModuloTesoreriaFatture.tsx` → `Fatture_(protocollo)_(anno-mese).pdf`
+  9. `ModuloRapportiIstituzionali.tsx` → `Contratti_(tipo)_(anno-mese)_(stato).pdf`
+  10. `ModuloAssembleaSoci.tsx` → `AssembleeSoci_(anno-mese).pdf` (convocazioni e verbali)
+  11. `ModuloConsiglioDirettivo.tsx` → `ConsiglioDirettivo_(anno-mese).pdf` (convocazioni e verbali)
+  12. `ModuloAttiPresidente.tsx` → `AttiPresidente_(anno-mese).pdf`
+  13. `ModuloRunts.tsx` → `Rendiconto_(anno).pdf` (dentro card Modello D + top; include movimenti anno e totalizzatori A.2, Riserve, Crediti/Debiti, B. Compliance fiscale).
+- **Uniformazione UX bottoni stampa**: sostituiti tutti i bottoni di stampa/ristampa/PDF nell'intera app con `<BottoneStampa>` (inclusi `ModuloGdpr.tsx`, `ModuloVolontariTessere.tsx`, `ModuloAlboProtocollo.tsx`, `SezioneRicevuteRunts.tsx` e bottoni PDF convenzione/PFO/PFI in `ModuloTirocini.tsx`); zero `<Printer` residui fuori `BottoneStampa.tsx`.
+- **Invarianza**: nessuna modifica a `types.ts`, `firestore.rules`, `firebase-blueprint.json`, `backup.ts`, payload Firestore o Google Calendar OAuth (17 scope).
+- **Verifica**: `vite build` OK, `tsc --noEmit` OK, zero `Printer` fuori `BottoneStampa.tsx`, zero `window.alert`/`window.confirm`/`window.open`, fix TS `totaleRimborso` in `ModuloRimborsiSpese.tsx`, `RICHIESTA_94_COHERENCE: pdf=13/13 leftoverPrinter=0 badWin=0 fail=0`. Dettaglio completo in `SPRINT.md` (`#2026-12-28-richiesta-94`).
+
+## Richiesta #95 (2026-12-28) — Allineamento Documentazione `SPRINT.md` & `PROJECT_STATE.md`
+- Aggiunte sezioni cronologiche `#30` (**Richiesta #93**, `UX Guida Rapida`) e `#31` (**Richiesta #94**, `13 Stampe PDF A4 Verticali & BottoneStampa`) in `SPRINT.md` (`Documenti accorpati: 31`) e allineati riferimenti incrociati in `PROJECT_STATE.md`.
+- Zero modifiche a codice sorgente, configurazione, database o OAuth.
 
 

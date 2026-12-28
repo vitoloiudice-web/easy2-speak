@@ -7,15 +7,16 @@ import { type AnagraficaEnte, type CaricaAssociativa, type MovimentoPrimaNota, t
 import { BRAND } from '../branding';
 import { generaNumeroProtocollo } from '../utils/protocollo';
 import { annoLocale, formatEuro, oggiLocaleIso } from '../utils/date';
-import { escapeHtml, formatDenominazioneEnte, stampaDocumentoHtml } from '../utils/stampa';
+import { calcolaEtichettaAnnoMese, escapeHtml, formatDenominazioneEnte, stampaDocumentoHtml } from '../utils/stampa';
 import { useDialog } from './DialogProvider';
 import {
   UserPlus, Search, MessageCircle, Download, Upload,
-  Edit2, Trash2, CheckCircle2, AlertCircle, X, Zap, Printer
+  Edit2, Trash2, CheckCircle2, AlertCircle, X, Zap
 } from 'lucide-react';
 import { BarraDistribuzione, PALETTE_RIPOSANTE } from './ui/GraficiAssociativi';
 import { GuidaModulo } from './ui/GuidaModulo';
 import { HeaderCardInfo } from './ui/CardComprimibileInfo';
+import { BottoneStampa } from './ui/BottoneStampa';
 
 interface Props {
   soci: Socio[];
@@ -555,8 +556,86 @@ export default function ModuloSoci({
   const totaleScaduti = soci.filter((s) => s.scadenzaQuota < oggi).length;
   const totaleVolontari = soci.filter((s) => s.isVolontario).length;
 
+  const stampaElencoSoci = () => {
+    const ordinatiData = [...sociOrdinati].sort((a, b) => {
+      const cmp = (a.dataAmmissione || '').localeCompare(b.dataAmmissione || '');
+      if (cmp !== 0) return cmp;
+      return (a.numeroTessera || 0) - (b.numeroTessera || 0);
+    });
+    const annoRaw = calcolaEtichettaAnnoMese(ordinatiData.map((s) => s.dataAmmissione));
+    const anno = /^\d{4}/.test(annoRaw) ? annoRaw.slice(0, 4) : annoCorrente;
+    const righeHtml =
+      ordinatiData.length > 0
+        ? ordinatiData
+            .map((s) => {
+              const inRegola = s.scadenzaQuota >= oggi;
+              return `
+              <tr>
+                <td class="pdf-nowrap">#${String(s.numeroTessera).padStart(3, '0')}</td>
+                <td class="pdf-nowrap">${escapeHtml(s.dataAmmissione || '-')}</td>
+                <td><strong>${escapeHtml(s.cognome)} ${escapeHtml(s.nome)}</strong>${s.isVolontario ? ' [Vol.]' : ''}</td>
+                <td class="pdf-nowrap">${escapeHtml(s.codiceFiscale || '-')}</td>
+                <td class="pdf-nowrap">${escapeHtml(s.qualifica)}</td>
+                <td class="pdf-nowrap">${escapeHtml(s.scadenzaQuota)} (${inRegola ? 'In regola' : 'Scaduta'})</td>
+              </tr>`;
+            })
+            .join('')
+        : '<tr><td colspan="6" class="pdf-empty">Nessun socio presente per il filtro selezionato.</td></tr>';
+
+    const corpoHtml = `
+      <table>
+        <thead>
+          <tr>
+            <th style="width:9%;">Tess.</th>
+            <th style="width:13%;">Ammissione</th>
+            <th style="width:27%;">Cognome e Nome</th>
+            <th style="width:20%;">Codice Fiscale</th>
+            <th style="width:12%;">Qualifica</th>
+            <th style="width:19%;">Scadenza Quota</th>
+          </tr>
+        </thead>
+        <tbody>${righeHtml}</tbody>
+      </table>
+      <div class="pdf-footer-meta">
+        <div>Totale soci in elenco: <strong>${ordinatiData.length}</strong></div>
+        <div>Stato filtro: ${escapeHtml(filtroStato)} · In regola: ${totaleInRegola} · Scaduti: ${totaleScaduti}</div>
+      </div>
+    `;
+
+    stampaDocumentoHtml('Elenco Libro Soci', corpoHtml, {
+      orientamento: 'portrait',
+      mostraIntestazioneStandard: true,
+      nomeFilePdf: `Elenco Soci_${anno}_${filtroStato}.pdf`,
+      sottotitolo: `Anno riferimento: <strong>${escapeHtml(anno)}</strong> · Stato: <strong>${escapeHtml(
+        filtroStato
+      )}</strong> · Ordinato per data ammissione`,
+    });
+  };
+
   return (
     <div className="space-y-4">
+      <GuidaModulo
+        titolo="Guida Rapida Libro Soci & Volontari"
+        sintesi="Regole pratiche su tessere progressive, quote annuali e qualifica Volontario Art. 17/18 CTS"
+        punti={[
+          {
+            titolo: 'Tessera e Dati Obbligatori',
+            dettaglio:
+              'Il numero tessera si aggiorna in automatico. Per la validità RUNTS del Libro Soci indica sempre Codice Fiscale e data di ammissione.',
+          },
+          {
+            titolo: 'Qualifica Volontario & Polizza',
+            dettaglio:
+              'Spunta "Iscritto al Registro Volontari" solo per chi svolge attività gratuita e indica la data scadenza polizza Art. 18 (obbligatoria prima dei turni e rimborsi).',
+          },
+          {
+            titolo: 'Import / Export CSV & WhatsApp',
+            dettaglio:
+              'Puoi importare un elenco CSV esistente, esportare il registro in formato Excel/CSV e inviare promemoria rinnovo quota con un clic su WhatsApp.',
+          },
+        ]}
+      />
+
       {/* BARRA KPI E AZIONI RAPIDE */}
       <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
         <div className="bg-white p-3.5 rounded-xl border border-[#DDE3ED]">
@@ -606,28 +685,6 @@ export default function ModuloSoci({
             value: totaleVolontari,
             color: PALETTE_RIPOSANTE.blu,
             onClick: () => setFiltroStato('volontari'),
-          },
-        ]}
-      />
-
-      <GuidaModulo
-        titolo="Guida rapida Libro Soci & Volontari"
-        sintesi="Regole pratiche su tessere progressive, quote annuali e qualifica Volontario Art. 17/18 CTS"
-        punti={[
-          {
-            titolo: 'Tessera e Dati Obbligatori',
-            dettaglio:
-              'Il numero tessera si aggiorna in automatico. Per la validità RUNTS del Libro Soci indica sempre Codice Fiscale e data di ammissione.',
-          },
-          {
-            titolo: 'Qualifica Volontario & Polizza',
-            dettaglio:
-              'Spunta "Iscritto al Registro Volontari" solo per chi svolge attività gratuita e indica la data scadenza polizza Art. 18 (obbligatoria prima dei turni e rimborsi).',
-          },
-          {
-            titolo: 'Import / Export CSV & WhatsApp',
-            dettaglio:
-              'Puoi importare un elenco CSV esistente, esportare il registro in formato Excel/CSV e inviare promemoria rinnovo quota con un clic su WhatsApp.',
           },
         ]}
       />
@@ -694,6 +751,12 @@ export default function ModuloSoci({
             <UserPlus className="w-4 h-4" /> Nuovo Socio
           </button>
         </div>
+        </div>
+        <div className="pt-3 border-t border-slate-200 flex justify-end">
+          <BottoneStampa
+            onClick={stampaElencoSoci}
+            title="Stampa elenco soci ordinato per data (A4 verticale)"
+          />
         </div>
       </div>
 
@@ -770,13 +833,11 @@ export default function ModuloSoci({
                           >
                             Rinnova
                           </button>
-                          <button
+                          <BottoneStampa
+                            size="xs"
                             onClick={() => stampaDomandaAmmissione(s)}
-                            className="p-1.5 text-[#1E3A6D] hover:bg-[#EAF0F8] rounded-lg cursor-pointer"
                             title="Stampa Domanda Ammissione Socio + Consenso Privacy GDPR"
-                          >
-                            <Printer className="w-4 h-4" />
-                          </button>
+                          />
                           <button
                             onClick={() => apriModifica(s)}
                             className="p-1.5 text-slate-600 hover:bg-slate-100 rounded-lg cursor-pointer"

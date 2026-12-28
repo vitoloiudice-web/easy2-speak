@@ -422,7 +422,7 @@ export default function ModuloCostituzioneStatuto({
   return (
     <div className="space-y-5">
       <GuidaModulo
-        titolo="Costituzione, Statuto & Atti Fondativi"
+        titolo="Guida Rapida Costituzione, Statuto & Atti Fondativi"
         sintesi="Archivio digitale permanente degli atti costitutivi, statuti registrati e comunicazioni Agenzia Entrate / RUNTS."
         punti={[
           {

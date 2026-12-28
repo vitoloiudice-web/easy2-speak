@@ -13,11 +13,12 @@ import {
   type VerbaleAssemblea
 } from '../types';
 import {
-  Users, Calendar, Printer, Trash2, FileText, Megaphone, X, Edit2,
+  Users, Calendar, Trash2, FileText, Megaphone, X, Edit2,
   MessageCircle, Copy, RotateCcw, Check, Search
 } from 'lucide-react';
 import { useDialog } from './DialogProvider';
-import { escapeHtml, stampaDocumentoHtml } from '../utils/stampa';
+import { calcolaEtichettaAnnoMese, escapeHtml, stampaDocumentoHtml } from '../utils/stampa';
+import { BottoneStampa } from './ui/BottoneStampa';
 import {
   buildTitoloCorpoAssemblea,
   buildWhatsAppUrl,
@@ -150,6 +151,102 @@ export default function ModuloAssembleaSoci({
       )
       .sort((a, b) => b.dataSeduta.localeCompare(a.dataSeduta));
   }, [verbAssemblee, filtroAnno, ricerca]);
+
+  const stampaElencoAssemblee = () => {
+    if (scheda === 'convocazioni') {
+      const ordinati = [...convocazioniOrdinate].sort((a, b) =>
+        (a.secondaData || a.primaData || '').localeCompare(b.secondaData || b.primaData || '')
+      );
+      const annoMese = calcolaEtichettaAnnoMese(
+        ordinati.map((c) => c.secondaData || c.primaData),
+        filtroAnno
+      );
+      const righeHtml = ordinati
+        .map(
+          (c) => `
+          <tr>
+            <td class="pdf-nowrap">${escapeHtml(c.protocollo || '—')}</td>
+            <td>${escapeHtml(c.tipoAssemblea)}</td>
+            <td class="pdf-nowrap">${escapeHtml(c.primaData)} ${escapeHtml(c.primaOra)}</td>
+            <td class="pdf-nowrap">${escapeHtml(c.secondaData)} ${escapeHtml(c.secondaOra)}</td>
+            <td>${escapeHtml(c.secondaLuogo || c.primaLuogo)}</td>
+            <td>${escapeHtml(c.ordineDelGiorno)}</td>
+          </tr>
+        `
+        )
+        .join('');
+      const corpoHtml = `
+        <table>
+          <thead>
+            <tr>
+              <th>Protocollo</th>
+              <th>Tipo</th>
+              <th>1ª Conv.</th>
+              <th>2ª Conv.</th>
+              <th>Luogo</th>
+              <th>Ordine del Giorno</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${righeHtml || '<tr><td colspan="6" class="pdf-empty">Nessuna convocazione trovata.</td></tr>'}
+          </tbody>
+        </table>
+      `;
+      stampaDocumentoHtml('Elenco Convocazioni Assemblea Soci', corpoHtml, {
+        orientamento: 'portrait',
+        mostraIntestazioneStandard: true,
+        nomeFilePdf: `AssembleeSoci_${annoMese}.pdf`,
+        sottotitolo: `Periodo: <strong>${escapeHtml(annoMese)}</strong> · Convocazioni: <strong>${ordinati.length}</strong>`,
+        stiliExtra: 'table { font-size: 8px; } th, td { padding: 4px 5px; }',
+      });
+    } else {
+      const ordinati = [...verbaliOrdinati].sort((a, b) =>
+        (a.dataSeduta || '').localeCompare(b.dataSeduta || '')
+      );
+      const annoMese = calcolaEtichettaAnnoMese(
+        ordinati.map((v) => v.dataSeduta),
+        filtroAnno
+      );
+      const righeHtml = ordinati
+        .map(
+          (v) => `
+          <tr>
+            <td class="pdf-nowrap">${escapeHtml(v.dataSeduta)}</td>
+            <td class="pdf-nowrap">${escapeHtml(v.protocollo || '—')}</td>
+            <td class="pdf-nowrap">${escapeHtml(v.numeroVerbale)}</td>
+            <td>${escapeHtml(v.luogo)}</td>
+            <td class="pdf-text-center">${(v.presentiIds || []).length}${(v.delegheCount || 0) > 0 ? ` (+${v.delegheCount} del.)` : ''}</td>
+            <td>${escapeHtml(v.ordineDelGiorno)}</td>
+          </tr>
+        `
+        )
+        .join('');
+      const corpoHtml = `
+        <table>
+          <thead>
+            <tr>
+              <th>Data</th>
+              <th>Protocollo</th>
+              <th>Verbale</th>
+              <th>Luogo</th>
+              <th class="pdf-text-center">Presenti</th>
+              <th>Ordine del Giorno</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${righeHtml || '<tr><td colspan="6" class="pdf-empty">Nessun verbale trovato.</td></tr>'}
+          </tbody>
+        </table>
+      `;
+      stampaDocumentoHtml('Elenco Verbali Assemblea Soci', corpoHtml, {
+        orientamento: 'portrait',
+        mostraIntestazioneStandard: true,
+        nomeFilePdf: `AssembleeSoci_${annoMese}.pdf`,
+        sottotitolo: `Periodo: <strong>${escapeHtml(annoMese)}</strong> · Verbali: <strong>${ordinati.length}</strong>`,
+        stiliExtra: 'table { font-size: 8px; } th, td { padding: 4px 5px; }',
+      });
+    }
+  };
 
   const verbaleAttivo = useMemo(() => {
     if (verbaleSelezionatoId) {
@@ -493,7 +590,7 @@ export default function ModuloAssembleaSoci({
   return (
     <div className="space-y-6">
       <GuidaModulo
-        titolo="Assemblea dei Soci — Convocazioni & Verbali"
+        titolo="Guida Rapida Assemblea dei Soci — Convocazioni & Verbali"
         sintesi="Gestisce avvisi di 1ª e 2ª convocazione, invio rapido WhatsApp e verbali con calcolo quorum e deleghe Art. 24 CTS."
         punti={[
           {
@@ -629,13 +726,10 @@ export default function ModuloAssembleaSoci({
                     >
                       Redigi Verbale
                     </button>
-                    <button
-                      type="button"
+                    <BottoneStampa
                       onClick={() => stampaConvocazione(c)}
-                      className="inline-flex items-center gap-1 px-3 py-1.5 border border-slate-300 hover:bg-slate-50 text-slate-700 rounded-lg text-xs font-semibold"
-                    >
-                      <Printer className="w-3.5 h-3.5" /> Stampa Avviso
-                    </button>
+                      title="Stampa Avviso di Convocazione"
+                    />
                     <button
                       type="button"
                       onClick={() => apriModificaConvocazione(c)}
@@ -681,6 +775,15 @@ export default function ModuloAssembleaSoci({
               </div>
             ))
           )}
+          <div className="bg-white rounded-xl border border-slate-200 px-4 py-3 flex flex-wrap items-center justify-between gap-2">
+            <span className="text-xs text-slate-600">
+              Convocazioni visualizzate: <strong>{convocazioniOrdinate.length}</strong>
+            </span>
+            <BottoneStampa
+              onClick={stampaElencoAssemblee}
+              title="Stampa elenco convocazioni Assemblea Soci in PDF A4 verticale"
+            />
+          </div>
         </div>
       )}
 
@@ -713,6 +816,15 @@ export default function ModuloAssembleaSoci({
                 );
               })
             )}
+            <div className="bg-white rounded-xl border border-slate-200 px-3.5 py-2.5 flex items-center justify-between gap-2">
+              <span className="text-xs text-slate-600">
+                Verbali: <strong>{verbaliOrdinati.length}</strong>
+              </span>
+              <BottoneStampa
+                onClick={stampaElencoAssemblee}
+                title="Stampa elenco verbali Assemblea Soci in PDF A4 verticale"
+              />
+            </div>
           </div>
 
           <div className="lg:col-span-8">
@@ -731,13 +843,10 @@ export default function ModuloAssembleaSoci({
                     </p>
                   </div>
                   <div className="flex items-center gap-2">
-                    <button
-                      type="button"
+                    <BottoneStampa
                       onClick={() => stampaVerbale(verbaleAttivo)}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 border border-slate-300 hover:bg-slate-50 text-slate-700 rounded-lg text-xs font-semibold"
-                    >
-                      <Printer className="w-3.5 h-3.5" /> Stampa Verbale
-                    </button>
+                      title="Stampa Verbale Assemblea"
+                    />
                     <button
                       type="button"
                       onClick={() => apriModificaVerbale(verbaleAttivo)}

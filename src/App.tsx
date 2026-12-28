@@ -991,6 +991,28 @@ export default function App() {
           )}
           {modulo === 'dashboard' && (
             <>
+              <GuidaModulo
+                titolo="Guida Rapida Cruscotto & Gestionale APS"
+                sintesi="Clicca per leggere in 3 punti semplici il collegamento tra Soci, Prima Nota, Fatture e RUNTS"
+                punti={[
+                  {
+                    titolo: '1. Soci, Volontari e Organi',
+                    dettaglio:
+                      'Inserisci i soci nel Libro Soci, indica chi svolge attività di volontariato (con data polizza Art. 18) e registra verbali di Assemblea, Consiglio e Cariche nell’Albo unico.',
+                  },
+                  {
+                    titolo: '2. Denaro Reale & Fatture',
+                    dettaglio:
+                      'Il rendiconto RUNTS segue il principio di cassa: contano solo gli incassi e i pagamenti effettivamente registrati in Prima Nota. Puoi emettere Pro-Forma senza valore fiscale e convertirle dopo l’incasso.',
+                  },
+                  {
+                    titolo: '3. Contratti, Rimborsi & Trasparenza',
+                    dettaglio:
+                      'I rimborsi spese controllano i limiti di legge (10 €/gg e 150 €/mese autocertificati). In Rapporti & Contratti tieni sotto controllo conti IBAN, polizze, noleggi e soglia PA L. 124/2017.',
+                  },
+                ]}
+              />
+
               <div className="space-y-4">
                 <div>
                   <h2 className="text-xs font-bold uppercase tracking-wider text-slate-800">
@@ -1415,39 +1437,10 @@ export default function App() {
               />
               </div>
 
-              <div className="pt-5 border-t border-[#DDE3ED] space-y-3">
-                <div>
-                  <h2 className="text-xs font-bold uppercase tracking-wider text-slate-800">
-                    03. Guida rapida al gestionale
-                  </h2>
-                </div>
-                <GuidaModulo
-                titolo="Come orientarsi nel Gestionale APS (Guida rapida per chi inizia)"
-                sintesi="Clicca per leggere in 3 punti semplici il collegamento tra Soci, Prima Nota, Fatture e RUNTS"
-                punti={[
-                  {
-                    titolo: '1. Soci, Volontari e Organi',
-                    dettaglio:
-                      'Inserisci i soci nel Libro Soci, indica chi svolge attività di volontariato (con data polizza Art. 18) e registra verbali di Assemblea, Consiglio e Cariche nell’Albo unico.',
-                  },
-                  {
-                    titolo: '2. Denaro Reale & Fatture',
-                    dettaglio:
-                      'Il rendiconto RUNTS segue il principio di cassa: contano solo gli incassi e i pagamenti effettivamente registrati in Prima Nota. Puoi emettere Pro-Forma senza valore fiscale e convertirle dopo l’incasso.',
-                  },
-                  {
-                    titolo: '3. Contratti, Rimborsi & Trasparenza',
-                    dettaglio:
-                      'I rimborsi spese controllano i limiti di legge (10 €/gg e 150 €/mese autocertificati). In Rapporti & Contratti tieni sotto controllo conti IBAN, polizze, noleggi e soglia PA L. 124/2017.',
-                  },
-                ]}
-              />
-              </div>
-
               <div className="pt-5 border-t border-[#DDE3ED] space-y-4">
                 <div>
                   <h2 className="text-xs font-bold uppercase tracking-wider text-slate-800">
-                    04. Configurazione ente &amp; sicurezza dati
+                    03. Configurazione ente &amp; sicurezza dati
                   </h2>
                   <p className="text-xs text-[#526075] mt-0.5">
                     Anagrafica propagata su PDF/XML e strumenti di backup e ripristino integrale dell&apos;archivio.

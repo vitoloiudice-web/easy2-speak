@@ -21,12 +21,13 @@ import {
   type VoceAlboProtocollo,
 } from '../types';
 import {
-  BookMarked, Search, Printer, AlertTriangle, Plus, Edit2, Trash2, X
+  BookMarked, Search, AlertTriangle, Plus, Edit2, Trash2, X
 } from 'lucide-react';
 import { useDialog } from './DialogProvider';
 import { escapeHtml, stampaDocumentoHtml } from '../utils/stampa';
 import { GuidaModulo } from './ui/GuidaModulo';
 import { HeaderCardInfo } from './ui/CardComprimibileInfo';
+import { BottoneStampa } from './ui/BottoneStampa';
 
 interface Props {
   voci: VoceAlboProtocollo[];
@@ -616,7 +617,7 @@ export default function ModuloAlboProtocollo({
   return (
     <div className="space-y-5">
       <GuidaModulo
-        titolo="Albo & Registro Unificato di Protocollo"
+        titolo="Guida Rapida Albo & Registro Unificato di Protocollo"
         sintesi="Raccoglie e numera univocamente (P.XXXX_AA_NNNN) tutti gli atti sociali, contabili e amministrativi dell'ente."
         punti={[
           {
@@ -652,13 +653,11 @@ export default function ModuloAlboProtocollo({
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
+            <BottoneStampa
+              size="md"
               onClick={stampaRegistroAlbo}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 border border-slate-300 hover:bg-slate-50 text-slate-700 rounded-lg text-xs font-semibold"
-            >
-              <Printer className="w-4 h-4" /> Stampa Registro Albo
-            </button>
+              title="Stampa Registro Albo"
+            />
             <button
               type="button"
               onClick={apriNuovoProtocollo}
